@@ -83,8 +83,7 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    uint8_t scratch[AssetData::kIoScratchBytes] = {};
-    BundleReader reader(&sd, scratch, sizeof(scratch));
+    BundleReader reader(&sd);
     if (!reader.configureBundle(manifest.bundleId))
     {
         puts("bundle configuration failed");

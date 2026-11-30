@@ -31,10 +31,6 @@ bool animationReferenceExists(BundleReader &, const AnimationRef &, uint8_t)
 }
 } // namespace AssetData
 
-BundleReader::BundleReader(SdFat *sd, uint8_t *scratch, size_t scratchSize)
-    : sd_(sd), scratch_(scratch), scratchSize_(scratchSize)
-{
-}
 
 bool BundleReader::configureBundle(const AssetData::BundleId &bundleId)
 {

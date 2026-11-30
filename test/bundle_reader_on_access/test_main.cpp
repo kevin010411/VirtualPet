@@ -74,8 +74,8 @@ bool decodePayload(const AssetData::BundleId &bundleId,
 {
     const std::vector<uint8_t> bytes = packForPayload(bundleId, codec, payload, width, height);
     SdFat sd(bytes.data(), bytes.size());
-    uint8_t scratch[AssetData::kIoScratchBytes] = {};
-    BundleReader reader(&sd, scratch, sizeof(scratch));
+
+    BundleReader reader(&sd);
     if (!reader.configureBundle(bundleId))
         return false;
     uint8_t readBuffer[FrameDecoder::kDataReadBufferBytes] = {};
@@ -144,8 +144,8 @@ void testPixelVolume(const AssetData::BundleId &id, const std::vector<uint8_t> &
             BundleReaderHostSd::shardData = mounted.data();
             BundleReaderHostSd::shardSize = mounted.size();
         }
-        uint8_t scratch[AssetData::kIoScratchBytes];
-        BundleReader reader(&sd, scratch, sizeof(scratch));
+
+        BundleReader reader(&sd);
         assert(reader.configureBundle(id));
         AssetData::OpenFrame frame;
         assert(reader.openFrame(address, frame) == (scenario == 0));
@@ -231,10 +231,10 @@ int main(int argc, char **argv)
         bundleId.bytes[index] = static_cast<uint8_t>(index + 1);
     const std::vector<uint8_t> bytes = packForPayload(bundleId, AssetData::kCodecRgb565RunLiteral,
                                                     {0x80, 0}, 32, 32, 1, true);
-    uint8_t scratch[AssetData::kIoScratchBytes] = {};
+
     SdFat sd(bytes.data(), bytes.size());
 
-    BundleReader reader(&sd, scratch, sizeof(scratch));
+    BundleReader reader(&sd);
     assert(reader.configureBundle(bundleId));
     AssetData::AssetFrameAddress validAddress{0, 0, 2, 0, 0};
     AssetData::OpenFrame frame;
@@ -242,7 +242,7 @@ int main(int argc, char **argv)
     assert(frame.descriptor.codec == AssetData::kCodecRgb565RunLiteral);
     frame.file.close();
 
-    BundleReader selectedFailureReader(&sd, scratch, sizeof(scratch));
+    BundleReader selectedFailureReader(&sd);
     assert(selectedFailureReader.configureBundle(bundleId));
     AssetData::AssetFrameAddress invalidSelectedDescriptor{0, 0, 1, 0, 0};
     assert(!selectedFailureReader.openFrame(invalidSelectedDescriptor, frame));

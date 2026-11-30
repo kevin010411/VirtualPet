@@ -7,8 +7,8 @@
 inline bool loadFixtureContract(SdFat &sd, const AssetData::RuntimeManifest &manifest,
                                 uint8_t species, uint8_t outfit, RuntimeContract &config)
 {
-    uint8_t scratch[AssetData::kIoScratchBytes] = {};
-    BundleReader reader(&sd, scratch, sizeof(scratch));
+
+    BundleReader reader(&sd);
     return reader.configureBundle(manifest.bundleId) &&
            loadCompleteRuntimeTable(&sd, manifest, reader, species, outfit, config);
 }

@@ -2,7 +2,7 @@
 #include "common/CopyResourceName.h"
 
 AssetResources::AssetResources(SdFat *sd)
-    : sd_(sd), reader_(sd, readBuffer_, AssetData::kIoScratchBytes)
+    : sd_(sd), reader_(sd)
 {
 }
 

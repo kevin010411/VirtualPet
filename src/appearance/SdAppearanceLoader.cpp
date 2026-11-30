@@ -7,7 +7,7 @@
 using namespace RuntimeTableInternal;
 
 SdAppearanceLoader::SdAppearanceLoader(SdFat *refSd)
-    : sd(refSd), bundleReader(refSd, ioScratch, sizeof(ioScratch))
+    : sd(refSd), bundleReader(refSd)
 {
 }
 

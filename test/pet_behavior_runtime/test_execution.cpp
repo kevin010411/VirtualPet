@@ -291,9 +291,7 @@ void testQuotaGateReadAndReject()
 } // namespace
 
 AssetResources::AssetResources(SdFat *sd)
-    : sd_(effectCard), reader_(sd, readBuffer_, AssetData::kIoScratchBytes) {}
-BundleReader::BundleReader(SdFat *sd, uint8_t *scratch, size_t size)
-    : sd_(sd), scratch_(scratch), scratchSize_(size) {}
+    : sd_(effectCard), reader_(sd) {}
 
 Renderer::Renderer(Adafruit_ST7735 *display, AssetResources &resourceRef, SPIClass *)
     : tft(display), resources(resourceRef), state(nullptr) {}

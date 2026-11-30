@@ -32,10 +32,6 @@ bool animationReferenceExists(BundleReader &, const AnimationRef &, uint8_t)
 }
 } // namespace AssetData
 
-BundleReader::BundleReader(SdFat *sd, uint8_t *scratch, size_t scratchSize)
-    : sd_(sd), scratch_(scratch), scratchSize_(scratchSize)
-{
-}
 
 bool BundleReader::configureBundle(const AssetData::BundleId &bundleId)
 {
@@ -232,8 +228,8 @@ void testEvolutionPlaybackRecords(const std::vector<uint8_t> &exported)
         if (variant == 4)
             putFixtureU32(fixture, 12, readFixtureU32(fixture, 12) & ~(1UL << 12));
         SdFat sd(fixture.data(), fixture.size());
-        uint8_t scratch[AssetData::kIoScratchBytes] = {};
-        BundleReader reader(&sd, scratch, sizeof(scratch));
+
+        BundleReader reader(&sd);
         RuntimeContract config = {};
         const auto manifest = releaseFixtureManifest(fixture);
         assert(loadFixtureBytes(fixture, manifest, 1, 1, config));
@@ -930,8 +926,8 @@ int main(int argc, char **argv)
     assert(config.layout.layoutUnselected.valid() && config.layout.layoutUnselected.shared());
     assert(config.layout.layoutSelected.valid() && config.layout.layoutSelected.shared());
     SdFat sd(startup.data(), startup.size());
-    uint8_t scratch[AssetData::kIoScratchBytes] = {};
-    BundleReader reader(&sd, scratch, sizeof(scratch));
+
+    BundleReader reader(&sd);
     AppearanceSelection initial = {};
     bool initialResolved = false;
     HostSd::openCount = 0;
@@ -971,7 +967,7 @@ int main(int argc, char **argv)
     }
     assert(replacedOutfits);
     SdFat missingOutfitsSd(missingOutfits.data(), missingOutfits.size());
-    BundleReader missingOutfitsReader(&missingOutfitsSd, scratch, sizeof(scratch));
+    BundleReader missingOutfitsReader(&missingOutfitsSd);
     HostSd::openCount = 0;
     initialResolved = false;
     assert(!loadCompleteRuntimeTable(&missingOutfitsSd,

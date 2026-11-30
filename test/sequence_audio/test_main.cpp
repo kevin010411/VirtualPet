@@ -54,8 +54,8 @@ void tick(AnimationController &controller, uint32_t time)
 AssetData::AnimationRecord metadata(const AssetData::AnimationRef &ref, uint8_t version)
 {
     SdFat sd(cardRoot.c_str());
-    uint8_t scratch[512] = {};
-    BundleReader reader(&sd, scratch, sizeof(scratch));
+
+    BundleReader reader(&sd);
     assert(reader.configureBundle(bundleId));
     AssetData::AnimationRecord record;
     AssetData::AssetFrameAddress address = {ref.speciesSlot, ref.outfitSlot, ref.animationId, version, 0};
@@ -111,7 +111,7 @@ void stop(bool fade)
 }
 }
 AssetResources::AssetResources(SdFat *sd)
-    : sd_(sd), reader_(sd, readBuffer_, AssetData::kIoScratchBytes) {}
+    : sd_(sd), reader_(sd) {}
 
 Renderer::Renderer(Adafruit_ST7735 *display, AssetResources &resourceRef, SPIClass *)
     : tft(display), resources(resourceRef), state(nullptr) {}

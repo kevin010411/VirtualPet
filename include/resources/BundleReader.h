@@ -10,19 +10,14 @@ constexpr uint8_t kCodecPal8RunLiteral = 1;
 constexpr uint8_t kCodecRgb565RunLiteral = 2;
 constexpr uint16_t kFrameVolumeHeaderSize = 40;
 constexpr uint16_t kMaxRuntimeAnimationId = 96;
-constexpr uint16_t kMaxAnimationRecords = 4096;
-constexpr uint16_t kMaxFrameDescriptors = 65535;
 constexpr uint16_t kMaxFramesPerAnimation = 256;
 // Shared Layout products include one image for every numeric segment.
 constexpr uint16_t kMaxSharedFramesPerAnimation = 1633;
 constexpr uint16_t kMaxVersions = 256;
 constexpr uint8_t kMaxOutfitsPerSpecies = 8;
-constexpr uint16_t kSpeciesSlotCount = 256;
 constexpr uint16_t kMaxWidth = 128;
 constexpr uint16_t kMaxHeight = 160;
-constexpr uint32_t kMaxDecodedBytes = 128UL * 160UL * 2UL;
 constexpr uint32_t kMaxPackBytes = 20UL * 1024UL * 1024UL;
-constexpr size_t kIoScratchBytes = 512;
 constexpr size_t kDataReadBufferBytes = 1024;
 
 constexpr bool validFrameDimensions(uint16_t width, uint16_t height)
@@ -103,7 +98,7 @@ enum class BundleError : uint8_t
 class BundleReader
 {
 public:
-    BundleReader(SdFat *sd, uint8_t *scratch, size_t scratchSize);
+    explicit BundleReader(SdFat *sd) : sd_(sd) {}
 
     bool configureBundle(const AssetData::BundleId &bundleId);
     bool resolveAnimation(const AssetData::AssetFrameAddress &address,
@@ -133,8 +128,6 @@ private:
     bool recordError(AssetData::BundleError error, uint16_t volume = 0);
 
     SdFat *sd_;
-    uint8_t *scratch_;
-    size_t scratchSize_;
     AssetData::BundleId bundleId_;
     bool bundleConfigured_ = false;
     AssetData::AssetFrameAddress resolvedAddress_ = {};

@@ -27,15 +27,10 @@ void appendVolumeName(TextBuffer &name, uint16_t volume)
 }
 } // namespace
 
-BundleReader::BundleReader(SdFat *sd, uint8_t *scratch, size_t scratchSize)
-    : sd_(sd), scratch_(scratch), scratchSize_(scratchSize)
-{
-}
 
 bool BundleReader::configureBundle(const AssetData::BundleId &bundleId)
 {
-    if (sd_ == nullptr || scratch_ == nullptr ||
-        scratchSize_ < AssetData::kIoScratchBytes)
+    if (sd_ == nullptr)
     {
         return recordError(AssetData::BundleError::NotConfigured, 0);
     }
@@ -194,12 +189,13 @@ bool BundleReader::openVolume(const AssetData::AssetFrameAddress &address, uint1
     appendVolumeName(name, shard);
     if (!file.open(path, FILE_READ)) return recordError(AssetData::BundleError::MissingPack, shard);
     const uint32_t size = file.fileSize();
-    if (readSdAt(file, 0, scratch_, kHeader) && memcmp(scratch_, "VPFRAME4", 8) == 0 &&
-        memcmp(scratch_ + 8, bundleId_.bytes, 16) == 0 && readU32(scratch_ + 24) == size &&
-        readU16(scratch_ + 28) == shard)
+    uint8_t header[kHeader];
+    if (readSdAt(file, 0, header, sizeof(header)) && memcmp(header, "VPFRAME4", 8) == 0 &&
+        memcmp(header + 8, bundleId_.bytes, 16) == 0 && readU32(header + 24) == size &&
+        readU16(header + 28) == shard)
     {
-        volume.scopeCount = readU16(scratch_ + 30);
-        volume.pixelsAt = readU32(scratch_ + 32);
+        volume.scopeCount = readU16(header + 30);
+        volume.pixelsAt = readU32(header + 32);
         constexpr uint32_t kLargestIndex = kHeader + (1UL + 255UL * 8) * (8 + 96 * 6) +
                                            256UL * (65535UL * kDescriptor + 4096UL * 12);
         if (volume.pixelsAt >= kHeader && volume.pixelsAt <= size &&

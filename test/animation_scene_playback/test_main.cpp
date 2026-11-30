@@ -136,7 +136,7 @@ bool animationReferenceExists(BundleReader &, const AnimationRef &, uint8_t)
 } // namespace AssetData
 
 AssetResources::AssetResources(SdFat *sd)
-    : sd_(sd), reader_(sd, readBuffer_, AssetData::kIoScratchBytes) {}
+    : sd_(sd), reader_(sd) {}
 
 Renderer::Renderer(Adafruit_ST7735 *display, AssetResources &resourceRef, SPIClass *pixelSpi)
     : tft(display), resources(resourceRef), pixelSpi(pixelSpi), state(nullptr) {}
@@ -362,8 +362,8 @@ int main(int argc, char **argv)
     const std::vector<uint8_t> runtimeFixture = readFixture(argv[1]);
     SdFat sd(argv[2]);
     RuntimeContract config = {};
-    uint8_t scratch[AssetData::kIoScratchBytes] = {};
-    BundleReader reader(&sd, scratch, sizeof(scratch));
+
+    BundleReader reader(&sd);
     const auto manifest = fixtureManifest(runtimeFixture);
     assert(reader.configureBundle(manifest.bundleId));
     assert(loadFixtureRecords(sd, manifest, 1, 1, config));

@@ -16,8 +16,8 @@ bool loadFromManifest(SdFat *sd,
                       char *errorResource,
                       size_t errorResourceCapacity)
 {
-    uint8_t ioScratch[AssetData::kIoScratchBytes] = {};
-    BundleReader bundleReader(sd, ioScratch, sizeof(ioScratch));
+
+    BundleReader bundleReader(sd);
     const char *fallback = "asset data";
     if (bundleReader.configureBundle(manifest.bundleId))
     {

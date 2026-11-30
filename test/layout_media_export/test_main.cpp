@@ -20,8 +20,8 @@ std::vector<uint8_t> readFile(const std::string &path)
 void verifyFixture(const std::string &root)
 {
     SdFat sd(root.c_str());
-    uint8_t scratch[AssetData::kIoScratchBytes] = {};
-    BundleReader reader(&sd, scratch, sizeof(scratch));
+
+    BundleReader reader(&sd);
     const auto runtime = readFile(root + "/runtime.bin");
     assert(runtime.size() >= 64);
     AssetData::BundleId bundleId;

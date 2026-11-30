@@ -30,7 +30,7 @@ private:
     bool recordQueryResult(bool succeeded) { queryFailed = !succeeded; return succeeded; }
 
     SdFat *sd;
-    uint8_t ioScratch[AssetData::kIoScratchBytes] = {};
+
     BundleReader bundleReader;
     ActivePetBehaviorStatSlots evolutionStatSlots;
     AssetData::RuntimeManifest assetManifest;

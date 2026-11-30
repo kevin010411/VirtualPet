@@ -2596,9 +2596,7 @@ char PetStorage::lastSaveSlot() const { return 'A'; }
 uint32_t PetStorage::lastSaveSequence() const { return 1; }
 
 AssetResources::AssetResources(SdFat *sd)
-    : sd_(sd), reader_(sd, readBuffer_, AssetData::kIoScratchBytes) {}
-BundleReader::BundleReader(SdFat *sd, uint8_t *scratch, size_t size)
-    : sd_(sd), scratch_(scratch), scratchSize_(size) {}
+    : sd_(sd), reader_(sd) {}
 
 Renderer::Renderer(Adafruit_ST7735 *display, AssetResources &resourceRef, SPIClass *)
     : tft(display), resources(resourceRef), state(nullptr) {}
