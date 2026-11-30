@@ -4,14 +4,8 @@
 
 namespace
 {
-bool readValue(const StatusSetCondition &condition, const void *, int64_t &value)
-{
-    if (condition.kind != StatusConditionKind::RuntimeValue ||
-        condition.valueId != runtimeValueIdForPetStat(0))
-        return false;
-    value = 100;
-    return true;
-}
+const uint32_t statValue[] = {100};
+const RuntimeValueContext values = makeRuntimeValueContext(statValue, 1, 0);
 
 void testRuntimeContractStatusResolution()
 {
@@ -25,11 +19,10 @@ void testRuntimeContractStatusResolution()
     set.conditionCount = 1;
     set.versionCount = 2;
 
-    StatusSetResolution resolution = {};
-    assert(resolveStatusSet(set, readValue, nullptr, resolution));
-    assert(resolution.versionIndex == 1);
-    assert(resolution.requiredVersions == 2);
-    assert(resolution.playOnce);
+    uint8_t version = 0;
+    assert(statusVersion(set, values, {}, version));
+    assert(version == 1);
+    assert(set.versionCount == 2);
 }
 
 void testPetStateSubsetRanksAndOtherFallback()
@@ -102,13 +95,13 @@ void testFullVersionCapacityAndExecutionBounds()
         set.conditions[index].levels = 16;
         set.conditions[index].maxValue = 100;
     }
-    StatusSetResolution resolution = {};
-    assert(resolveStatusSet(set, readValue, nullptr, resolution));
-    assert(resolution.versionIndex == 255 && resolution.requiredVersions == 256);
+    uint8_t version = 0;
+    assert(statusVersion(set, values, {}, version));
+    assert(version == 255 && set.versionCount == 256);
     set.conditions[0].levels = 0;
-    assert(!resolveStatusSet(set, readValue, nullptr, resolution));
+    assert(!statusVersion(set, values, {}, version));
     set.conditionCount = kMaxStatusConditions + 1;
-    assert(!resolveStatusSet(set, readValue, nullptr, resolution));
+    assert(!statusVersion(set, values, {}, version));
 }
 } // namespace
 

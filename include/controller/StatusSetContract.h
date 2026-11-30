@@ -39,18 +39,7 @@ struct StatusSetsConfig
 {
     StatusSetConfig sets[kMaxStatusSets];
     uint8_t count;
-};
-
-using StatusValueSource = bool (*)(const StatusSetCondition &condition,
-                                  const void *context,
-                                  int64_t &value);
-
-struct StatusSetResolution
-{
-    AssetData::AnimationRef animation;
-    uint8_t versionIndex;
-    uint16_t requiredVersions;
-    bool playOnce;
+    const StatusSetConfig *select(uint8_t &next) const;
 };
 
 bool resolvePetStateStatusLevel(
@@ -58,10 +47,7 @@ bool resolvePetStateStatusLevel(
     const ActivePetState &activePetState,
     int64_t &level);
 
-bool resolveStatusSet(
-    const StatusSetConfig &set,
-    StatusValueSource valueSource,
-    const void *valueContext,
-    StatusSetResolution &resolution);
+bool statusVersion(const StatusSetConfig &set, const RuntimeValueContext &values,
+                   const ActivePetState &state, uint8_t &version);
 
 #endif // STATUS_SET_CONTRACT_H

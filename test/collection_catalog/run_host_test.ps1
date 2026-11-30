@@ -10,7 +10,7 @@ $sources = @(
  'src/controller/Game.cpp', 'src/controller/GameForeground.cpp', 'src/controller/GameStartup.cpp',
  'src/controller/AppFlowController.cpp', 'src/controller/CommandController.cpp',
  'src/controller/GameCommands.cpp', 'src/controller/SystemCommandCatalog.cpp',
- 'src/controller/StatusSetContract.cpp', 'src/controller/StatusSetSelection.cpp',
+ 'src/controller/StatusSetContract.cpp',
  'src/animation/AnimationController.cpp', 'src/animation/BaseAnimationRotation.cpp',
  'src/appearance/EvolutionController.cpp', 'src/pet/PetSessionAppearance.cpp',
  'src/appearance/SdAppearanceLoader.cpp',

@@ -1,72 +1,50 @@
 #include "controller/StatusSetContract.h"
 
 #include "pet/PetStateClassifier.h"
+#include "common/FirmwareRandom.h"
 
-bool resolvePetStateStatusLevel(
-    const StatusSetCondition &condition,
-    const ActivePetState &activePetState,
-    int64_t &level)
+const StatusSetConfig *StatusSetsConfig::select(uint8_t &next) const
 {
-    const uint16_t selectedPetStateMask = condition.petStateMask;
-    if (condition.levels == 0 ||
-        (!activePetState.isDefault && activePetState.slot >= 16))
-        return false;
+    if (!count) return nullptr;
+#if ENABLE_SEQUENTIAL_STATUS_SET_SELECTION
+    const uint8_t index = next % count;
+    next = (index + 1) % count;
+#else
+    (void)next;
+    const uint8_t index = FirmwareRandom::below(count);
+#endif
+    return &sets[index];
+}
 
-    const bool selected = !activePetState.isDefault &&
-        (selectedPetStateMask & static_cast<uint16_t>(1U << activePetState.slot)) != 0;
-    if (!selected)
+bool resolvePetStateStatusLevel(const StatusSetCondition &condition, const ActivePetState &state, int64_t &level)
+{
+    if (!condition.levels || (!state.isDefault && state.slot >= 16)) return false;
+    level = condition.levels - 1;
+    if (!state.isDefault && (condition.petStateMask & (1U << state.slot)))
     {
-        level = condition.levels - 1U;
-        return true;
+        level = 0;
+        uint16_t lower = condition.petStateMask & ((1U << state.slot) - 1);
+        for (; lower; lower &= lower - 1) ++level;
     }
-    uint8_t rank = 0;
-    for (uint8_t slot = 0; slot < activePetState.slot; ++slot)
-    {
-        if ((selectedPetStateMask & static_cast<uint16_t>(1U << slot)) == 0)
-            continue;
-        ++rank;
-    }
-    level = rank;
     return true;
 }
 
-bool resolveStatusSet(
-    const StatusSetConfig &set,
-    StatusValueSource valueSource,
-    const void *valueContext,
-    StatusSetResolution &resolution)
+bool statusVersion(const StatusSetConfig &set, const RuntimeValueContext &values,
+                   const ActivePetState &state, uint8_t &version)
 {
-    resolution = {};
-    if (!set.animation.valid())
-        return false;
-    resolution.animation = set.animation;
-    if (set.conditionCount == 0)
+    if (!set.animation.valid() || set.conditionCount > kMaxStatusConditions) return false;
+    uint16_t index = 0;
+    for (uint8_t i = 0; i < set.conditionCount; ++i)
     {
-        resolution.playOnce = true;
-        resolution.requiredVersions = 1;
-        return true;
+        const auto &condition = set.conditions[i];
+        int64_t value;
+        const bool found = condition.kind == StatusConditionKind::PetStatusAxis
+            ? resolvePetStateStatusLevel(condition, state, value)
+            : condition.kind == StatusConditionKind::RuntimeValue && resolveRuntimeValue(condition.valueId, values, value);
+        if (!found || !condition.levels) return false;
+        index = index * condition.levels + quantizeRuntimeValue(value, condition.minValue, condition.maxValue, condition.levels);
     }
-    if (set.conditionCount > kMaxStatusConditions || valueSource == nullptr)
-        return false;
-
-    uint16_t version = 0;
-    for (uint8_t index = 0; index < set.conditionCount; ++index)
-    {
-        const StatusSetCondition &condition = set.conditions[index];
-        int64_t value = 0;
-        if (!valueSource(condition, valueContext, value))
-            return false;
-        if (condition.levels == 0)
-            return false;
-        version = static_cast<uint16_t>(
-            version * condition.levels +
-            quantizeRuntimeValue(value, condition.minValue, condition.maxValue, condition.levels));
-    }
-
-    if (version >= AssetData::kMaxVersions)
-        return false;
-    resolution.versionIndex = static_cast<uint8_t>(version);
-    resolution.requiredVersions = set.versionCount;
-    resolution.playOnce = true;
+    if (index >= AssetData::kMaxVersions) return false;
+    version = static_cast<uint8_t>(index);
     return true;
 }

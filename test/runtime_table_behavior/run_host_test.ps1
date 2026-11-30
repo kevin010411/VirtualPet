@@ -34,7 +34,7 @@ $sources = @(
     'src/resources/RuntimeTableFile.cpp',
     'src/pet/PetBehaviorRuntimeRules.cpp',
     'src/pet/RuntimeValueResolver.cpp',
-    'src/controller/StatusSetContract.cpp',
+    'src/controller/StatusSetContract.cpp', 'src/common/FirmwareRandom.cpp',
     'src/controller/SystemCommandCatalog.cpp',
     'src/common/CopyResourceName.cpp'
 )

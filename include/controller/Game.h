@@ -122,9 +122,7 @@ private:
     std::unique_ptr<EvolutionController> evolution;
     std::unique_ptr<PetBehaviorRuntime> petBehaviorRuntime;
     PetSession petSession;
-#if ENABLE_SEQUENTIAL_STATUS_SET_SELECTION
     uint8_t nextStatusSetIndex = 0;
-#endif
     std::unique_ptr<CommandController> commands;
     std::unique_ptr<LayoutRenderer> layout;
 #if ENABLE_PROJECT_MENUS

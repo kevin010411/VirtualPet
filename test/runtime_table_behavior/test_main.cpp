@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "controller/StatusSetContract.h"
+#include "pet/PetStateClassifier.h"
 #include "controller/SystemCommandCatalog.h"
 #include "appearance/SdAppearanceLoader.h"
 #include "pet/PetBehaviorRuntimeRules.h"
@@ -397,31 +398,6 @@ void testDecodedActionRanges(const std::vector<uint8_t> &exported)
     }
     assert(!loadFixtureBytes(fixture, releaseFixtureManifest(fixture), 1, 1, config));
 }
-struct StatusContext
-{
-    const PetStatSnapshot *stats;
-    uint32_t stageDays;
-};
-
-bool statusValue(const StatusSetCondition &condition,
-                 const void *rawContext,
-                 int64_t &value)
-{
-    const StatusContext &context = *static_cast<const StatusContext *>(rawContext);
-    if (condition.kind != StatusConditionKind::RuntimeValue)
-        return false;
-    if (condition.valueId == kRuntimeValueStageDays)
-    {
-        value = static_cast<int32_t>(context.stageDays);
-        return true;
-    }
-    if (!isRuntimeValueIdPetStat(condition.valueId) ||
-        runtimePetStatSlot(condition.valueId) >= 10)
-        return false;
-    value = context.stats->customStats[runtimePetStatSlot(condition.valueId)];
-    return true;
-}
-
 void testBehaviorFullFixture(const std::vector<uint8_t> &fixture)
 {
     RuntimeContract config = {};
@@ -480,16 +456,12 @@ void testBehaviorFullFixture(const std::vector<uint8_t> &fixture)
     assert(playback.playbackCount == 5);
     assert(state.customStats[9] == 60);
 
-    StatusSetResolution resolution = {};
-    const StatusContext context = {&state, 100};
-    assert(resolveStatusSet(config.statusSets.sets[0], statusValue, &context, resolution));
-    assert(resolution.playOnce);
-    assert(resolution.animation.animationId == 31);
-    assert(resolveStatusSet(config.statusSets.sets[1], statusValue, &context, resolution));
-    assert(resolution.playOnce);
-    assert(resolution.requiredVersions == 24);
-    assert(resolution.versionIndex < resolution.requiredVersions);
-    assert(resolution.animation.animationId == 32);
+    const auto values = makeRuntimeValueContext(state.customStats, (1U << 10) - 1, 100);
+    uint8_t version = 0;
+    const auto &first = config.statusSets.sets[0], &second = config.statusSets.sets[1];
+    assert(statusVersion(first, values, {}, version) && first.animation.animationId == 31);
+    assert(statusVersion(second, values, {}, version) && second.animation.animationId == 32);
+    assert(second.versionCount == 24 && version < second.versionCount);
 }
 
 void testInvalidFixtureIsRejected(const std::vector<uint8_t> &fixture)

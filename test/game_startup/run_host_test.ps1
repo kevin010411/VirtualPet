@@ -32,7 +32,6 @@ $sources = @(
     'src/controller/GameCommands.cpp',
     'src/controller/SystemCommandCatalog.cpp',
     'src/controller/StatusSetContract.cpp',
-    'src/controller/StatusSetSelection.cpp',
     'src/pet/PetSaveController.cpp',
     'src/pet/PetSession.cpp',
     'src/pet/PetSessionAppearance.cpp',
