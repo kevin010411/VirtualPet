@@ -12,7 +12,7 @@
 #include "resources/RuntimeContractLoader.h"
 #include "pet/PetSession.h"
 #if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
-#include "controller/MinigameController.h"
+#include "game/Minigames.h"
 #endif
 #include "pet/PetClock.h"
 #if ENABLE_STAT_EVENTS
@@ -30,7 +30,6 @@ class CommandController;
 class CommandExecutor;
 struct CommandResult;
 class LayoutRenderer;
-class MinigameController;
 class AppearanceSelectionController;
 class Pet;
 class PetBehaviorRuntime;
@@ -148,7 +147,8 @@ private:
     std::unique_ptr<AppearanceSelectionController> appearanceSelection;
 #endif
 #if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
-    std::unique_ptr<MinigameController> minigame;
+    std::unique_ptr<Minigames> games;
+    void resetMinigames();
 #endif
 
 #if ENABLE_SHOP

@@ -4,7 +4,6 @@
 #include "animation/AnimationController.h"
 #include "controller/CommandController.h"
 #include "display/LayoutRenderer.h"
-#include "controller/MinigameController.h"
 #if ENABLE_APPEARANCE_SELECTION
 #include "appearance/AppearanceSelectionController.h"
 #endif

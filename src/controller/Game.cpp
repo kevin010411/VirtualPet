@@ -6,7 +6,6 @@
 #include "controller/CommandController.h"
 #include "controller/CommandExecutor.h"
 #include "display/LayoutRenderer.h"
-#include "controller/MinigameController.h"
 #if ENABLE_APPEARANCE_SELECTION
 #include "appearance/AppearanceSelectionController.h"
 #endif
@@ -64,12 +63,20 @@ Game::Game(Pet &petRef, PetStorage &petStorageRef, Renderer &rendererRef, AssetR
       appearanceSelection(std::make_unique<AppearanceSelectionController>(renderer, resources, appearanceLoader, *layout))
 #endif
 #if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
-      ,
-      minigame(std::make_unique<MinigameController>(*animations
-#if ENABLE_GUESS_GAME
-                  , *petBehaviorRuntime, static_cast<MinigameOutcomeHost &>(*this)
+      , games(new Minigames{
+#if ENABLE_COMMAND_PREDICT
+            PredictGame(*animations),
 #endif
-                  ))
+#if ENABLE_GUESS_GAME
+            GuessItemGame(*animations, *petBehaviorRuntime, static_cast<MinigameOutcomeHost &>(*this)),
+#endif
+#if ENABLE_CAPTURE_GAME
+            {},
+#endif
+#if ENABLE_INSTRUCTION_RESPONSE
+            {},
+#endif
+        })
 #endif
 {
 }
@@ -112,19 +119,39 @@ void Game::loop_game(bool confirmPending)
         enterCommand();
 
 #if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
-    if (flow.is(AppStage::Minigame))
+    if (flow.isMinigame())
     {
         const uint32_t previousDays = pet.stageDays();
-        minigame->update(confirmPending);
+        bool active = false;
+#if ENABLE_GUESS_GAME
+        if (flow.is(AppStage::Guess))
+        {
+            games->guess.update();
+            active = games->guess.isActive();
+        }
+#endif
+#if ENABLE_COMMAND_PREDICT
+        if (flow.is(AppStage::Predict))
+        {
+            games->predict.update();
+            active = games->predict.isActive();
+        }
+#endif
+#if ENABLE_CAPTURE_GAME
+        if (flow.is(AppStage::Capture)) games->capture.update(confirmPending);
+#endif
+#if ENABLE_INSTRUCTION_RESPONSE
+        if (flow.is(AppStage::Instruction)) games->instruction.update();
+#endif
         cheatEvolutionPending |= pet.stageDays() != previousDays;
 #if ENABLE_CAPTURE_GAME
-        if (minigame->capturesScreen()) return;
+        if (isCaptureActive()) return;
 #endif
 #if ENABLE_INSTRUCTION_RESPONSE
         uint32_t instructionMask = 0;
         uint8_t instructionCount = 0;
         TrainingMode trainingMode = TrainingMode::None;
-        if (minigame->consumeInstructionCompletion(instructionMask, instructionCount, trainingMode))
+        if (flow.is(AppStage::Instruction) && games->instruction.consumeCompletion(instructionMask, instructionCount, trainingMode))
         {
             const uint32_t previousDays = pet.stageDays();
             // Consume before commit/save: a failed disk write must never replay arithmetic.
@@ -140,10 +167,10 @@ void Game::loop_game(bool confirmPending)
 #endif
             }
         }
-        if (minigame->capturesInstructionInput()) return;
+        if (capturesInstructionInput()) return;
 #endif
         if (enterDeathIfNeeded()) return;
-        if (!minigame->isActive())
+        if (!active)
         {
             if (!refreshOutfitUnlockMask(false))
                 renderer.showResourceError();
@@ -792,10 +819,15 @@ void Game::handlePlaybackResult(PlaybackResult playbackResult)
         return;
 
 #if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
-    if (flow.is(AppStage::Minigame))
+    if (flow.isMinigame())
     {
-        if (minigame->showsResourceErrorOnPlaybackFailure()) renderer.showResourceError();
-        minigame->onPlaybackFailed();
+        if (flow.is(AppStage::Predict) || flow.is(AppStage::Instruction)) renderer.showResourceError();
+#if ENABLE_GUESS_GAME
+        if (flow.is(AppStage::Guess)) games->guess.onPlaybackFailed();
+#endif
+#if ENABLE_COMMAND_PREDICT
+        if (flow.is(AppStage::Predict)) games->predict.onPlaybackFailed();
+#endif
         return;
     }
 #endif

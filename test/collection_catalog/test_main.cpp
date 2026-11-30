@@ -548,7 +548,7 @@ int main(int argc, char **argv)
         game.OnRightKey();
         FirmwareRandom::seed(1); // First item-side sample is Right.
         game.OnConfirmKey();
-        tick(game, 51); // The real MinigameController enters WaitingInput.
+        tick(game, 51); // The guess game enters WaitingInput.
         const uint32_t before = storage.lastSaveSequence();
         game.OnRightKey(); // Round=10, then final=20 in the same dispatch.
         assert(pet.customStat(0) == 20);

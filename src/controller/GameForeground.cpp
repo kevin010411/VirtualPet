@@ -5,7 +5,6 @@
 #include "controller/CommandController.h"
 #include "controller/CommandExecutor.h"
 #include "display/LayoutRenderer.h"
-#include "controller/MinigameController.h"
 #if ENABLE_APPEARANCE_SELECTION
 #include "appearance/AppearanceSelectionController.h"
 #endif
@@ -109,7 +108,7 @@ void Game::redrawForeground(RedrawMode mode)
 #if ENABLE_CAPTURE_GAME
     if (isCaptureActive())
     {
-        minigame->redrawCapture();
+        games->capture.redraw();
         return;
     }
 #endif
@@ -195,7 +194,7 @@ bool Game::hasTransientAnimation() const
 bool Game::preventsIdleSleep() const
 {
 #if ENABLE_CAPTURE_GAME
-    if (isCaptureActive() && minigame->captureClockRunning()) return true;
+    if (isCaptureActive() && games->capture.clockRunning()) return true;
 #endif
 #if ENABLE_STAT_EVENTS
     if (statEventPageCount || committedEvolution.speciesSlot) return true;
@@ -209,12 +208,12 @@ bool Game::preventsIdleSleep() const
 #if ENABLE_CAPTURE_GAME
 bool Game::isCaptureActive() const
 {
-    return flow.is(AppStage::Minigame) && minigame->capturesScreen();
+    return flow.is(AppStage::Capture) && games->capture.active();
 }
 
 void Game::OnCaptureCancel()
 {
-    if (isCaptureActive()) minigame->reset();
+    if (isCaptureActive()) resetMinigames();
 }
 #endif
 
@@ -231,7 +230,7 @@ void Game::startBatteryAnimation()
 #if ENABLE_INSTRUCTION_RESPONSE
     if (capturesInstructionInput())
     {
-        minigame->reset();
+        resetMinigames();
         enterCommand();
         layout->begin();
         synchronizePlaybackClock();
@@ -403,12 +402,22 @@ void Game::handleKey(ForegroundKey key)
     }
 #endif
 
-#if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
-    case AppStage::Minigame:
+#if ENABLE_GUESS_GAME
+    case AppStage::Guess:
     {
-        if (!confirm) { minigame->move(forward); return; }
+        if (!confirm) { games->guess.guess(forward ? GuessItemSide::Right : GuessItemSide::Left); return; }
         const uint32_t previousDays = pet.stageDays();
-        minigame->onConfirm();
+        games->guess.onMid();
+        cheatEvolutionPending |= pet.stageDays() != previousDays;
+        return;
+    }
+#endif
+#if ENABLE_CAPTURE_GAME
+    case AppStage::Capture:
+    {
+        if (!confirm) { games->capture.move(forward ? 1 : -1); return; }
+        const uint32_t previousDays = pet.stageDays();
+        games->capture.confirm();
         cheatEvolutionPending |= pet.stageDays() != previousDays;
         return;
     }
@@ -507,7 +516,7 @@ void Game::synchronizePlaybackClock()
     }
     if (!(flow.is(AppStage::Command) || flow.is(AppStage::Appearance) || flow.is(AppStage::Evolution))
 #if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
-        && !(flow.is(AppStage::Minigame) && minigame->pausesPetTime())
+        && !flow.is(AppStage::Predict) && !flow.is(AppStage::Instruction)
 #endif
     ) return;
 #if ENABLE_INSTRUCTION_RESPONSE
@@ -589,12 +598,14 @@ void Game::handleSystemCommandRequest(const CommandResult &result)
 #if ENABLE_CAPTURE_GAME
     if (result.kind == CommandResultKind::CaptureGame)
     {
-        if (minigame->startCapture(renderer, resources, *this, runtime.captureArtworkSpeciesSlot))
+        resetMinigames();
+        animations->cancelAll();
+        if (games->capture.start(renderer, resources, *this, runtime.captureArtworkSpeciesSlot))
         {
             capturePet.restoreState(pet.persistentState());
             captureChanged = false;
             petClock.pause(latestRtcSeconds);
-            flow.enter(AppStage::Minigame);
+            flow.enter(AppStage::Capture);
         }
         else
         {
@@ -626,26 +637,50 @@ void Game::handleSystemCommandRequest(const CommandResult &result)
         if (training == nullptr) return;
 #endif
         petClock.pause(latestRtcSeconds);
-        minigame->startInstruction(renderer, resources, runtime.instruction, runtime.playback, training);
-        flow.enter(AppStage::Minigame);
+        resetMinigames();
+        animations->cancelAll();
+        games->instruction.start(renderer, resources, runtime.instruction, runtime.playback, training);
+        flow.enter(AppStage::Instruction);
         return;
     }
 #endif
 #if ENABLE_COMMAND_PREDICT
     if (result.kind == CommandResultKind::Predict)
     {
-        if (minigame->startPredict()) flow.enter(AppStage::Minigame);
+        resetMinigames();
+        if (games->predict.start()) flow.enter(AppStage::Predict);
         return;
     }
 #endif
 #if ENABLE_GUESS_GAME
     if (result.kind == CommandResultKind::Guess)
     {
-        minigame->startGuessItem();
-        flow.enter(AppStage::Minigame);
+        resetMinigames();
+        games->guess.start();
+        flow.enter(AppStage::Guess);
     }
 #endif
 }
+
+#if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
+void Game::resetMinigames()
+{
+#if ENABLE_CAPTURE_GAME
+    games->capture.cancel();
+#endif
+#if ENABLE_INSTRUCTION_RESPONSE
+    games->instruction.cancel();
+#endif
+#if ENABLE_GUESS_GAME
+    games->guess.reset();
+#endif
+#if ENABLE_COMMAND_PREDICT
+    games->predict.reset();
+#endif
+    // The next game tick restores the command layout after a cancel or terminal event.
+    if (flow.isMinigame()) flow.enter(AppStage::MinigameExit);
+}
+#endif
 
 void Game::cancelForeground()
 {
@@ -670,7 +705,7 @@ void Game::cancelForeground()
     appearanceSelection->exit();
 #endif
 #if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
-    minigame->reset();
+    resetMinigames();
 #endif
     enterCommand();
 }
@@ -682,13 +717,13 @@ void Game::enterCommand()
 }
 
 #if ENABLE_INSTRUCTION_RESPONSE
-bool Game::capturesInstructionInput() const { return flow.is(AppStage::Minigame) && minigame->capturesInstructionInput(); }
+bool Game::capturesInstructionInput() const { return flow.is(AppStage::Instruction) && games->instruction.active(); }
 void Game::instructionInput(uint8_t held, uint8_t pressed, uint32_t timestamp)
 {
-    if (capturesInstructionInput()) minigame->instructionInput(held, pressed, timestamp);
+    if (capturesInstructionInput()) games->instruction.input(held, pressed, timestamp);
 }
 void Game::instructionPending(bool pending, uint32_t at, uint8_t raw)
 {
-    if (capturesInstructionInput()) minigame->instructionPending(pending, at, raw);
+    if (capturesInstructionInput()) games->instruction.pendingInput(pending, at, raw);
 }
 #endif

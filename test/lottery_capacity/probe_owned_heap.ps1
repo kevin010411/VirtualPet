@@ -24,7 +24,7 @@ $gameHeader = Get-Content -LiteralPath "$sourcePath/include/controller/Game.h" -
 $controllerMembers = @{
     heap_animation='animations'; heap_evolution='evolution'; heap_behavior='petBehaviorRuntime'
     heap_executor='commandExecutor'; heap_commands='commands'; heap_layout='layout'
-    heap_catalog='collectionCatalog'; heap_appearance='appearanceSelection'; heap_minigame='minigame'
+    heap_catalog='collectionCatalog'; heap_appearance='appearanceSelection'; heap_minigame='games'
 }
 @"
 #include "display/Renderer.h"
@@ -37,7 +37,7 @@ $controllerMembers = @{
 #include "display/LayoutRenderer.h"
 #include "collection/CollectionCatalog.h"
 #include "appearance/AppearanceSelectionController.h"
-#include "controller/MinigameController.h"
+#include "game/Minigames.h"
 $rendererState
 char layout_renderer_alignment[alignof(Renderer::AnimationState)];
 char layout_line_buffer_offset[offsetof(Renderer::AnimationState, lineBuffer)];
@@ -54,8 +54,8 @@ char heap_catalog[sizeof(CollectionCatalog)];
 #if ENABLE_APPEARANCE_SELECTION
 char heap_appearance[sizeof(AppearanceSelectionController)];
 #endif
-#if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE
-char heap_minigame[sizeof(MinigameController)];
+#if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
+char heap_minigame[sizeof(Minigames)];
 #endif
 "@ | Set-Content -LiteralPath $probe -Encoding utf8
 foreach ($measurement in $measurements) {

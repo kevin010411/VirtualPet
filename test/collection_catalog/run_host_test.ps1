@@ -30,7 +30,6 @@ if ($StatEvents) { $sources += 'test/collection_catalog/test_stat_events.cpp', '
 if ($CaptureGame) {
  $sources += 'test/collection_catalog/test_capture.cpp', 'src/controller/CaptureOutcome.cpp', 'src/game/CaptureAssets.cpp', 'src/game/CaptureGame.cpp', 'src/game/CaptureScene.cpp'
 }
-if ($GuessGame -or $GuessClassic -or $CaptureGame) { $sources += 'src/controller/MinigameController.cpp' }
 if ($GuessGame -or $GuessClassic) { $sources += 'src/game/GuessItemGame.cpp' }
 $eventProfile = if ($StatEvents) { '-DAPP_MAX_SCREEN_RULES=95' }
 $outputPath = if ($CaptureGame) { '.pio/capture_firmware_host.exe' } elseif ($StatEvents) { '.pio/stat_event_firmware_host.exe' } elseif ($Shop) { '.pio/shop_firmware_host.exe' } elseif ($ProjectMenus) { '.pio/project_menu_firmware_host.exe' } else { '.pio/collection_catalog_host.exe' }

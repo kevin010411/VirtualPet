@@ -108,8 +108,8 @@ bool Game::settleStatMutation(const PetStatSnapshot &after, uint8_t actionSlot, 
     if (!pet.isDead())
     {
 #if ENABLE_GUESS_GAME
-        if (events.terminal && flow.is(AppStage::Minigame))
-            minigame->reset();
+        if (events.terminal && flow.isMinigame())
+            resetMinigames();
 #endif
         for (uint8_t index = 0; index < events.pageCount; ++index)
             statEventPages[statEventPageCount++] = events.pages[index];
