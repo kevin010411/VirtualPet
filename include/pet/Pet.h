@@ -130,6 +130,7 @@ public:
 
 private:
     friend class ShopSession;
+    bool updateAppearanceSlot(char *text, uint8_t slot);
     PersistedPetState st = {};
 #if ENABLE_DEATH
     uint16_t deathStatMask = 0;
