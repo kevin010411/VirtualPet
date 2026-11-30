@@ -2955,9 +2955,9 @@ void Renderer::showTrainingRecall(uint16_t, uint8_t) {}
 
 void testTrainingCourses()
 {
-    using Phase = TrainingCourse::Phase;
+    using Phase = InstructionResponse::Phase;
     auto last = [](uint32_t ceiling) { return ceiling - 1; };
-    TrainingCourse course;
+    InstructionResponse course;
     TrainingCourseSettings settings;
     settings.rounds = 5;
     settings.mode = TrainingMode::Timing;
@@ -2967,12 +2967,12 @@ void testTrainingCourses()
     settings.frameMs = 58;
     settings.cueMs = 120;
     uint32_t now = 0;
-    course.start(settings, last);
+    course.startCourse(settings, last);
     course.ready(now);
     course.input(0, 0, now);
     course.update(now);
     course.input(2, 2, now);
-    assert(course.phase == Phase::Feedback && course.completed == 1 && !course.lastCorrect);
+    assert(course.phase() == Phase::Feedback && course.completedRounds() == 1 && !course.correct());
     course.input(0, 0, now);
     course.ready(now);
     course.update(now += 280);
@@ -2987,32 +2987,32 @@ void testTrainingCourses()
     assert(course.frame == 13);
     course.ready(now);
     course.input(2, 2, now + 119);
-    assert(course.score == 1 && course.completed == 2);
+    assert(course.score == 1 && course.completedRounds() == 2);
     course.input(5, 5, now);
     course.update(now += 1000);
     uint32_t mask;
     uint8_t count;
-    assert(course.phase == Phase::Cancelled && !course.consumeCompletion(mask, count));
+    assert(course.phase() == Phase::Cancelled && !course.consumeCompletion(mask, count));
 
     settings.mode = TrainingMode::OrderedMemory;
     settings.frameMs = 180;
     settings.cueMs = 760;
     const uint8_t sequence[] = {0, 1, 2, 2, 2};
-    course.start(settings, last);
+    course.startCourse(settings, last);
     course.input(0, 0, now);
     for (auto flag : sequence)
     {
-        assert(course.phase == Phase::Prompt && course.frame == flag);
+        assert(course.phase() == Phase::Prompt && course.frame == flag);
         course.ready(now);
         course.update(now);
         course.update(now += 760);
-        assert(course.phase == Phase::Prompt && course.frame == 4);
+        assert(course.phase() == Phase::Prompt && course.frame == 4);
         course.ready(now);
         course.update(now += 180);
     }
     for (auto flag : sequence)
     {
-        assert(course.phase == Phase::Answer && course.frame == 3);
+        assert(course.phase() == Phase::Answer && course.frame == 3);
         course.ready(now);
         const uint8_t mask = 1U << flag;
         course.input(mask, mask, now);
@@ -3020,7 +3020,7 @@ void testTrainingCourses()
         course.ready(now);
         course.update(now += 280);
     }
-    assert(course.phase == Phase::Result && course.score == 5 && course.recentChoices == 106);
+    assert(course.phase() == Phase::Result && course.score == 5 && course.recentChoices == 106);
     assert(!course.consumeCompletion(mask, count));
     course.ready(now);
     course.update(now += 1400);
@@ -3029,11 +3029,11 @@ void testTrainingCourses()
 
     settings.mode = TrainingMode::Matching;
     settings.frameCount = 15;
-    course.start(settings, last);
+    course.startCourse(settings, last);
     course.input(0, 0, now);
     for (int tool = 4; tool >= 0; --tool)
     {
-        assert(course.phase == Phase::Answer && course.frame == tool * 3 + 2);
+        assert(course.phase() == Phase::Answer && course.frame == tool * 3 + 2);
         course.ready(now);
         course.update(now);
         const uint8_t mask = tool > 1 ? 4 : 1;
@@ -3042,7 +3042,7 @@ void testTrainingCourses()
         course.ready(now);
         course.update(now += 280);
     }
-    assert(course.phase == Phase::Result && course.score == 3);
+    assert(course.phase() == Phase::Result && course.score == 3);
     course.ready(now);
     course.update(now += 1400);
     assert(course.consumeCompletion(mask, count) && count == 5 && mask == 7);

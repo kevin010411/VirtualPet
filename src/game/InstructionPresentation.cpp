@@ -21,7 +21,7 @@ void InstructionPresentation::start(Renderer &renderer, AssetResources &resource
     activeTraining = training;
     if (activeTraining != nullptr)
     {
-        course.start(activeTraining->settings, FirmwareRandom::belowWide);
+        startCourse(activeTraining->settings, FirmwareRandom::belowWide);
         return;
     }
 #else
@@ -29,11 +29,10 @@ void InstructionPresentation::start(Renderer &renderer, AssetResources &resource
 #endif
 #if ENABLE_LEGACY_INSTRUCTION_RESPONSE
     instructionResources = &resources;
-    instructionHeld = 7;
     drawnPhase = InstructionResponse::Phase::Idle;
     auto settings = config.instructionSettings;
     settings.feedbackMs = 500;
-    instruction.start(settings, FirmwareRandom::belowWide);
+    InstructionResponse::start(settings, FirmwareRandom::belowWide);
 #else
     (void)resources;
 #endif
@@ -41,49 +40,42 @@ void InstructionPresentation::start(Renderer &renderer, AssetResources &resource
 
 void InstructionPresentation::update()
 {
+    InstructionResponse::update(millis());
+    if (!active()) return;
+    bool drawn = true;
 #if ENABLE_TRAINING_COURSES
-    if (activeTraining != nullptr)
-    {
-        course.update(millis());
-        if (course.active() && course.redraw && !renderCourse())
-        {
-            course.cancel();
-            instructionRenderer->showResourceError();
-        }
-        return;
-    }
+    if (activeTraining != nullptr) drawn = !redraw || renderCourse();
 #endif
 #if ENABLE_LEGACY_INSTRUCTION_RESPONSE
-    instruction.update(millis());
-    if (instruction.active() && !render())
+    if (trainingMode() == TrainingMode::None) drawn = render();
+#endif
+    if (!drawn)
     {
-        instruction.cancel();
+        cancel();
         instructionRenderer->showResourceError();
     }
-#endif
 }
 
 #if ENABLE_TRAINING_COURSES
 bool InstructionPresentation::renderCourse()
 {
     Renderer &renderer = *instructionRenderer;
-    using Phase = TrainingCourse::Phase;
     const auto &settings = activeTraining->settings;
     const bool answerArtwork = settings.hasAnswerArtwork();
-    if (course.phase == Phase::Result)
-        renderer.showTrainingResult(course.score, course.completed, course.score >= settings.passScore);
-    else if (course.phase == Phase::Feedback && !answerArtwork)
-        renderer.showInstructionFeedback(course.lastCorrect);
+    if (phase() == Phase::Result)
+        renderer.showTrainingResult(score, completedRounds(), score >= settings.passScore);
+    else if (phase() == Phase::Feedback && !answerArtwork)
+        renderer.showInstructionFeedback(correct());
     else
     {
-        if (!renderer.ShowAnimationFrame(activeTraining->frames, 0, course.frame + 1,
+        if (!renderer.ShowAnimationFrame(activeTraining->frames, 0, frame + 1,
                                          0, 0, 12, 128, 160))
             return false;
-        if (answerArtwork && (course.phase == Phase::Answer || course.phase == Phase::Feedback))
+        if (answerArtwork && (phase() == Phase::Answer || phase() == Phase::Feedback))
         {
             const uint8_t patchSize = settings.customRecall ? 12 : 16;
-            uint8_t cell = course.completed > kOrderedMemoryRecallCells ? kOrderedMemoryRecallCells : course.completed;
-            uint16_t choices = course.recentChoices;
+            uint8_t cell = completedRounds() > kOrderedMemoryRecallCells ? kOrderedMemoryRecallCells : completedRounds();
+            uint16_t choices = recentChoices;
             while (cell)
             {
                 --cell;
@@ -96,83 +88,29 @@ bool InstructionPresentation::renderCourse()
                 choices >>= 2;
             }
         }
-        else if (course.phase == Phase::Answer && settings.mode == TrainingMode::OrderedMemory)
-            renderer.showTrainingRecall(course.recentChoices, course.completed);
+        else if (phase() == Phase::Answer && settings.mode == TrainingMode::OrderedMemory)
+            renderer.showTrainingRecall(recentChoices, completedRounds());
     }
-    course.ready(millis());
+    ready(millis());
     return true;
 }
 #endif
 
-void InstructionPresentation::cancel()
+bool InstructionPresentation::consumeCompletion(uint32_t &mask, uint8_t &count, TrainingMode &mode)
 {
-#if ENABLE_TRAINING_COURSES
-    if (activeTraining != nullptr) { course.cancel(); return; }
-#endif
-#if ENABLE_LEGACY_INSTRUCTION_RESPONSE
-    instruction.cancel();
-#endif
-}
-
-bool InstructionPresentation::active() const
-{
-#if ENABLE_TRAINING_COURSES
-    if (activeTraining != nullptr) return course.active();
-#endif
-#if ENABLE_LEGACY_INSTRUCTION_RESPONSE
-    return instruction.active();
-#else
-    return false;
-#endif
-}
-
-void InstructionPresentation::input(uint8_t held, uint8_t pressed, uint32_t timestamp)
-{
-#if ENABLE_TRAINING_COURSES
-    if (activeTraining != nullptr) { course.input(held, pressed, timestamp); return; }
-#endif
-#if ENABLE_LEGACY_INSTRUCTION_RESPONSE
-    instructionHeld = held;
-    instruction.input(held, pressed, timestamp);
-#endif
-}
-
-void InstructionPresentation::pendingInput(bool pending, uint32_t at, uint8_t raw)
-{
-#if ENABLE_TRAINING_COURSES
-    if (activeTraining != nullptr) { course.pendingInput(pending, at, raw); return; }
-#endif
-#if ENABLE_LEGACY_INSTRUCTION_RESPONSE
-    instruction.pendingInput(pending, at, raw);
-#endif
-}
-
-bool InstructionPresentation::consumeCompletion(uint32_t &mask, uint8_t &count, TrainingMode &trainingMode)
-{
-    trainingMode = TrainingMode::None;
-#if ENABLE_TRAINING_COURSES
-    if (activeTraining != nullptr)
-    {
-        trainingMode = activeTraining->settings.mode;
-        return course.consumeCompletion(mask, count);
-    }
-#endif
-#if ENABLE_LEGACY_INSTRUCTION_RESPONSE
-    return instruction.consumeCompletion(mask, count);
-#else
-    return false;
-#endif
+    mode = trainingMode();
+    return InstructionResponse::consumeCompletion(mask, count);
 }
 
 #if ENABLE_LEGACY_INSTRUCTION_RESPONSE
 bool InstructionPresentation::render()
 {
-    const auto phase = instruction.phase();
+    const auto phase = InstructionResponse::phase();
     const uint32_t now = millis();
     Renderer &renderer = *instructionRenderer;
     const bool changed = drawnPhase != phase &&
         !(drawnPhase == InstructionResponse::Phase::Preparing && phase == InstructionResponse::Phase::Answer);
-    const auto feedbackRole = instruction.correct() ? FirmwarePlaybackRole::InstructionCorrect :
+    const auto feedbackRole = correct() ? FirmwarePlaybackRole::InstructionCorrect :
                                                      FirmwarePlaybackRole::InstructionWrong;
     if (changed)
     {
@@ -183,11 +121,11 @@ bool InstructionPresentation::render()
             renderer.clearInstructionOptions();
             for (uint8_t position = 0; position < 3; ++position)
                 if (!renderer.ShowAnimationFrame(
-                        instructionConfig->instructionOptions[instruction.itemAt(position)],
+                        instructionConfig->instructionOptions[itemAt(position)],
                         0, 1, position * 43, 128, 12, 42, 32))
                     return false;
             prompt = instructionPlayback->systemAnimations[
-                static_cast<uint8_t>(instruction.isNoGo() ? FirmwarePlaybackRole::InstructionNoGo1 : FirmwarePlaybackRole::InstructionPrompt1) + instruction.targetItem()];
+                static_cast<uint8_t>(isNoGo() ? FirmwarePlaybackRole::InstructionNoGo1 : FirmwarePlaybackRole::InstructionPrompt1) + targetItem()];
         }
         else if (phase == InstructionResponse::Phase::Feedback)
         {
@@ -200,7 +138,7 @@ bool InstructionPresentation::render()
             promptVersion = static_cast<uint8_t>(FirmwareRandom::below(instructionResources->versionCountFor(prompt)));
             frameMs = instructionResources->frameIntervalFor(prompt, promptVersion, 167);
             if (phase == InstructionResponse::Phase::Feedback)
-                instruction.waitForFeedbackAnimation();
+                waitForFeedbackAnimation();
             if (!renderer.setAnimation(prompt, promptVersion, phase == InstructionResponse::Phase::Feedback))
                 return false;
             renderer.advanceAnimationFrame();
@@ -208,13 +146,13 @@ bool InstructionPresentation::render()
                 return false;
         }
         else if (phase == InstructionResponse::Phase::Feedback)
-            renderer.showInstructionFeedback(instruction.correct());
+            renderer.showInstructionFeedback(correct());
         else
             return false;
         frameAt = millis();
         drawnPhase = phase;
         if (phase == InstructionResponse::Phase::Preparing || phase == InstructionResponse::Phase::Feedback)
-            instruction.ready(millis(), instructionHeld);
+            ready(millis(), heldButtons);
         return true;
     }
     drawnPhase = phase;
@@ -227,7 +165,7 @@ bool InstructionPresentation::render()
             return false;
         frameAt = millis();
         if (phase == InstructionResponse::Phase::Feedback && complete)
-            instruction.finishFeedbackAnimation();
+            finishFeedbackAnimation();
     }
     return true;
 }
