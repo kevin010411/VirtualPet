@@ -8,7 +8,6 @@
 #include <stdio.h>
 #endif
 #include "display/FrameDecoder.h"
-#include "display/RenderStatsReporter.h"
 #include "resources/AssetResources.h"
 #include "platform/TftDmaTransfer.h"
 
