@@ -226,7 +226,7 @@ void Game::startBatteryAnimation()
 #if ENABLE_SHOP
     if (flow.is(AppStage::Shop)) foregroundPlayback = false;
 #endif
-    evolution->cancel();
+    evolutionPhase = EvolutionPhase::Idle;
     flow.resume(AppOverlay::Evolution);
     flow.suspend(AppOverlay::Battery);
     animations->startBatteryAnimation();
@@ -666,7 +666,7 @@ void Game::cancelForeground()
     foregroundPlayback = false;
 #endif
     animations->cancelAll();
-    evolution->cancel();
+    evolutionPhase = EvolutionPhase::Idle;
 #if ENABLE_COLLECTION_CATALOG
     collectionCatalog->exit();
 #endif

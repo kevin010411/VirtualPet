@@ -12,7 +12,7 @@ $sources = @(
  'src/controller/GameCommands.cpp', 'src/controller/SystemCommandCatalog.cpp',
  'src/controller/StatusSetContract.cpp',
  'src/animation/AnimationController.cpp', 'src/animation/BaseAnimationRotation.cpp',
- 'src/appearance/EvolutionController.cpp', 'src/pet/PetSessionAppearance.cpp',
+ 'src/controller/GameEvolution.cpp', 'src/pet/PetSessionAppearance.cpp',
  'src/appearance/SdAppearanceLoader.cpp',
  'src/resources/BundleReader.cpp', 'src/resources/AssetRuntimeContract.cpp',
  'src/resources/RuntimeTableBehavior.cpp', 'src/resources/RuntimeTableReader.cpp',

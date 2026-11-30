@@ -29,8 +29,6 @@ Game::Game(Pet &petRef, PetStorage &petStorageRef, Renderer &rendererRef, AssetR
 #endif
       ),
       animations(std::make_unique<AnimationController>(renderer, resources)),
-      evolution(std::make_unique<EvolutionController>(
-          pet, *animations, appearanceLoader, resources, static_cast<EvolutionHost &>(*this))),
       petBehaviorRuntime(std::make_unique<PetBehaviorRuntime>(runtime.behavior, pet, *animations, resources
 #if ENABLE_COLLECTION_GAME_EVENTS
                                                             , runtime.table
@@ -209,11 +207,8 @@ bool Game::continuePendingAction()
     }
     else
     {
-        const PersistedPetState previous = pet.persistentState();
-        pet.setPendingActionOutcome(UINT8_MAX);
-        if (enterSpecies(species, outfit) != AppearanceChangeResult::Applied)
+        if (commitPendingSpecies(species, outfit) != AppearanceChangeResult::Applied)
         {
-            pet.restoreState(previous);
             enterRuntimeFatal();
             return true;
         }
@@ -271,9 +266,18 @@ bool Game::activateLoadedAppearance()
     return true;
 }
 
-AppearanceChangeResult Game::enterSpecies(uint8_t speciesSlot, uint8_t entryOutfitSlot)
+AppearanceChangeResult Game::commitPendingSpecies(uint8_t species, uint8_t outfit)
 {
-    const AppearanceChangeResult result = petSession.changeSpecies(speciesSlot, entryOutfitSlot);
+    const auto previous = pet.persistentState();
+    pet.setPendingActionOutcome(UINT8_MAX);
+    const auto result = enterSpecies(species, outfit);
+    if (result != AppearanceChangeResult::Applied) pet.restoreState(previous);
+    return result;
+}
+
+AppearanceChangeResult Game::enterSpecies(uint8_t species, uint8_t outfit)
+{
+    const auto result = petSession.changeSpecies(species, outfit);
     enterDeathIfNeeded();
     return result;
 }
@@ -370,7 +374,7 @@ bool Game::setStageDaysForCheat(uint32_t value)
     if (isRoundComplete()) return false;
     if (pet.isDead()) return false;
     if (!initialized || flow.is(AppStage::FatalError) ||
-        evolution->isActive())
+        evolutionPhase != EvolutionPhase::Idle)
         return false;
 
 #if ENABLE_CAPTURE_GAME
@@ -424,12 +428,12 @@ bool Game::completePlaybackTick(const PlaybackTickResult &playbackResult)
     else
 #endif
     if (playbackResult.result == PlaybackResult::Accepted)
-        handleEvolutionResult(evolution->update(PlaybackResult::Accepted));
+        handleEvolutionResult(updateEvolution(PlaybackResult::Accepted));
     synchronizePlaybackClock();
     return !flow.is(AppStage::FatalError);
 }
 
-EvolutionResult Game::settleMutation(Settlement source)
+Game::EvolutionResult Game::settleMutation(Settlement source)
 {
     if (enterDeathIfNeeded()) return EvolutionResult::NoChange;
     if (statEventsActive()) return EvolutionResult::NoChange;
@@ -525,7 +529,7 @@ void Game::synchronizeTime(uint32_t rtcSeconds)
 uint32_t Game::settlePetDays(uint32_t dueDays)
 {
     if (enterDeathIfNeeded()) return 0;
-    const EvolutionResult progress = evolution->update(PlaybackResult::Accepted);
+    const EvolutionResult progress = updateEvolution(PlaybackResult::Accepted);
     handleEvolutionResult(progress);
     if (progress != EvolutionResult::NoChange || animations->isBusy()) return 0;
 
@@ -558,11 +562,11 @@ uint32_t Game::settlePetDays(uint32_t dueDays)
     return days;
 }
 
-EvolutionResult Game::handleEvolution(bool fromPendingAction)
+Game::EvolutionResult Game::handleEvolution(bool fromPendingAction)
 {
     if (enterDeathIfNeeded()) return EvolutionResult::NoChange;
     if (fromPendingAction && isRoundComplete()) return EvolutionResult::NoChange;
-    const EvolutionResult result = evolution->check(fromPendingAction);
+    const EvolutionResult result = beginEvolution(fromPendingAction);
     handleEvolutionResult(result);
     return result;
 }
@@ -687,7 +691,7 @@ void Game::handlePlaybackResult(PlaybackResult playbackResult)
     }
     if (pet.isDead()) { renderer.showResourceError(); return; }
 
-    const EvolutionResult evolutionResult = evolution->update(playbackResult);
+    const EvolutionResult evolutionResult = updateEvolution(playbackResult);
     handleEvolutionResult(evolutionResult);
     if (evolutionResult != EvolutionResult::NoChange)
         return;

@@ -121,7 +121,7 @@ bool Game::resetPet()
     if (flow.is(AppStage::Collection)) enterCommand();
 #endif
     cheatEvolutionPending = false;
-    evolution->cancel();
+    evolutionPhase = EvolutionPhase::Idle;
     flow.resume(AppOverlay::Evolution);
     pendingFirstStartCompletion = false;
     const AppearanceChangeResult resetResult = petSession.reset(runtime, *petBehaviorRuntime);

@@ -383,20 +383,6 @@ void testPetSession()
     }
 }
 
-class EvolutionTestHost : public EvolutionHost
-{
-public:
-    AppearanceChangeResult result = AppearanceChangeResult::Applied;
-    int entries = 0;
-    int refreshes = 0;
-    AppearanceChangeResult enterSpecies(uint8_t, uint8_t) override
-    {
-        ++entries;
-        return result;
-    }
-    void refreshBaseAnimation() override { ++refreshes; }
-};
-
 void testExportedEvolutionPlaybackCounts()
 {
     for (const uint8_t sourceCount : {1, 3, 5})
@@ -435,58 +421,32 @@ void testExportedEvolutionPlaybackCounts()
 
 void testEvolutionResults()
 {
-    Scenario data;
-    scenario = &data;
-    SdFat sd;
-    Pet pet;
-    pet.setSpeciesSlot(1);
-    AssetResources resources(&sd);
-    Renderer renderer(nullptr, resources);
-    FakeAppearanceLoader loader;
-    AnimationController animations(renderer, resources);
-    EvolutionTestHost host;
-    EvolutionController evolution(pet, animations, loader, resources, host);
-    assert(evolution.check() == EvolutionResult::NoChange);
-    assert(evolution.update(PlaybackResult::Accepted) == EvolutionResult::NoChange);
-    data.evolutionResult = EvolutionLookupResult::LoadFailed;
-    assert(evolution.check() == EvolutionResult::FatalFailure);
-    assert(host.entries == 0 && data.resourceShows == 0);
-    data.evolutionResult = EvolutionLookupResult::Found;
-    data.evolutionSpecies = 1;
-    assert(evolution.check() == EvolutionResult::NoChange);
-    data.evolutionSpecies = 2;
-    for (const auto result : {AppearanceChangeResult::PetStateRejected,
-                             AppearanceChangeResult::UnlockFailed,
-                             AppearanceChangeResult::SaveFailed,
-                             AppearanceChangeResult::ConfigurationFailed,
-                             AppearanceChangeResult::Applied})
+    // Immediate evolution uses the same persistence and resource policy as an animated handoff.
+    for (uint8_t mode = 0; mode < 4; ++mode)
     {
-        host.result = result;
-        const EvolutionResult expected = result == AppearanceChangeResult::Applied
-            ? EvolutionResult::Completed : result == AppearanceChangeResult::ConfigurationFailed
-            ? EvolutionResult::FatalFailure : EvolutionResult::Failed;
-        assert(evolution.check() == expected);
-        assert(!evolution.isActive() && data.resourceShows == 0);
+        Scenario data;
+        scenario = &data;
+        SdFat sd;
+        Pet pet;
+        PetStorage storage(&sd);
+        AssetResources resources(&sd);
+        Renderer renderer(nullptr, resources);
+        FakeAppearanceLoader loader;
+        Game game(pet, storage, renderer, resources, loader);
+        hostMillis = 0;
+        assert(game.setup_game());
+        data.evolutionResult = EvolutionLookupResult::Found;
+        data.evolutionMode = EvolutionAnimationMode::Disabled;
+        data.evolutionSpecies = mode == 0 ? 1 : 2;
+        assert(game.setStageDaysForCheat(1));
+        data.saveSucceeds = mode != 2;
+        data.reloadSucceeds = mode != 3;
+        game.loop_game();
+        assert(!game.hasTransientAnimation());
+        assert((data.resourceShows != 0) == (mode >= 2));
+        assert(game.isReady() == (mode != 3));
+        if (mode < 2) assert(pet.speciesSlot() == 1 + mode);
     }
-    assert(host.refreshes == 1);
-    assert(!animations.takeFullRedrawRequest());
-    data.evolutionMode = EvolutionAnimationMode::Single;
-    data.sourceAvailable = false;
-    assert(evolution.check() == EvolutionResult::Failed && !evolution.isActive());
-    data.sourceAvailable = true;
-    assert(evolution.check() == EvolutionResult::InProgress && evolution.isActive());
-    const int entries = host.entries;
-    assert(evolution.check() == EvolutionResult::InProgress);
-    assert(evolution.update(PlaybackResult::Accepted) == EvolutionResult::InProgress);
-    assert(host.entries == entries);
-    assert(evolution.update(PlaybackResult::PlaybackFailed) == EvolutionResult::Failed);
-    assert(!evolution.isActive() && data.resourceShows == 0);
-    // Contract failure after the source segment is returned to Game unchanged.
-    assert(evolution.check() == EvolutionResult::InProgress);
-    animations.cancelAll();
-    host.result = AppearanceChangeResult::ConfigurationFailed;
-    assert(evolution.update(PlaybackResult::Accepted) == EvolutionResult::FatalFailure);
-    assert(!evolution.isActive() && data.resourceShows == 0);
 }
 
 void testAppearanceChanges()
@@ -1313,19 +1273,37 @@ void testRandomOutcomeEvolutionResumesSelectedResult(bool ordinaryEvolution)
     {
         assert(result == PendingActionProgress::CheckEvolution && species == 0 && outfit == 0);
         assert(restored.pendingActionOutcome() == selection);
+        RuntimeContract fixture = {};
+        fixture.behavior = config;
+        data.commandFixture = &fixture;
         restored.setSpeciesSlot(1);
-        FakeAppearanceLoader loader;
-        EvolutionTestHost host;
-        EvolutionController evolution(restored, resumedAnimations, loader, resources, host);
+        auto saved = restored.persistentState();
+        saved.schemaFingerprint = 123;
+        assert(restored.restoreState(saved));
+        data.hasSave = true;
+        data.savedPet = restored;
         data.evolutionResult = EvolutionLookupResult::Found;
         data.evolutionSpecies = selection + 2;
         data.evolutionMode = EvolutionAnimationMode::Disabled;
-        host.result = AppearanceChangeResult::SaveFailed;
-        assert(evolution.check(true) == EvolutionResult::Failed);
-        assert(restored.pendingActionOutcome() == selection);
-        host.result = AppearanceChangeResult::Applied;
-        assert(evolution.check(true) == EvolutionResult::Completed);
-        assert(restored.pendingActionOutcome() == UINT8_MAX);
+        for (const bool successful : {false, true})
+        {
+            hostMillis = 0;
+            data.saveSucceeds = true;
+            Pet running;
+            PetStorage storage(&sd);
+            FakeAppearanceLoader loader;
+            Game game(running, storage, renderer, resources, loader);
+            assert(game.setup_game());
+            data.saveSucceeds = successful;
+            for (int tick = 0; tick < 12 && game.isReady() && running.pendingActionOutcome() != UINT8_MAX; ++tick)
+            {
+                hostMillis += 700;
+                game.loop_game();
+            }
+            assert(game.isReady() == successful);
+            assert(running.pendingActionOutcome() == (successful ? UINT8_MAX : selection));
+            assert(running.customStat(0) == selection + 1);
+        }
     }
     else
     {

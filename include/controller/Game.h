@@ -6,7 +6,7 @@
 #include "controller/AppFlowController.h"
 #include "animation/Animation.h"
 #include "appearance/AppearanceLoader.h"
-#include "appearance/EvolutionController.h"
+#include "appearance/AppearanceLoader.h"
 #include "pet/PetSaveController.h"
 #include "resources/RuntimeContractLoader.h"
 #include "pet/PetSession.h"
@@ -36,7 +36,7 @@ class Renderer;
 class AssetResources;
 class CollectionCatalog;
 
-class Game : private EvolutionHost, private PetSessionHost
+class Game : private PetSessionHost
 #if ENABLE_CAPTURE_GAME
            , private CaptureOutcomeHost
 #endif
@@ -117,7 +117,17 @@ private:
     uint32_t activeIdleButtonsOffset = 0;
     PetSaveController petSaves;
     std::unique_ptr<AnimationController> animations;
-    std::unique_ptr<EvolutionController> evolution;
+    enum class EvolutionResult : uint8_t { NoChange, InProgress, Completed, Failed, FatalFailure };
+    enum class EvolutionPhase : uint8_t { Idle, Source, Target };
+    EvolutionPhase evolutionPhase = EvolutionPhase::Idle;
+    AppearanceSelection evolutionTarget = {};
+    bool evolutionFromAction = false;
+    EvolutionResult beginEvolution(bool pending);
+    EvolutionResult updateEvolution(PlaybackResult playback);
+    EvolutionResult commitEvolution();
+    EvolutionResult finishEvolution();
+    EvolutionResult evolutionPlaybackFailure() const;
+    bool playEvolution(AssetData::AnimationRef ref, uint8_t count);
     std::unique_ptr<PetBehaviorRuntime> petBehaviorRuntime;
     PetSession petSession;
     uint8_t nextStatusSetIndex = 0;
@@ -186,8 +196,9 @@ private:
 #endif
     bool configureActiveAppearance(uint8_t speciesSlot, uint8_t outfitSlot) override;
     bool activateLoadedAppearance() override;
-    AppearanceChangeResult enterSpecies(uint8_t speciesSlot, uint8_t entryOutfitSlot) override;
-    void refreshBaseAnimation() override;
+    AppearanceChangeResult enterSpecies(uint8_t speciesSlot, uint8_t entryOutfitSlot);
+    AppearanceChangeResult commitPendingSpecies(uint8_t speciesSlot, uint8_t outfitSlot);
+    void refreshBaseAnimation();
     PlaybackTickResult tickPlayback(unsigned long now);
     bool continuePendingAction();
     void synchronizePlaybackClock();
