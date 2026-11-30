@@ -2,7 +2,7 @@
 #include "common/AppProfile.h"
 
 #if ENABLE_COLLECTION_CATALOG || ENABLE_COLLECTION_GAME_EVENTS
-#include "display/DisplayRect.h"
+#include "display/ScenePage.h"
 #include "resources/RuntimeTableConfig.h"
 #include "resources/detail/RuntimeTableReader.h"
 
@@ -36,25 +36,15 @@ private:
     Renderer &renderer;
     AssetResources &resources;
     const RuntimeTableConfig &config;
-    uint8_t count = 0;
-    uint8_t focus = 0;
-    uint8_t page = 0;
+    SceneCursor cursor;
     bool opened = false;
     bool detail = false;
-    bool cards = false;
-    bool backgroundBands = false;
     uint8_t detailPage = 0;
     uint8_t targetSpecies = 0;
     uint8_t targetOutfit = 0;
     AssetData::AnimationRef replayAnimation = {};
     uint8_t replayVersion = 0;
     bool selectReplay(const RuntimeTableInternal::RuntimeTable &table, uint8_t slot);
-    uint8_t lastCell() const;
-    bool drawCell(const RuntimeTableInternal::RuntimeTable &table, uint8_t cell, bool selected,
-                  const DisplayRect *crop = nullptr);
     bool drawDetail(const RuntimeTableInternal::RuntimeTable &table, const CollectionItemRecord &item);
-    bool restoreDetail(const RuntimeTableInternal::RuntimeTable &table);
-    bool restoreBackground(const RuntimeTableInternal::RuntimeTable &table, const uint8_t *cfg,
-                           DisplayRect rect);
 };
 #endif

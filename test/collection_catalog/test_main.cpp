@@ -184,6 +184,44 @@ static void verifyTransactions()
     printf("[PASS] Production A/B writer: all %zu truncation boundaries, failed sync, CRC fallback and both-corrupt discard recover whole snapshots\n", sizeof(PersistedPetState) + 1);
 }
 
+static void verifySceneReadFailures(SdFat &sd, Renderer &renderer, AssetResources &resources, const Pet &pet)
+{
+    using namespace RuntimeTableInternal;
+    constexpr char path[] = "/scenes.data";
+    auto input = sd.open(path, FILE_READ);
+    std::vector<uint8_t> image(input.fileSize());
+    assert(input.read(image.data(), image.size()) == static_cast<int>(image.size()));
+    AssetData::RuntimeManifest manifest;
+    assert(loadRuntimeManifest(&sd, manifest));
+    SceneCursor cursor;
+    const auto draw = [&] { return cursor.draw(renderer, resources, manifest, 0, ScenePaint::Full, &pet); };
+    assert(draw());
+    const uint32_t roots = readU32(image.data() + 20), nodes = readU32(image.data() + 24);
+    const uint32_t plans = readU32(image.data() + 28), refs = readU32(image.data() + 32);
+    const uint32_t brushes = readU32(image.data() + 36);
+    const uint32_t node = nodes + 11 * readU16(image.data() + roots);
+    const uint32_t plan = plans + 3 * readU16(image.data() + node);
+    const uint32_t first = refs + 2 * readU16(image.data() + plan);
+    const uint32_t brush = brushes + 18 * readU16(image.data() + first);
+    for (uint32_t offset : {0U, 20U, roots, node, plan, first, brush})
+    {
+        sd.failReadAt(path, offset);
+        assert(!draw());
+        sd.failReadAt(path, static_cast<size_t>(-1));
+        assert(draw());
+    }
+    sd.corrupt(path, 4);
+    assert(!draw());
+    sd.corrupt(path, 4);
+    auto damaged = image;
+    damaged[brush + 14] = 255;
+    sd.seedReadOnly(path, damaged);
+    assert(!draw());
+    sd.seedReadOnly(path, image);
+    assert(draw());
+    puts("[PASS] Scene navigation rejects torn reads, mismatched media and invalid crops, then recovers");
+}
+
 static void verify64Grid(Game &game, Pet &pet, Adafruit_ST7735 &display, bool twoPages = false)
 {
     const auto pixel = [&](int x, int y) { return display.screen[y * 128 + x]; };
@@ -801,6 +839,7 @@ int main(int argc, char **argv)
     }
     if (argc == 3 && (strcmp(argv[2], "grid64") == 0 || strcmp(argv[2], "pages64") == 0))
     {
+        verifySceneReadFailures(sd, renderer, resources, pet);
         verify64Grid(game, pet, display, strcmp(argv[2], "pages64") == 0);
         return 0;
     }

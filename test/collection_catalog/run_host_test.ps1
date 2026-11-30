@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 if ($GuessClassic -and -not $UseRtcClock) { throw 'GuessClassic requires the production RTC clock.' }
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $sources = @(
- 'test/collection_catalog/test_main.cpp', 'src/collection/CollectionCatalog.cpp',
+ 'test/collection_catalog/test_main.cpp', 'src/display/ScenePage.cpp', 'src/collection/CollectionCatalog.cpp',
  'src/controller/Game.cpp', 'src/controller/GameForeground.cpp', 'src/controller/GameStartup.cpp',
  'src/controller/AppFlowController.cpp', 'src/controller/CommandController.cpp',
  'src/controller/CommandExecutor.cpp', 'src/controller/SystemCommandCatalog.cpp',

@@ -14,10 +14,28 @@ function Get-FixtureVersion([string]$Path) {
     } finally { $reader.Dispose() }
 }
 
+# A v4 frame card can predate the separate menu/collection display lists.
+function Test-SceneFixture([string]$Directory, [string]$Table) {
+    if (![IO.File]::Exists($Table) -or [IO.File]::Exists((Join-Path $Directory 'scenes.data'))) { return $true }
+    $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($Table))
+    try {
+        $reader.BaseStream.Position = 20
+        $directoryOffset = $reader.ReadUInt32()
+        $count = $reader.ReadUInt16()
+        $stride = $reader.ReadUInt16()
+        for ($index = 0; $index -lt $count; $index++) {
+            $reader.BaseStream.Position = $directoryOffset + $index * $stride
+            if ($reader.ReadUInt16() -in 60,75) { return $false }
+        }
+        return $true
+    } finally { $reader.Dispose() }
+}
+
 function Test-DeviceFixture([string]$Path) {
     if ([IO.File]::Exists($Path)) { return (Get-FixtureVersion $Path) -eq 43 }
     $table = Join-Path $Path 'runtime.bin'
     if ([IO.File]::Exists($table) -and (Get-FixtureVersion $table) -ne 43) { return $false }
+    if (!(Test-SceneFixture $Path $table)) { return $false }
     $capture = Join-Path $Path 'capture.data'
     if ([IO.File]::Exists($capture)) {
         $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($capture))
