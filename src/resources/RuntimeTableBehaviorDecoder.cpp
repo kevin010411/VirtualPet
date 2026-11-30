@@ -11,6 +11,48 @@ namespace RuntimeTableInternal
 {
 namespace
 {
+struct ScopedAnimations
+{
+    const Source &source;
+    const Section &assets;
+    const Section &animations;
+    ActiveAssetScope scope;
+
+    bool resolve(uint16_t reference, AssetData::AnimationRef &animation) const
+    {
+        return resolveAnimation(source, assets, animations, reference, scope, animation);
+    }
+};
+
+bool readActionEffect(const Source &source, const Section &effects, uint16_t index,
+                      PetBehaviorActionEffectConfig &effect)
+{
+    uint8_t record[12];
+    if (!readRecord(source, effects, index, record)) return false;
+    effect = {record[0], static_cast<PetBehaviorEffectOperation>(record[1]), readI64(record + 2)};
+    return true;
+}
+
+#if ENABLE_TRAINING_COURSES
+template<typename Payload>
+bool readSpeciesLayout(const RuntimeTable &table, SectionType type, uint8_t speciesSlot,
+                       Payload &payload, bool &found)
+{
+    const Section *section = table.find(type);
+    if (!section) return true;
+    for (uint16_t index = 0; index < section->count; ++index)
+    {
+        uint8_t record[1 + sizeof(payload)];
+        if (!readRecord(table.source, *section, index, record)) return false;
+        if (record[0] != speciesSlot) continue;
+        memcpy(payload, record + 1, sizeof(payload));
+        found = true;
+        break;
+    }
+    return true;
+}
+#endif
+
 bool decodeStats(const Source &source, const Section &section, PetBehaviorConfig &config)
 {
     if (section.count > kPetBehaviorSlotCount)
@@ -52,12 +94,9 @@ bool decodeDeathAnimation(const Source &source, const Section &assets,
 }
 #endif
 
-bool decodePetStates(const Source &source,
+bool decodePetStates(const ScopedAnimations &refs,
                      const Section *states,
                      const Section *defaultState,
-                     const Section &assets,
-                     const Section &animations,
-                     const ActiveAssetScope &scope,
                      PetBehaviorConfig &config)
 {
     if (states == nullptr || defaultState == nullptr ||
@@ -68,22 +107,19 @@ bool decodePetStates(const Source &source,
     {
         uint8_t record[24] = {};
         AssetData::AnimationRef animation = {};
-        if (!readRecord(source, *states, index, record))
+        if (!readRecord(refs.source, *states, index, record))
             return false;
-        const RuntimeRangePredicate predicate = {
-            readU16(record + 2), readI64(record + 4), readI64(record + 12)};
-        if (!resolveAnimation(source, assets, animations, readU16(record + 20), scope, animation))
+        if (!refs.resolve(readU16(record + 20), animation))
             return false;
 
         RuntimePetStateConfig &state = config.petStates[index];
-        state.predicate = predicate;
+        state.predicate = {readU16(record + 2), readI64(record + 4), readI64(record + 12)};
         state.idleAnimation = animation;
     }
 
     uint8_t record[4] = {};
-    if (!readRecord(source, *defaultState, 0, record) ||
-        !resolveAnimation(source, assets, animations, readU16(record), scope,
-                          config.idleAnimation))
+    if (!readRecord(refs.source, *defaultState, 0, record) ||
+        !refs.resolve(readU16(record), config.idleAnimation))
         return false;
 
     config.petStateCount = static_cast<uint8_t>(states->count);
@@ -123,14 +159,11 @@ bool decodeGuessEffects(const Source &source,
 #endif
 }
 
-bool decodeActions(const Source &source,
+bool decodeActions(const ScopedAnimations &refs,
                    const Section &actions,
                    const Section &outcomes,
                    const Section *conditions,
                    const Section *effects,
-                   const Section &assets,
-                   const Section &animations,
-                   const ActiveAssetScope &scope,
                    PetBehaviorConfig &config)
 {
     if (actions.count > kMaxPetBehaviorActions || outcomes.count > kMaxPetBehaviorActionOutcomes ||
@@ -145,12 +178,10 @@ bool decodeActions(const Source &source,
     for (uint16_t actionIndex = 0; actionIndex < actions.count; ++actionIndex)
     {
         uint8_t actionRecord[16] = {};
-        if (!readRecord(source, actions, actionIndex, actionRecord))
+        if (!readRecord(refs.source, actions, actionIndex, actionRecord))
             return false;
-        const uint8_t mode = actionRecord[1];
         const uint8_t outcomeCount = actionRecord[6];
         const uint8_t conditionCount = actionRecord[10];
-        const bool hasFallback = (actionRecord[3] & 1U) != 0;
         if (outcomeCount > kMaxPetBehaviorLotteryOutcomesPerAction ||
             conditionCount > kMaxPetBehaviorActionConditionsPerAction ||
             static_cast<uint32_t>(nextOutcome) + outcomeCount > outcomes.count ||
@@ -161,9 +192,9 @@ bool decodeActions(const Source &source,
 
         PetBehaviorActionConfig &action = config.actions[actionIndex];
         action.active = true;
-        action.mode = static_cast<PetBehaviorActionMode>(mode);
+        action.mode = static_cast<PetBehaviorActionMode>(actionRecord[1]);
         action.suspendDailyChangeDays = actionRecord[2];
-        action.hasFallbackAnimation = hasFallback;
+        action.hasFallbackAnimation = (actionRecord[3] & 1U) != 0;
         action.effectsAfterPlayback = (actionRecord[3] & 2U) != 0;
         action.advanceDayAfterPlayback = (actionRecord[3] & 4U) != 0;
         action.evolutionAfterPlayback = (actionRecord[3] & 8U) != 0;
@@ -175,25 +206,23 @@ bool decodeActions(const Source &source,
         for (uint8_t outcomeSlot = 0; outcomeSlot < outcomeCount; ++outcomeSlot)
         {
             uint8_t outcomeRecord[10] = {};
-            if (!readRecord(source, outcomes, nextOutcome, outcomeRecord) ||
+            if (!readRecord(refs.source, outcomes, nextOutcome, outcomeRecord) ||
                 static_cast<uint32_t>(nextEffect) + readU16(outcomeRecord + 6) >
                     (effects == nullptr ? 0 : effects->count))
                 return false;
-            const uint8_t weight = outcomeRecord[0];
-            const uint8_t playbackCount = outcomeRecord[1];
             const uint16_t animationRef = readU16(outcomeRecord + 2);
             const uint16_t effectCount = readU16(outcomeRecord + 6);
             if (effectCount > kPetBehaviorSlotCount)
                 return false;
             AssetData::AnimationRef animation = {};
             if (animationRef != kNone16 &&
-                !resolveAnimation(source, assets, animations, animationRef, scope, animation))
+                !refs.resolve(animationRef, animation))
                 return false;
 
             PetBehaviorActionOutcomeConfig &outcome = config.actionOutcomes[nextOutcome];
-            outcome.weight = weight;
+            outcome.weight = outcomeRecord[0];
             outcome.animationPlayback.animation = animation;
-            outcome.animationPlayback.playbackCount = playbackCount;
+            outcome.animationPlayback.playbackCount = outcomeRecord[1];
             const uint16_t selection = readU16(outcomeRecord + 8);
             outcome.animationPlayback.versionSelection = selection & 0x1f;
             outcome.animationPlayback.evolutionSpecies = selection >> 8;
@@ -201,20 +230,13 @@ bool decodeActions(const Source &source,
             outcome.firstEffect = nextEffect;
             outcome.effectCount = static_cast<uint8_t>(effectCount);
 
-            for (uint16_t effectOffset = 0; effectOffset < effectCount; ++effectOffset)
+            const uint16_t endEffect = nextEffect + effectCount;
+            if (!config.actionEffectsStreamed)
             {
-                if (!config.actionEffectsStreamed)
-                {
-                    uint8_t effectRecord[12] = {};
-                    if (effects == nullptr || !readRecord(source, *effects, nextEffect, effectRecord))
-                        return false;
-                    PetBehaviorActionEffectConfig &effect = config.actionEffects[nextEffect];
-                    effect.statSlot = effectRecord[0];
-                    effect.operation = static_cast<PetBehaviorEffectOperation>(effectRecord[1]);
-                    effect.value = readI64(effectRecord + 2);
-                }
-                ++nextEffect;
+                for (uint16_t i = nextEffect; i < endEffect; ++i)
+                    if (!readActionEffect(refs.source, *effects, i, config.actionEffects[i])) return false;
             }
+            nextEffect = endEffect;
             ++nextOutcome;
         }
 
@@ -222,19 +244,16 @@ bool decodeActions(const Source &source,
         {
             uint8_t conditionRecord[24] = {};
             if (conditions == nullptr ||
-                !readRecord(source, *conditions, nextCondition, conditionRecord))
+                !readRecord(refs.source, *conditions, nextCondition, conditionRecord))
                 return false;
-            const RuntimeRangePredicate predicate = {
-                readU16(conditionRecord + 2), readI64(conditionRecord + 8),
-                readI64(conditionRecord + 16)};
             PetBehaviorActionConditionConfig &condition =
                 config.actionConditions[nextCondition];
             condition.priority = conditionRecord[0];
-            condition.predicate = predicate;
+            condition.predicate = {readU16(conditionRecord + 2), readI64(conditionRecord + 8),
+                                   readI64(conditionRecord + 16)};
             condition.animationPlayback.playbackCount = conditionRecord[4];
             if (readU16(conditionRecord + 6) != kNone16 &&
-                !resolveAnimation(source, assets, animations, readU16(conditionRecord + 6), scope,
-                                  condition.animationPlayback.animation))
+                !refs.resolve(readU16(conditionRecord + 6), condition.animationPlayback.animation))
                 return false;
             ++nextCondition;
         }
@@ -246,9 +265,8 @@ bool decodeActions(const Source &source,
     return true;
 }
 
-bool decodeFollowingAnimations(const Source &source, const Section *playbacks,
-                               const Section &assets, const Section &animations,
-                               const ActiveAssetScope &scope, PetBehaviorConfig &config)
+bool decodeFollowingAnimations(const ScopedAnimations &refs, const Section *playbacks,
+                               PetBehaviorConfig &config)
 {
     if (playbacks == nullptr) return true;
     if (playbacks->count > kMaxPetBehaviorFollowingAnimations + kMaxPetBehaviorActions) return false;
@@ -258,14 +276,13 @@ bool decodeFollowingAnimations(const Source &source, const Section *playbacks,
     for (uint16_t index = 0; index < playbacks->count; ++index)
     {
         uint8_t record[6] = {};
-        if (!readRecord(source, *playbacks, index, record) || record[0] >= config.actionCount)
+        if (!readRecord(refs.source, *playbacks, index, record) || record[0] >= config.actionCount)
             return false;
         PetBehaviorActionConfig &action = config.actions[record[0]];
         if (record[5] == 1)
         {
             action.prelude.playbackCount = record[4];
-            if (!resolveAnimation(source, assets, animations, readU16(record + 2), scope,
-                                  action.prelude.animation)) return false;
+            if (!refs.resolve(readU16(record + 2), action.prelude.animation)) return false;
             continue;
         }
         if (followingCount >= kMaxPetBehaviorFollowingAnimations ||
@@ -275,8 +292,7 @@ bool decodeFollowingAnimations(const Source &source, const Section *playbacks,
             action.firstFollowingAnimation = followingCount;
         PetBehaviorAnimationPlaybackConfig &playback = config.followingAnimations[followingCount++];
         playback.playbackCount = record[4];
-        if (!resolveAnimation(source, assets, animations, readU16(record + 2), scope,
-                              playback.animation))
+        if (!refs.resolve(readU16(record + 2), playback.animation))
             return false;
         ++action.followingAnimationCount;
     }
@@ -349,13 +365,10 @@ bool decodeButtons(const Source &source, const Section &buttons, uint8_t species
     return true;
 }
 
-bool decodeStatus(const Source &source,
+bool decodeStatus(const ScopedAnimations &refs,
                   uint32_t featureFlags,
                   const Section *sets,
                   const Section *conditions,
-                  const Section &assets,
-                  const Section &animations,
-                  const ActiveAssetScope &scope,
                   StatusSetsConfig &statusSets)
 {
     const bool enabled = (featureFlags & kStatusFeature) != 0;
@@ -368,20 +381,19 @@ bool decodeStatus(const Source &source,
     for (uint16_t setIndex = 0; setIndex < sets->count; ++setIndex)
     {
         uint8_t setRecord[12] = {};
-        if (!readRecord(source, *sets, setIndex, setRecord) ||
+        if (!readRecord(refs.source, *sets, setIndex, setRecord) ||
             setRecord[1] > kMaxStatusConditions ||
             static_cast<uint32_t>(nextCondition) + setRecord[1] > conditions->count)
             return false;
         StatusSetConfig &set = statusSets.sets[setIndex];
         set.conditionCount = setRecord[1];
         set.versionCount = readU16(setRecord + 6);
-        if (!resolveAnimation(source, assets, animations, readU16(setRecord + 2),
-                              scope, set.animation))
+        if (!refs.resolve(readU16(setRecord + 2), set.animation))
             return false;
         for (uint8_t conditionIndex = 0; conditionIndex < set.conditionCount; ++conditionIndex)
         {
             uint8_t conditionRecord[20] = {};
-            if (!readRecord(source, *conditions, nextCondition, conditionRecord))
+            if (!readRecord(refs.source, *conditions, nextCondition, conditionRecord))
                 return false;
             StatusSetCondition &condition = set.conditions[conditionIndex];
             condition.kind = static_cast<StatusConditionKind>(conditionRecord[0]);
@@ -441,13 +453,8 @@ bool decodeRuntimeTableBehavior(const RuntimeTable &table,
     const Section *assets = table.find(AssetRefs);
     const Section *animations = table.find(Animations);
     const Section *stats = table.find(PetStats);
-    const Section *petStates = table.find(PetStates);
-    const Section *defaultPetState = table.find(DefaultPetState);
     const Section *actions = table.find(Actions);
     const Section *outcomes = table.find(ActionOutcomes);
-    const Section *actionConditions = table.find(ActionConditions);
-    const Section *effects = table.find(ActionEffects);
-    const Section *guessEffects = table.find(GuessEffects);
     const Section *buttons = table.find(Buttons);
     if (assets == nullptr || animations == nullptr || stats == nullptr || actions == nullptr ||
         outcomes == nullptr || buttons == nullptr)
@@ -473,13 +480,7 @@ bool decodeRuntimeTableBehavior(const RuntimeTable &table,
         if (resets->count > kPetBehaviorSlotCount) return false;
         config.dayResetCount = resets->count;
         for (uint8_t i = 0; i < resets->count; ++i)
-        {
-            uint8_t record[12];
-            if (!readRecord(source, *resets, i, record)) return false;
-            config.dayResets[i].statSlot = record[0];
-            config.dayResets[i].operation = static_cast<PetBehaviorEffectOperation>(record[1]);
-            config.dayResets[i].value = readI64(record + 2);
-        }
+            if (!readActionEffect(source, *resets, i, config.dayResets[i])) return false;
     }
     if (const Section *gates = table.find(ActionGates))
     {
@@ -518,6 +519,7 @@ bool decodeRuntimeTableBehavior(const RuntimeTable &table,
     if ((table.featureFlags & kCollectionFeature) != 0) return false;
 #endif
     const ActiveAssetScope scope = {speciesSlot, outfitSlot};
+    const ScopedAnimations refs = {source, *assets, *animations, scope};
 #if ENABLE_CAPTURE_GAME
     contract.captureArtworkSpeciesSlot = 0;
     if (const Section *artwork = table.find(CaptureArtworkSpecies))
@@ -560,35 +562,13 @@ bool decodeRuntimeTableBehavior(const RuntimeTable &table,
             training.cueMs = readU16(row + 16);
             training.passScore = row[18];
             training.frameCount = row[19];
-            const Section *timingHits = training.mode == TrainingMode::Timing
-                ? table.find(TimingHitFrames) : nullptr;
-            if (timingHits != nullptr)
-            {
-                for (uint16_t hitIndex = 0; hitIndex < timingHits->count; ++hitIndex)
-                {
-                    uint8_t hitRow[1 + sizeof(training.hitFrames)];
-                    if (!readRecord(source, *timingHits, hitIndex, hitRow)) return false;
-                    if (hitRow[0] != speciesSlot) continue;
-                    memcpy(training.hitFrames, hitRow + 1, sizeof(training.hitFrames));
-                    training.usesHitFrames = true;
-                    break;
-                }
-            }
-            const Section *layouts = training.mode == TrainingMode::OrderedMemory
-                ? table.find(OrderedMemoryLayouts) : nullptr;
-            if (layouts != nullptr)
-            {
-                for (uint16_t layoutIndex = 0; layoutIndex < layouts->count; ++layoutIndex)
-                {
-                    uint8_t layout[1 + 2 * kOrderedMemoryRecallCells];
-                    if (!readRecord(source, *layouts, layoutIndex, layout)) return false;
-                    if (layout[0] != speciesSlot) continue;
-                    memcpy(training.recallPositions, layout + 1, sizeof(training.recallPositions));
-                    training.customRecall = true;
-                    break;
-                }
-            }
-            if (!resolveAnimation(source, *assets, *animations, readU16(row + 8), scope, course.frames))
+            if (training.mode == TrainingMode::Timing &&
+                !readSpeciesLayout(table, TimingHitFrames, speciesSlot, training.hitFrames, training.usesHitFrames))
+                return false;
+            if (training.mode == TrainingMode::OrderedMemory &&
+                !readSpeciesLayout(table, OrderedMemoryLayouts, speciesSlot, training.recallPositions, training.customRecall))
+                return false;
+            if (!refs.resolve(readU16(row + 8), course.frames))
                 return false;
         }
     }
@@ -608,8 +588,7 @@ bool decodeRuntimeTableBehavior(const RuntimeTable &table,
         for (uint8_t item = 0; item < 3; ++item)
         {
             contract.instruction.instructionSettings.targetWeights[item] = readU16(record + 14 + item * 2);
-            if (!resolveAnimation(source, *assets, *animations, readU16(record + 8 + item * 2),
-                                  scope, contract.instruction.instructionOptions[item])) return false;
+            if (!refs.resolve(readU16(record + 8 + item * 2), contract.instruction.instructionOptions[item])) return false;
         }
     }
     const Section *instructionEffects = table.find(InstructionResponseEffects);
@@ -641,22 +620,17 @@ bool decodeRuntimeTableBehavior(const RuntimeTable &table,
 #else
     if (deathRecord[0] != 0) return false;
 #endif
-    if (!decodeStats(source, *stats, config) ||
-        !decodePetStates(source, petStates, defaultPetState,
-                         *assets, *animations, scope, config) ||
-        !decodeActions(source, *actions, *outcomes, actionConditions, effects,
-                       *assets, *animations, scope, config) ||
-        !decodeFollowingAnimations(source, table.find(ActionPlaybacks),
-                                   *assets, *animations, scope, config) ||
-        !decodeAnimationAudio(table, *animations, contract.playback) ||
-        !decodeGuessEffects(source, table.featureFlags, guessEffects, config) ||
-        !decodeButtons(source, *buttons, scope.speciesSlot, config.actionCount, contract.buttons) ||
-        !indexIdleButtons(table, scope, contract.idleButtonOffsets) ||
-        !decodeStatus(source, table.featureFlags,
-                      table.find(StatusSets), table.find(StatusConditions),
-                      *assets, *animations, scope, contract.statusSets))
-        return false;
-    return true;
+    return decodeStats(source, *stats, config) &&
+           decodePetStates(refs, table.find(PetStates), table.find(DefaultPetState), config) &&
+           decodeActions(refs, *actions, *outcomes, table.find(ActionConditions),
+                         table.find(ActionEffects), config) &&
+           decodeFollowingAnimations(refs, table.find(ActionPlaybacks), config) &&
+           decodeAnimationAudio(table, *animations, contract.playback) &&
+           decodeGuessEffects(source, table.featureFlags, table.find(GuessEffects), config) &&
+           decodeButtons(source, *buttons, speciesSlot, config.actionCount, contract.buttons) &&
+           indexIdleButtons(table, scope, contract.idleButtonOffsets) &&
+           decodeStatus(refs, table.featureFlags, table.find(StatusSets),
+                        table.find(StatusConditions), contract.statusSets);
 }
 
 } // namespace RuntimeTableInternal
