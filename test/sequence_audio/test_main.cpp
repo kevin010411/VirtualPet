@@ -116,7 +116,6 @@ AssetResources::AssetResources(SdFat *sd)
 Renderer::Renderer(Adafruit_ST7735 *display, AssetResources &resourceRef, SPIClass *)
     : tft(display), resources(resourceRef), state(nullptr) {}
 Renderer::~Renderer() = default;
-void Renderer::initAnimations() {}
 bool Renderer::setAnimation(const AssetData::AnimationRef &ref, uint8_t, bool) { return ref.valid(); }
 bool Renderer::ShowAnimationFrame(const AssetData::AnimationRef &ref, uint8_t, uint16_t frame,
                                  int, int, int, uint16_t, uint16_t)

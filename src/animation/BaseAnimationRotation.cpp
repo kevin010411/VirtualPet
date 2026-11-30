@@ -5,13 +5,6 @@
 #include "common/FirmwareRandom.h"
 
 
-void BaseAnimationRotation::reset()
-{
-    baseAnimation = {};
-    selectedVersionIndex = 0;
-    completedLoops = 0;
-}
-
 bool BaseAnimationRotation::setBaseAnimation(const AssetData::AnimationRef &animation,
                                              AssetResources &resources)
 {

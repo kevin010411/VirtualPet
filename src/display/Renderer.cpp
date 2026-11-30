@@ -44,18 +44,6 @@ Renderer::~Renderer()
     delete state;
 }
 
-void Renderer::initAnimations()
-{
-    state->animation = {};
-    state->versionIndex = 0;
-    state->nextFrame = 0;
-    state->maxFrame = 0;
-    state->layoutId = 0;
-    state->fullScreen = false;
-    state->playOnce = false;
-    state->animationFrameFailed = false;
-}
-
 void Renderer::setAnimationArea(uint8_t x, uint8_t y, uint8_t width, uint8_t height)
 {
     state->animationX = x;
@@ -210,10 +198,7 @@ void Renderer::showRoundComplete()
 
 void Renderer::showResourceError()
 {
-    FrameDecoder::showAssetDataError(tft, resources.firstAssetDataErrorResource());
-#if ENABLE_DEBUG
-    showAssetDataDebug(resources.firstAssetDataErrorResource());
-#endif
+    showResourceError(resources.firstAssetDataErrorResource());
 }
 
 void Renderer::showResourceError(const char *resource)

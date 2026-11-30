@@ -2613,7 +2613,6 @@ AssetResources::AssetResources(SdFat *sd)
 Renderer::Renderer(Adafruit_ST7735 *display, AssetResources &resourceRef, SPIClass *)
     : tft(display), resources(resourceRef), state(nullptr) {}
 Renderer::~Renderer() = default;
-void Renderer::initAnimations() {}
 void Renderer::setAnimationArea(uint8_t x, uint8_t y, uint8_t width, uint8_t height)
 {
     scenario->animationArea[0] = x; scenario->animationArea[1] = y;

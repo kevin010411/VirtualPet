@@ -40,8 +40,6 @@ public:
     void updateBatteryAnimation(unsigned long now);
     unsigned long frameIntervalFor(FirmwarePlaybackRole id) const;
     uint16_t frameCountFor(FirmwarePlaybackRole id) const;
-    uint16_t frameCountFor(const AssetData::AnimationRef &animation) const;
-    uint16_t versionCountFor(const AssetData::AnimationRef &animation) const;
 
 private:
     static constexpr unsigned long frameIntervalSlow = 600;
@@ -91,7 +89,8 @@ private:
     void prepareSynchronizedPlayback(unsigned long now);
     PlaybackTickResult tickSynchronizedPlayback();
 #endif
-    void resetPlaybackState();
+    void finishSegment();
+    void selectPlaybackTarget();
     unsigned long completePlaybackDuration(uint16_t frameCount, unsigned long frameIntervalMs) const;
     void updateElapsed(unsigned long elapsed);
     void completeActiveAnimation();

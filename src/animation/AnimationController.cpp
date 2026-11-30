@@ -44,26 +44,12 @@ SequenceAudioRef AnimationController::audioFor(const AssetData::AnimationRef &an
 
 void AnimationController::setup(const AssetData::AnimationRef &baseAnimation)
 {
-    resetPlaybackState();
-    setBaseAnimation(baseAnimation);
-    renderer.setAnimation(baseRotation.selectedAnimation(), baseRotation.selectedVersion(), false);
-}
-
-void AnimationController::resetPlaybackState()
-{
+    cancelAll();
 #if ENABLE_SEQUENCE_AUDIO
-    audioPlayer.stop();
-    synchronizedMode = SynchronizedMode::None;
-    timelineStarted = false;
     baseAudio = {};
 #endif
-    animationQueueCount = 0;
-    activeAnimation = {};
-    hasActiveAnimation = false;
-    activeRepeatsRemaining = 0;
-    baseRotation.reset();
+    baseRotation = {};
     displayDuration = 0;
-    dirtyAnimation = true;
     animateDone = true;
     frameInterval = frameIntervalSlow;
     lastFrameTime = 0;
@@ -71,8 +57,8 @@ void AnimationController::resetPlaybackState()
     showPlaybackRole = FirmwarePlaybackRole::None;
     showAnimation = {};
     showVersionIndex = 0;
-    preparedFrame = PreparedFrame::Unprepared;
-    renderer.initAnimations();
+    setBaseAnimation(baseAnimation);
+    renderer.setAnimation(baseRotation.selectedAnimation(), baseRotation.selectedVersion(), false);
 }
 
 void AnimationController::setBaseAnimation(const AssetData::AnimationRef &baseAnimation)
@@ -83,7 +69,7 @@ void AnimationController::setBaseAnimation(const AssetData::AnimationRef &baseAn
     changed = changed || baseAudio.offset != mappedAudio.offset ||
         baseAudio.sampleCount != mappedAudio.sampleCount;
     baseAudio = mappedAudio;
-    if (changed && (synchronizedMode == SynchronizedMode::Base))
+    if (changed && synchronizedMode == SynchronizedMode::Base)
     {
         audioPlayer.stop();
         synchronizedMode = SynchronizedMode::None;
@@ -142,19 +128,18 @@ PlaybackResult AnimationController::replace(const AnimationSequence &sequence)
         if (result != PlaybackResult::Accepted)
             return result;
     }
+    cancelAll();
 #if ENABLE_SEQUENCE_AUDIO
-    audioPlayer.stop();
     bool synchronize = sequence.loop;
     for (uint8_t index = 0; index < sequence.count; ++index)
         synchronize = synchronize || audioFor(resolvedAnimation(sequence.items[index])).bound();
     synchronizedMode = synchronize ? SynchronizedMode::Sequence : SynchronizedMode::None;
-    timelineStarted = false;
     sequenceLoops = sequence.loop;
     synchronizedSegment = 0;
     synchronizedSegmentElapsedMs = 0;
     synchronizedTargetPending = true;
     synchronizedFrame = 0;
-    if ((synchronizedMode == SynchronizedMode::Sequence))
+    if (synchronizedMode == SynchronizedMode::Sequence)
     {
         for (uint8_t index = 0; index < sequence.count; ++index)
         {
@@ -172,11 +157,6 @@ PlaybackResult AnimationController::replace(const AnimationSequence &sequence)
     animationQueueCount = sequence.count;
     for (uint8_t index = 0; index < sequence.count; ++index)
         animationQueue[index] = sequence.items[index];
-    hasActiveAnimation = false;
-    activeRepeatsRemaining = 0;
-    dirtyAnimation = true;
-    animateDone = false;
-    preparedFrame = PreparedFrame::Unprepared;
     return PlaybackResult::Accepted;
 }
 
@@ -188,6 +168,11 @@ void AnimationController::cancelAll()
     timelineStarted = false;
 #endif
     animationQueueCount = 0;
+    finishSegment();
+}
+
+void AnimationController::finishSegment()
+{
     hasActiveAnimation = false;
     activeRepeatsRemaining = 0;
     dirtyAnimation = true;
@@ -203,7 +188,7 @@ bool AnimationController::isBusy() const
 bool AnimationController::hasFinitePlayback() const
 {
 #if ENABLE_SEQUENCE_AUDIO
-    if ((synchronizedMode == SynchronizedMode::Sequence)) return !sequenceLoops;
+    if (synchronizedMode == SynchronizedMode::Sequence) return !sequenceLoops;
 #endif
     return animationQueueCount > 0 || (hasActiveAnimation &&
         (activeAnimation.playOnce || activeAnimation.durationMs > 0));
@@ -254,19 +239,14 @@ void AnimationController::updateElapsed(unsigned long elapsed)
     if (!hasActiveAnimation)
         return;
     displayDuration -= static_cast<long>(elapsed);
-    if (displayDuration > 0 && activeAnimation.isFixedFrame())
-        return;
-    if (displayDuration > 0 && !animateDone)
+    if (displayDuration > 0 && (activeAnimation.isFixedFrame() || !animateDone))
         return;
     completeActiveAnimation();
 }
 
 void AnimationController::completeActiveAnimation()
 {
-    if (!hasActiveAnimation)
-        return;
-    if (activeAnimation.repeatCount > 1 && activeAnimation.playOnce &&
-        activeRepeatsRemaining > 1)
+    if (activeAnimation.playOnce && activeRepeatsRemaining > 1)
     {
         --activeRepeatsRemaining;
         displayDuration = static_cast<long>(resolvedDuration(activeAnimation));
@@ -274,11 +254,7 @@ void AnimationController::completeActiveAnimation()
         animateDone = false;
         return;
     }
-    hasActiveAnimation = false;
-    activeRepeatsRemaining = 0;
-    dirtyAnimation = true;
-    animateDone = false;
-    preparedFrame = PreparedFrame::Unprepared;
+    finishSegment();
 }
 
 void AnimationController::tryStartNextAnimation()
@@ -315,13 +291,20 @@ unsigned long AnimationController::completePlaybackDuration(
     return frameIntervalMs * transitions + kCompletePlaybackSafetyMs;
 }
 
+void AnimationController::selectPlaybackTarget()
+{
+    showAnimation = hasActiveAnimation ? resolvedAnimation(activeAnimation) : baseRotation.selectedAnimation();
+    showVersionIndex = hasActiveAnimation ? activeAnimation.versionIndex : baseRotation.selectedVersion();
+    showPlaybackRole = hasActiveAnimation ? activeAnimation.playbackRole : FirmwarePlaybackRole::None;
+}
+
 void AnimationController::preparePlayback(unsigned long now)
 {
     if (preparedFrame != PreparedFrame::Unprepared)
         return;
 #if ENABLE_SEQUENCE_AUDIO
     audioPlayer.timelineMs(now); // Also services a finishing fade after the sequence.
-    if ((synchronizedMode == SynchronizedMode::Sequence))
+    if (synchronizedMode == SynchronizedMode::Sequence)
     {
         prepareSynchronizedPlayback(now);
         return;
@@ -347,26 +330,11 @@ void AnimationController::preparePlayback(unsigned long now)
 
     if (dirtyAnimation || !showAnimation.valid())
     {
-        bool playOnce = false;
-        tryStartNextAnimation();
-        if (hasActiveAnimation)
-        {
-            showAnimation = resolvedAnimation(activeAnimation);
-            showVersionIndex = activeAnimation.versionIndex;
-            showPlaybackRole = activeAnimation.playbackRole;
-            playOnce = activeAnimation.playOnce;
-        }
-        else
-        {
-            showAnimation = baseRotation.selectedAnimation();
-            showVersionIndex = baseRotation.selectedVersion();
-            showPlaybackRole = FirmwarePlaybackRole::None;
-        }
-
+        selectPlaybackTarget();
         frameInterval = resources.frameIntervalFor(
             showAnimation, showVersionIndex, frameIntervalSlow);
         animateDone = !renderer.setAnimation(
-            showAnimation, showVersionIndex, playOnce);
+            showAnimation, showVersionIndex, hasActiveAnimation && activeAnimation.playOnce);
         dirtyAnimation = false;
         preparedFrame = PreparedFrame::FirstFrame;
     }
@@ -374,8 +342,7 @@ void AnimationController::preparePlayback(unsigned long now)
              renderer.willRestartAnimationLoop() &&
              baseRotation.onLoopCompletedAndRotateIfDue(resources))
     {
-        showAnimation = baseRotation.selectedAnimation();
-        showVersionIndex = baseRotation.selectedVersion();
+        selectPlaybackTarget();
         animateDone = !renderer.setAnimation(
             showAnimation, showVersionIndex, false);
         preparedFrame = PreparedFrame::FirstFrame;
@@ -384,8 +351,7 @@ void AnimationController::preparePlayback(unsigned long now)
 
 PlaybackTickResult AnimationController::tick(unsigned long now)
 {
-    if (preparedFrame == PreparedFrame::Unprepared)
-        preparePlayback(now);
+    preparePlayback(now);
 #if ENABLE_SEQUENCE_AUDIO
     if (synchronizedMode != SynchronizedMode::None) return tickSynchronizedPlayback();
 #endif
@@ -399,25 +365,16 @@ PlaybackTickResult AnimationController::tick(unsigned long now)
 
 PlaybackTickResult AnimationController::renderPrepared()
 {
+    const bool fixed = hasActiveAnimation && activeAnimation.isFixedFrame();
+    const bool advance = preparedFrame == PreparedFrame::Advance &&
+        !(hasActiveAnimation && activeAnimation.playOnce && animateDone);
     bool frameFailed = false;
-    if (preparedFrame == PreparedFrame::FirstFrame)
+    if (preparedFrame == PreparedFrame::FirstFrame && fixed)
     {
-        if (hasActiveAnimation && activeAnimation.isFixedFrame())
-        {
-            const bool rendered = renderer.ShowAnimationFrame(
-                showAnimation, showVersionIndex, activeAnimation.frameIndex);
-            animateDone = !rendered;
-            frameFailed = !rendered;
-        }
-        else if (!animateDone)
-        {
-            animateDone = renderer.advanceAnimationFrame();
-            frameFailed = renderer.animationFrameFailed();
-        }
+        frameFailed = !renderer.ShowAnimationFrame(showAnimation, showVersionIndex, activeAnimation.frameIndex);
+        animateDone = frameFailed;
     }
-    else if (preparedFrame == PreparedFrame::Advance &&
-             !(hasActiveAnimation && activeAnimation.isFixedFrame()) &&
-             !(hasActiveAnimation && activeAnimation.playOnce && animateDone))
+    else if (!fixed && (advance || (preparedFrame == PreparedFrame::FirstFrame && !animateDone)))
     {
         animateDone |= renderer.advanceAnimationFrame();
         frameFailed = renderer.animationFrameFailed();
@@ -456,17 +413,5 @@ unsigned long AnimationController::frameIntervalFor(FirmwarePlaybackRole id) con
 
 uint16_t AnimationController::frameCountFor(FirmwarePlaybackRole id) const
 {
-    return frameCountFor(systemAnimation(id));
-}
-
-uint16_t AnimationController::frameCountFor(
-    const AssetData::AnimationRef &animation) const
-{
-    return resources.frameCountFor(animation);
-}
-
-uint16_t AnimationController::versionCountFor(
-    const AssetData::AnimationRef &animation) const
-{
-    return resources.versionCountFor(animation);
+    return resources.frameCountFor(systemAnimation(id));
 }

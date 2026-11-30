@@ -21,9 +21,7 @@ void AnimationController::prepareBasePlayback(unsigned long now)
         synchronizedMode = SynchronizedMode::Base;
         timelineStarted = false;
         elapsed = 0;
-        showAnimation = baseRotation.selectedAnimation();
-        showVersionIndex = baseRotation.selectedVersion();
-        showPlaybackRole = FirmwarePlaybackRole::None;
+        selectPlaybackTarget();
         frameInterval = resources.frameIntervalFor(showAnimation, showVersionIndex, frameIntervalSlow);
         if (frameInterval == 0) frameInterval = 1;
         baseLoopDuration = uint32_t(resources.frameCountFor(showAnimation, showVersionIndex)) * frameInterval;
@@ -72,9 +70,7 @@ void AnimationController::prepareSynchronizedPlayback(unsigned long now)
     }
     activeAnimation = animationQueue[synchronizedSegment];
     hasActiveAnimation = true;
-    showAnimation = resolvedAnimation(activeAnimation);
-    showVersionIndex = activeAnimation.versionIndex;
-    showPlaybackRole = activeAnimation.playbackRole;
+    selectPlaybackTarget();
     const uint32_t interval = synchronizedIntervalMs[synchronizedSegment];
     const uint16_t frame = activeAnimation.isFixedFrame() ? activeAnimation.frameIndex :
         uint16_t(elapsed / interval + 1);

@@ -9,7 +9,6 @@ class AssetResources;
 class BaseAnimationRotation
 {
 public:
-    void reset();
     bool setBaseAnimation(const AssetData::AnimationRef &baseAnimation, AssetResources &resources);
     bool onLoopCompletedAndRotateIfDue(AssetResources &resources);
     AssetData::AnimationRef selectedAnimation() const;
