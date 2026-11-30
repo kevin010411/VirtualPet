@@ -10,42 +10,19 @@ namespace
 bool compiledFeaturesAccept(const RuntimeTable &table)
 {
     const uint32_t flags = table.featureFlags;
-#if !ENABLE_SHOP
-    if ((flags & kShopFeature) != 0) return false;
-#endif
-#if !ENABLE_INSTRUCTION_RESPONSE
-    if ((flags & kInstructionResponseFeature) != 0) return false;
-#endif
-#if !ENABLE_TRAINING_COURSES
-    if ((flags & kTrainingCoursesFeature) != 0) return false;
-#endif
-#if !ENABLE_LEGACY_INSTRUCTION_RESPONSE
-    if (table.find(InstructionResponseConfig) != nullptr)
+    constexpr uint32_t unsupported =
+        (ENABLE_SHOP ? 0UL : kShopFeature) |
+        (ENABLE_INSTRUCTION_RESPONSE ? 0UL : kInstructionResponseFeature) |
+        (ENABLE_TRAINING_COURSES ? 0UL : kTrainingCoursesFeature) |
+        (ENABLE_SEQUENCE_AUDIO ? 0UL : kSequenceAudioFeature) |
+        (ENABLE_GUESS_GAME ? 0UL : kGuessGameFeature) |
+        (ENABLE_COMMAND_PREDICT ? 0UL : kPredictFeature) |
+        (ENABLE_STARTUP_ANIMATION ? 0UL : kStartupAnimationFeature) |
+        (ENABLE_FIRST_START_ANIMATION ? 0UL : kFirstStartAnimationFeature) |
+        (ENABLE_OUTFIT_CHOOSE_ANIMATION ? 0UL : kOutfitChooseAnimationFeature);
+    if ((flags & unsupported) != 0 ||
+        (!ENABLE_LEGACY_INSTRUCTION_RESPONSE && table.find(InstructionResponseConfig) != nullptr))
         return false;
-#endif
-#if !ENABLE_SEQUENCE_AUDIO
-    if ((flags & kSequenceAudioFeature) != 0) return false;
-#endif
-#if !ENABLE_GUESS_GAME
-    if ((flags & kGuessGameFeature) != 0)
-        return false;
-#endif
-#if !ENABLE_COMMAND_PREDICT
-    if ((flags & kPredictFeature) != 0)
-        return false;
-#endif
-#if !ENABLE_STARTUP_ANIMATION
-    if ((flags & kStartupAnimationFeature) != 0)
-        return false;
-#endif
-#if !ENABLE_FIRST_START_ANIMATION
-    if ((flags & kFirstStartAnimationFeature) != 0)
-        return false;
-#endif
-#if !ENABLE_OUTFIT_CHOOSE_ANIMATION
-    if ((flags & kOutfitChooseAnimationFeature) != 0)
-        return false;
-#endif
     return (flags & kFirstStartAnimationFeature) == 0 ||
            (flags & kStartupAnimationFeature) != 0;
 }
