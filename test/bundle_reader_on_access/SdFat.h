@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <string>
 
 constexpr uint8_t FILE_READ = 0;
 
@@ -12,6 +13,7 @@ namespace BundleReaderHostSd
 inline const uint8_t *mountedData = nullptr;
 inline size_t mountedSize = 0;
 inline size_t openCalls = 0;
+inline std::string lastOpenPath;
 inline size_t readCalls = 0;
 inline size_t liveHandles = 0;
 inline const uint8_t *shardData = nullptr;
@@ -44,6 +46,7 @@ public:
     bool open(const char *path, uint8_t)
     {
         ++BundleReaderHostSd::openCalls;
+        BundleReaderHostSd::lastOpenPath = path;
         close();
         if (strcmp(path, "/assets/frames0.data") == 0)
         {

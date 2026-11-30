@@ -4,7 +4,7 @@
 #include "common/SdBinaryRead.h"
 
 #include <string.h>
-#include "common/TextBuffer.h"
+#include <algorithm>
 
 namespace
 {
@@ -19,11 +19,18 @@ bool readIndex(SdBaseFile &file, uint32_t end, uint32_t base, uint16_t index,
     return base >= kHeader && base <= end && size <= end - base &&
            index <= (end - base - size) / size && readSdAt(file, base + uint32_t(index) * size, buffer, size);
 }
-void appendVolumeName(TextBuffer &name, uint16_t volume)
+template<size_t Capacity, size_t PrefixSize>
+void formatVolumeName(char (&target)[Capacity], const char (&prefix)[PrefixSize], uint16_t volume)
 {
-    name.append("frames");
-    name.appendUnsigned(volume);
-    name.append(".data");
+    static_assert(Capacity >= PrefixSize - 1 + sizeof("65535.data"), "Volume name capacity");
+    char *digits = std::copy_n(prefix, PrefixSize - 1, target);
+    char *end = digits;
+    do {
+        *end++ = static_cast<char>('0' + volume % 10);
+        volume /= 10;
+    } while (volume);
+    std::reverse(digits, end);
+    memcpy(end, ".data", sizeof(".data"));
 }
 } // namespace
 
@@ -179,9 +186,7 @@ bool BundleReader::openVolume(const AssetData::AssetFrameAddress &address, uint1
     if (!bundleConfigured_) return recordError(AssetData::BundleError::NotConfigured);
     if (!AssetData::isValidFrameAddress(address)) return recordError(AssetData::BundleError::InvalidAddress);
     char path[32];
-    TextBuffer name(path, sizeof(path));
-    name.append("/assets/");
-    appendVolumeName(name, shard);
+    formatVolumeName(path, "/assets/frames", shard);
     if (!file.open(path, FILE_READ)) return recordError(AssetData::BundleError::MissingPack, shard);
     const uint32_t size = file.fileSize();
     uint8_t header[kHeader];
@@ -256,12 +261,11 @@ bool BundleReader::recordError(AssetData::BundleError error, uint16_t volume)
 #if ENABLE_DEBUG
     debugFirstErrorAddress_ = debugAttemptAddress_;
 #endif
-    TextBuffer name(firstErrorResource_, sizeof(firstErrorResource_));
     if (error == AssetData::BundleError::NotConfigured)
-        name.append("asset bundle");
+        strcpy(firstErrorResource_, "asset bundle");
     else if (error == AssetData::BundleError::InvalidAddress)
-        name.append("asset reference");
+        strcpy(firstErrorResource_, "asset reference");
     else
-        appendVolumeName(name, volume);
+        formatVolumeName(firstErrorResource_, "frames", volume);
     return false;
 }

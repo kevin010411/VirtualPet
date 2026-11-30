@@ -160,6 +160,26 @@ void testPixelVolume(const AssetData::BundleId &id, const std::vector<uint8_t> &
         }
         assert(BundleReaderHostSd::liveHandles == 0);
     }
+    for (uint32_t volume = 1; volume <= UINT16_MAX; ++volume)
+    {
+        writeU16(index, descriptor + 4, volume);
+        SdFat sd(index.data(), index.size());
+        BundleReader reader(&sd);
+        assert(reader.configureBundle(id));
+        AssetData::OpenFrame frame;
+        assert(!reader.openFrame(address, frame));
+        const std::string name = "frames" + std::to_string(volume) + ".data";
+        assert(BundleReaderHostSd::lastOpenPath == "/assets/" + name);
+        assert(reader.firstError() == AssetData::BundleError::MissingPack);
+        assert(reader.firstErrorResource() == name);
+    }
+    SdFat sd(index.data(), index.size());
+    BundleReader unconfigured(&sd), invalid(&sd);
+    AssetData::OpenFrame frame;
+    assert(!unconfigured.openFrame(address, frame));
+    assert(strcmp(unconfigured.firstErrorResource(), "asset bundle") == 0);
+    assert(invalid.configureBundle(id) && !invalid.openFrame({}, frame));
+    assert(strcmp(invalid.firstErrorResource(), "asset reference") == 0);
 }
 
 void testWebFixture(const std::string &root)
