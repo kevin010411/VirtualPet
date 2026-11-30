@@ -22,8 +22,9 @@ using PetBehaviorRandomBoundedSource = uint16_t (*)(uint16_t upperExclusive);
 
 constexpr uint8_t kStageDaysEffectSlot = UINT8_MAX;
 uint32_t applyStageDaysEffect(uint32_t current, PetBehaviorEffectOperation operation, int64_t value);
-uint32_t applyPetBehaviorStatEffect(const PetBehaviorStatConfig &stat, uint32_t current,
-                                   PetBehaviorEffectOperation operation, int64_t value);
+// The caller checks its source-specific slot bounds before applying an effect.
+void applyPetBehaviorEffect(const PetBehaviorConfig &config, uint32_t &days, uint32_t *stats,
+                            const PetBehaviorActionEffectConfig &effect);
 void initializePetBehaviorStats(const PetBehaviorConfig &config, PetBehaviorStatValues &state);
 void applyPetBehaviorDailyChanges(const PetBehaviorConfig &config,
                                   PetBehaviorStatValues &state,

@@ -89,17 +89,9 @@ bool applyNode(EventFile &file, const StatEventSettings &events, const PetBehavi
         uint8_t effect[12];
         if (!file.read(events.statEventEffectsOffset, firstEffect + offset, effect)) return false;
         const uint8_t slot = effect[0];
-        if (slot == kStageDaysEffectSlot)
-        {
-            result.values.stage_days = applyStageDaysEffect(result.values.stage_days,
-                static_cast<PetBehaviorEffectOperation>(effect[1]), readI64(effect + 4));
-            continue;
-        }
-        if (slot >= config.statCount) return false;
-        uint32_t &value = result.values.customStats[slot];
-        value = applyPetBehaviorStatEffect(config.stats[slot], value,
-                                          static_cast<PetBehaviorEffectOperation>(effect[1]),
-                                          readI64(effect + 4));
+        if (slot != kStageDaysEffectSlot && slot >= config.statCount) return false;
+        applyPetBehaviorEffect(config, result.values.stage_days, result.values.customStats,
+            {slot, static_cast<PetBehaviorEffectOperation>(effect[1]), readI64(effect + 4)});
     }
     if (node[10] > sizeof(result.pages) / sizeof(result.pages[0]) - result.pageCount) return false;
     const uint16_t firstPage = readU16(node + 4);

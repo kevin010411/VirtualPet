@@ -200,11 +200,8 @@ bool ShopSession::transact(AssetData::AnimationRef &animation)
         {
             const uint8_t stat = effect[0];
             const auto operation = effect[1] ? PetBehaviorEffectOperation::Set : PetBehaviorEffectOperation::Change;
-            const int64_t value = readI64(effect + 2);
-            if (stat == kStageDaysEffectSlot)
-                values.stage_days = applyStageDaysEffect(values.stage_days, operation, value);
-            else
-                values.customStats[stat] = applyPetBehaviorStatEffect(config.stats[stat], values.customStats[stat], operation, value);
+            applyPetBehaviorEffect(config, values.stage_days, values.customStats,
+                                   {stat, operation, readI64(effect + 2)});
         }
         uint16_t animationId;
         if (!data.useAnimation(file, slot, pet.speciesSlot(), animationId)) return false;

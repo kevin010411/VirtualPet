@@ -26,17 +26,12 @@ bool applyEffect(const PetBehaviorConfig &config,
                  PetBehaviorStatValues &state,
                  bool *affectedSlots)
 {
-    if (statSlot == kStageDaysEffectSlot)
-    {
-        if (affectedSlots[kPetBehaviorSlotCount]) return false;
-        affectedSlots[kPetBehaviorSlotCount] = true;
-        state.stageDays = applyStageDaysEffect(state.stageDays, operation, value);
-        return true;
-    }
-    if (statSlot >= kPetBehaviorSlotCount || !config.stats[statSlot].active || affectedSlots[statSlot])
+    const uint8_t mark = statSlot == kStageDaysEffectSlot ? kPetBehaviorSlotCount : statSlot;
+    if (statSlot != kStageDaysEffectSlot && (statSlot >= kPetBehaviorSlotCount || !config.stats[statSlot].active))
         return false;
-    affectedSlots[statSlot] = true;
-    state.values[statSlot] = applyPetBehaviorStatEffect(config.stats[statSlot], state.values[statSlot], operation, value);
+    if (affectedSlots[mark]) return false;
+    affectedSlots[mark] = true;
+    applyPetBehaviorEffect(config, state.stageDays, state.values, {statSlot, operation, value});
     return true;
 }
 
@@ -150,11 +145,18 @@ uint32_t applyStageDaysEffect(uint32_t current, PetBehaviorEffectOperation opera
                          value, 0, Pet::kStageDaysMax);
 }
 
-uint32_t applyPetBehaviorStatEffect(const PetBehaviorStatConfig &stat, uint32_t current,
-                                   PetBehaviorEffectOperation operation, int64_t value)
+void applyPetBehaviorEffect(const PetBehaviorConfig &config, uint32_t &days, uint32_t *stats,
+                            const PetBehaviorActionEffectConfig &effect)
 {
-    return clampedChange(operation == PetBehaviorEffectOperation::Set ? 0 : current,
-                         value, stat.minValue, stat.maxValue);
+    if (effect.statSlot == kStageDaysEffectSlot)
+        days = applyStageDaysEffect(days, effect.operation, effect.value);
+    else
+    {
+        const auto &stat = config.stats[effect.statSlot];
+        uint32_t &value = stats[effect.statSlot];
+        value = clampedChange(effect.operation == PetBehaviorEffectOperation::Set ? 0 : value,
+                              effect.value, stat.minValue, stat.maxValue);
+    }
 }
 
 void initializePetBehaviorStats(const PetBehaviorConfig &config, PetBehaviorStatValues &state)
