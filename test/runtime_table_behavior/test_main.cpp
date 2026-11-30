@@ -1,3 +1,4 @@
+#include <utility>
 #include <assert.h>
 #include <algorithm>
 #include <cstring>
@@ -726,29 +727,64 @@ void testRuntimeSnapshotLifecycle(const std::vector<uint8_t> &fixture)
     HostSd::mountedData = fixture.data();
 }
 
-void testDeathCapability(const std::vector<uint8_t> &base)
+std::pair<size_t, size_t> firstOutfitConfig(const std::vector<uint8_t> &fixture)
 {
-    auto fixture = base;
-    size_t deathOffset = 0;
-    uint16_t animationReference = 0;
-    const uint16_t count = fixture[24] | (static_cast<uint16_t>(fixture[25]) << 8);
+    size_t scopeOffset = 0, dataOffset = 0;
+    const uint16_t count = RuntimeTableInternal::readU16(fixture.data() + 24);
     for (uint16_t index = 0; index < count; ++index)
     {
         const size_t entry = 64 + index * 16;
-        const uint16_t type = fixture[entry] | (static_cast<uint16_t>(fixture[entry + 1]) << 8);
-        const size_t offset = readFixtureU32(fixture, entry + 4);
-        if (type == 22) deathOffset = offset;
-        if (type == RuntimeTableInternal::DeviceOutcomes)
-            animationReference = fixture[offset + 2] | (static_cast<uint16_t>(fixture[offset + 3]) << 8);
+        const auto type = RuntimeTableInternal::readU16(fixture.data() + entry);
+        if (type == RuntimeTableInternal::DeviceConfig) dataOffset = readFixtureU32(fixture, entry + 4);
+        if (type != RuntimeTableInternal::DeviceScopes) continue;
+        const uint16_t scopes = RuntimeTableInternal::readU16(fixture.data() + entry + 8);
+        const uint16_t stride = RuntimeTableInternal::readU16(fixture.data() + entry + 10);
+        for (uint16_t i = 0; i < scopes; ++i)
+        {
+            const size_t offset = readFixtureU32(fixture, entry + 4) + i * stride;
+            if (fixture[offset] == 1 && fixture[offset + 1] == 1) scopeOffset = offset;
+        }
     }
-    assert(deathOffset != 0);
-    fixture[deathOffset] = 1;
-    putFixtureU16(fixture, deathOffset + 2, 1);
-    putFixtureU16(fixture, deathOffset + 4, animationReference);
+    assert(scopeOffset && dataOffset);
+    const size_t header = dataOffset + readFixtureU32(fixture, scopeOffset + 8);
+    return {scopeOffset, header};
+}
+
+void testScopedCapacityGuards(const std::vector<uint8_t> &base)
+{
+    const auto location = firstOutfitConfig(base);
+    const auto manifest = releaseFixtureManifest(base);
+    const auto rejected = [&](std::vector<uint8_t> &bytes) {
+        RuntimeContract config = {};
+        assert(!parseRuntimeTableBehavior(bytes.data(), bytes.size(), manifest, 1, 1, config));
+    };
+    for (size_t field : {size_t(0), size_t(1), size_t(2), size_t(3), size_t(5)}) {
+        auto bytes = base;
+        bytes[location.second + field] = 255;
+        rejected(bytes);
+    }
+    for (size_t field : {size_t(2), size_t(4), size_t(6)}) {
+        auto bytes = base;
+        putFixtureU16(bytes, location.first + field, UINT16_MAX);
+        rejected(bytes);
+    }
+    auto bytes = base;
+    putFixtureU32(bytes, location.first + 8, UINT32_MAX);
+    rejected(bytes);
+}
+
+void testDeathCapability(const std::vector<uint8_t> &base)
+{
+    auto fixture = base;
+    const size_t header = firstOutfitConfig(base).second;
+    const size_t deathOffset = header + 4;
+    fixture[deathOffset] |= 1;
+    putFixtureU16(fixture, header + 6, 1);
+    std::memcpy(fixture.data() + header + 12, fixture.data() + header + 8, 4); // Use the resolved idle art.
     RuntimeContract config = {};
     assert(parseRuntimeTableBehavior(fixture.data(), fixture.size(),
                                     releaseFixtureManifest(fixture), 1, 1, config) == bool(ENABLE_DEATH));
-    fixture[deathOffset] = 0;
+    fixture[deathOffset] &= ~1;
     assert(parseRuntimeTableBehavior(fixture.data(), fixture.size(),
                                     releaseFixtureManifest(fixture), 1, 1, config));
     assert(!config.behavior.deathEnabled);
@@ -889,6 +925,7 @@ int main(int argc, char **argv)
     assert(argc >= 5);
     const std::vector<uint8_t> valid = readFixture(argv[1]);
     testDeathCapability(valid);
+    testScopedCapacityGuards(valid);
     testDecodedActionRanges(valid);
     const std::vector<uint8_t> legacy = readFixture(argv[2]);
     const std::vector<uint8_t> startup = readFixture(argv[3]);

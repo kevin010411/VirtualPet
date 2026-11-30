@@ -20,7 +20,7 @@
 
 ## 格式版本
 
-目前 Web 匯出 `runtime.bin` v43 與 Asset Data v4。韌體讀取各影像分卷時核對 bundle ID。動畫的鈕組、畫面尺寸、間隔與全螢幕設定由匯出的記錄決定。影格使用 `PAL8_RUN_LITERAL` 或 `RGB565_RUN_LITERAL`。[跨端規格](README.md#跨端規格)
+目前 Web 匯出 `runtime.bin` v44 與 Asset Data v4。韌體讀取各影像分卷時核對 bundle ID。動畫的鈕組、畫面尺寸、間隔與全螢幕設定由匯出的記錄決定。影格使用 `PAL8_RUN_LITERAL` 或 `RGB565_RUN_LITERAL`。[跨端規格](README.md#跨端規格)
 
 ## 影格讀取
 

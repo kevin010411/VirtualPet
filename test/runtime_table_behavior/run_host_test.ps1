@@ -75,7 +75,7 @@ try {
         & $outputPath --idle-buttons (Get-DeviceFixture $IdleButtonsFixture)
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
-    Write-Host '[PASS] Runtime Table v43 manual day, gates, optional action animations, applied screen and legacy rejection'
+    Write-Host '[PASS] Runtime Table v44 manual day, gates, optional action animations, applied screen and legacy rejection'
     exit 0
 }
 finally {

@@ -69,7 +69,7 @@ int main(int argc,char **argv)
 #if ENABLE_TRAINING_COURSES
     if (strcmp(argv[2], "training-modes") == 0)
     {
-        assert(bytes[4] == 43 && bytes[5] == 0);
+        assert(bytes[4] == 44 && bytes[5] == 0);
         const RuntimeSystemCommandId commands[] = {
             RuntimeSystemCommandId::InstructionResponse, RuntimeSystemCommandId::InstructionResponseGame,
             RuntimeSystemCommandId::TrainingTiming, RuntimeSystemCommandId::OrderedMemory,
@@ -103,7 +103,7 @@ int main(int argc,char **argv)
                 assert(stats.customStats[slot] == (slot == settings.scoreSlot ? 2 :
                                              slot == settings.completionSlot ? 1 : before.customStats[slot]));
         }
-        puts("[PASS] v43 fixture loads five commands, three distinct course banks and independent course stat updates");
+        puts("[PASS] v44 fixture loads five commands, three distinct course banks and independent course stat updates");
         return 0;
     }
     if (strcmp(argv[2], "mixed") == 0)

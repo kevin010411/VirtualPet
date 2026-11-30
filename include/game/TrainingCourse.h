@@ -26,9 +26,9 @@ struct TrainingCourseSettings
     uint8_t frameCount = 0;
     uint16_t frameMs = 0;
     uint16_t cueMs = 0;
-    bool usesHitFrames = false;
+    uint8_t usesHitFrames = 0;
     uint8_t hitFrames[32] = {};
-    bool customRecall = false;
+    uint8_t customRecall = 0;
     uint8_t recallPositions[kOrderedMemoryRecallCells][2] = {};
 
     bool hasAnswerArtwork() const

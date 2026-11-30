@@ -32,9 +32,9 @@ function Test-SceneFixture([string]$Directory, [string]$Table) {
 }
 
 function Test-DeviceFixture([string]$Path) {
-    if ([IO.File]::Exists($Path)) { return (Get-FixtureVersion $Path) -eq 43 }
+    if ([IO.File]::Exists($Path)) { return (Get-FixtureVersion $Path) -eq 44 }
     $table = Join-Path $Path 'runtime.bin'
-    if ([IO.File]::Exists($table) -and (Get-FixtureVersion $table) -ne 43) { return $false }
+    if ([IO.File]::Exists($table) -and (Get-FixtureVersion $table) -ne 44) { return $false }
     if (!(Test-SceneFixture $Path $table)) { return $false }
     $capture = Join-Path $Path 'capture.data'
     if ([IO.File]::Exists($capture)) {
