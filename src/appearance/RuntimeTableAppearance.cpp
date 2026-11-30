@@ -57,41 +57,23 @@ bool appearanceReferencesAvailable(const RuntimeTable &table)
            table.find(AssetRefs) != nullptr && table.find(Animations) != nullptr;
 }
 
+bool openAppearanceSnapshot(SdFat *sd,
+                            const AssetData::RuntimeManifest &manifest,
+                            RuntimeTableFile &tableFile)
+{
+    return tableFile.open(sd, manifest) &&
+           appearanceReferencesAvailable(tableFile.table());
+}
+
 struct EvolutionRecord
 {
-    uint8_t sourceSpecies = 0;
-    uint8_t targetSpecies = 0;
-    uint8_t targetOutfit = 0;
-    uint8_t conditionCount = 0;
-    uint16_t sourceAnimationRef = kNone16;
-    uint16_t targetAnimationRef = kNone16;
-    EvolutionAnimationMode mode = EvolutionAnimationMode::Disabled;
-    uint8_t sourcePlaybackCount = 0;
-    uint8_t targetPlaybackCount = 0;
+    uint8_t id[2];
+    uint8_t sourceSpecies, targetSpecies, targetOutfit, conditionCount;
+    uint8_t firstCondition[2], sourceAnimation[2], targetAnimation[2];
+    EvolutionAnimationMode mode;
+    uint8_t sourcePlaybackCount, targetPlaybackCount, reserved;
 };
-
-bool readEvolutionRecord(const Source &source, const Section &evolutions,
-                         const Section *conditions,
-                         uint16_t index, uint16_t expectedFirstCondition,
-                         EvolutionRecord &decoded)
-{
-    uint8_t record[16] = {};
-    if (!readRecord(source, evolutions, index, record))
-        return false;
-    decoded.sourceSpecies = record[2];
-    decoded.targetSpecies = record[3];
-    decoded.targetOutfit = record[4];
-    decoded.conditionCount = record[5];
-    decoded.sourceAnimationRef = readU16(record + 8);
-    decoded.targetAnimationRef = readU16(record + 10);
-    decoded.mode = static_cast<EvolutionAnimationMode>(record[12]);
-    decoded.sourcePlaybackCount = record[13];
-    decoded.targetPlaybackCount = record[14];
-    // Evolution predicates are streamed from the section; their wire count is
-    // uint8, independent of the four-condition Outfit unlock limit.
-    return static_cast<uint32_t>(expectedFirstCondition) + decoded.conditionCount <=
-               (conditions == nullptr ? 0 : conditions->count);
-}
+static_assert(sizeof(EvolutionRecord) == 16, "Evolution wire record size");
 
 RuntimeValueContext runtimeValueContext(const PetStatSnapshot &stats,
                                         const ActivePetBehaviorStatSlots &activeSlots)
@@ -100,10 +82,34 @@ RuntimeValueContext runtimeValueContext(const PetStatSnapshot &stats,
         stats.stage_days, stats.speciesSlot, stats.outfitSlot);
 }
 
-RuntimeRangePredicate readRuntimePredicate(const uint8_t *record)
+bool readPredicate(const Source &source, const Section &section,
+                   uint16_t index, RuntimeRangePredicate &predicate)
 {
-    return {
-        readU16(record), readI64(record + 2), readI64(record + 10)};
+    uint8_t record[20];
+    if (!readRecord(source, section, index, record)) return false;
+    predicate = {readU16(record), readI64(record + 2), readI64(record + 10)};
+    return true;
+}
+
+bool matchConditions(const Source &source, const Section *section, uint16_t first,
+                     uint8_t count, const RuntimeValueContext &context, bool &matched)
+{
+    for (uint8_t offset = 0; offset < count; ++offset)
+    {
+        RuntimeRangePredicate predicate;
+        if (!section || !readPredicate(source, *section, first + offset, predicate)) return false;
+        matched = matched && matchesRuntimeRange(predicate, context);
+    }
+    return true;
+}
+
+bool resolveAppearanceAnimation(const RuntimeTable &table, BundleReader &reader,
+                                uint16_t reference, ActiveAssetScope scope,
+                                AssetData::AnimationRef &animation)
+{
+    return resolveAnimation(table.source, *table.find(AssetRefs), *table.find(Animations),
+                            reference, scope, animation) &&
+           AssetData::animationReferenceExists(reader, animation);
 }
 
 struct SpeciesOutfitRange
@@ -131,89 +137,6 @@ bool outfitRangeForSpecies(const RuntimeTable &table, uint8_t speciesSlot,
     return static_cast<uint32_t>(range.first) + range.count <= outfits->count;
 }
 
-bool decodeEvolutionQuery(const RuntimeTable &table, BundleReader &bundleReader,
-                          const ActivePetBehaviorStatSlots &activeSlots,
-                          const PetStatSnapshot &stats, AppearanceSelection &selection)
-{
-    const Source &source = table.source;
-    const Section *assets = table.find(AssetRefs);
-    const Section *animations = table.find(Animations);
-    const Section *species = table.find(Species);
-    const Section *outfits = table.find(Outfits);
-    const Section *evolutions = table.find(Evolutions);
-    const Section *conditions = table.find(EvolutionConditions);
-    if (evolutions == nullptr)
-        return false;
-    uint16_t nextCondition = 0;
-    for (uint16_t index = 0; index < evolutions->count; ++index)
-    {
-        EvolutionRecord evolution = {};
-        if (!readEvolutionRecord(source, *evolutions, conditions,
-                                 index, nextCondition, evolution))
-            return false;
-        if (evolution.mode != EvolutionAnimationMode::Disabled &&
-            (table.featureFlags & kEvolutionPlaybackCountsFeature) == 0)
-            return false;
-        bool matched = stats.speciesSlot == evolution.sourceSpecies;
-        for (uint8_t offset = 0; offset < evolution.conditionCount; ++offset)
-        {
-            uint8_t condition[20] = {};
-            if (conditions == nullptr ||
-                !readRecord(source, *conditions, static_cast<uint16_t>(nextCondition + offset), condition))
-                return false;
-            const RuntimeRangePredicate predicate = readRuntimePredicate(condition);
-            matched = matched && matchesRuntimeRange(
-                                     predicate,
-                                     runtimeValueContext(stats, activeSlots));
-        }
-        nextCondition = static_cast<uint16_t>(nextCondition + evolution.conditionCount);
-        if (matched && selection.speciesSlot == 0)
-        {
-            if (species == nullptr || outfits == nullptr ||
-                evolution.targetSpecies == 0 ||
-                evolution.targetSpecies > species->count ||
-                evolution.targetOutfit == 0 ||
-                evolution.targetOutfit > AssetData::kMaxOutfitsPerSpecies)
-                return false;
-            uint8_t targetSpecies[8] = {};
-            uint8_t targetOutfit[8] = {};
-            if (!readRecord(source, *species, evolution.targetSpecies - 1,
-                            targetSpecies) ||
-                evolution.targetOutfit > readU16(targetSpecies + 4))
-                return false;
-            const uint32_t targetOutfitIndex =
-                static_cast<uint32_t>(readU16(targetSpecies + 2)) +
-                evolution.targetOutfit - 1U;
-            if (targetOutfitIndex >= outfits->count ||
-                !readRecord(source, *outfits,
-                            static_cast<uint16_t>(targetOutfitIndex), targetOutfit) ||
-                targetOutfit[0] != evolution.targetSpecies ||
-                targetOutfit[1] != evolution.targetOutfit)
-                return false;
-            const ActiveAssetScope scope = {stats.speciesSlot, stats.outfitSlot};
-            AssetData::AnimationRef sourceAnimation = {};
-            AssetData::AnimationRef targetAnimation = {};
-            if (evolution.sourceAnimationRef != kNone16 &&
-                (!resolveAnimation(source, *assets, *animations, evolution.sourceAnimationRef, scope, sourceAnimation) ||
-                 !AssetData::animationReferenceExists(bundleReader, sourceAnimation)))
-                return false;
-            if (evolution.targetAnimationRef != kNone16 &&
-                (!resolveAnimation(source, *assets, *animations, evolution.targetAnimationRef,
-                                   {evolution.targetSpecies, evolution.targetOutfit}, targetAnimation) ||
-                 !AssetData::animationReferenceExists(bundleReader, targetAnimation)))
-                return false;
-            selection.speciesSlot = evolution.targetSpecies;
-            selection.outfitSlot = evolution.targetOutfit;
-            selection.evolutionMode = evolution.mode;
-            selection.sourceEvolutionAnimation = sourceAnimation;
-            selection.targetEvolutionAnimation = targetAnimation;
-            selection.sourceEvolutionPlaybackCount = evolution.sourcePlaybackCount;
-            selection.targetEvolutionPlaybackCount = evolution.targetPlaybackCount;
-        }
-    }
-    return true;
-}
-
 bool readOutfitPair(const RuntimeTable &table, uint16_t index,
                     uint8_t speciesSlot, uint8_t outfitSlot,
                     uint8_t *outfit, uint8_t *unlock)
@@ -227,10 +150,144 @@ bool readOutfitPair(const RuntimeTable &table, uint16_t index,
            unlock[0] == speciesSlot && unlock[1] == outfitSlot;
 }
 
-bool decodeOutfitList(const RuntimeTable &table, uint8_t speciesSlot,
-                      uint8_t unlockMask, uint8_t *slots,
-                      size_t capacity, size_t &count)
+bool findOutfitPair(const RuntimeTable &table, uint8_t speciesSlot, uint8_t outfitSlot,
+                   uint8_t *outfit, uint8_t *unlock)
 {
+    SpeciesOutfitRange range = {};
+    if (!outfitRangeForSpecies(table, speciesSlot, range) ||
+        outfitSlot == 0 || outfitSlot > range.count)
+        return false;
+    const uint16_t index = static_cast<uint16_t>(range.first + outfitSlot - 1U);
+    return readOutfitPair(table, index, speciesSlot, outfitSlot, outfit, unlock);
+}
+} // namespace
+
+namespace RuntimeTableInternal
+{
+bool decodeInitialAppearance(const RuntimeTable &table, BundleReader &bundleReader,
+                             AppearanceSelection &selection)
+{
+    if (!appearanceReferencesAvailable(table))
+        return false;
+    const Source &source = table.source;
+    const Section *appearance = table.find(Appearance);
+    uint8_t record[8] = {};
+    AssetData::AnimationRef idle = {};
+    if (appearance == nullptr || appearance->count == 0 ||
+        !readRecord(source, *appearance, 0, record) ||
+        !resolveAppearanceAnimation(table, bundleReader, readU16(record + 2), {record[0], record[1]}, idle))
+        return false;
+    selection.speciesSlot = record[0];
+    selection.outfitSlot = record[1];
+    return true;
+}
+
+bool validateAppearanceSections(const RuntimeTable &table)
+{
+    if (!appearanceReferencesAvailable(table) ||
+        table.find(Appearance) == nullptr || table.find(Species) == nullptr ||
+        table.find(Outfits) == nullptr || table.find(OutfitUnlocks) == nullptr)
+        return false;
+    return (table.featureFlags & (1UL << 3)) == 0 ||
+           table.find(Evolutions) != nullptr;
+}
+
+} // namespace RuntimeTableInternal
+
+bool validateRuntimeTableAppearance(SdFat *sd,
+                                    const AssetData::RuntimeManifest &manifest)
+{
+    RuntimeTableFile tableFile;
+    return tableFile.open(sd, manifest) && validateAppearanceSections(tableFile.table());
+}
+
+bool findRuntimeTableEvolutionTarget(SdFat *sd,
+                                     const AssetData::RuntimeManifest &manifest,
+                                     BundleReader &bundleReader,
+                                     const ActivePetBehaviorStatSlots &activeSlots,
+                                     const PetStatSnapshot &stats,
+                                     AppearanceSelection &selection)
+{
+    selection = {};
+    RuntimeTableFile tableFile;
+    if (!openAppearanceSnapshot(sd, manifest, tableFile)) return false;
+    const RuntimeTable &table = tableFile.table();
+    if ((table.featureFlags & (1UL << 3)) == 0) return true;
+    const Source &source = table.source;
+    const Section *species = table.find(Species);
+    const Section *outfits = table.find(Outfits);
+    const Section *evolutions = table.find(Evolutions);
+    const Section *conditions = table.find(EvolutionConditions);
+    if (evolutions == nullptr)
+        return false;
+    const auto context = runtimeValueContext(stats, activeSlots);
+    uint16_t nextCondition = 0;
+    for (uint16_t index = 0; index < evolutions->count; ++index)
+    {
+        EvolutionRecord evolution;
+        if (!readRecord(source, *evolutions, index, reinterpret_cast<uint8_t *>(&evolution)) ||
+            static_cast<uint32_t>(nextCondition) + evolution.conditionCount >
+                (conditions ? conditions->count : 0)) return false;
+        if (evolution.mode != EvolutionAnimationMode::Disabled &&
+            (table.featureFlags & kEvolutionPlaybackCountsFeature) == 0)
+            return false;
+        bool matched = stats.speciesSlot == evolution.sourceSpecies;
+        if (!matchConditions(source, conditions, nextCondition, evolution.conditionCount, context, matched))
+            return false;
+        nextCondition = static_cast<uint16_t>(nextCondition + evolution.conditionCount);
+        if (!matched || selection.speciesSlot != 0) continue;
+        if (species == nullptr || outfits == nullptr ||
+            evolution.targetSpecies == 0 ||
+            evolution.targetSpecies > species->count ||
+            evolution.targetOutfit == 0 ||
+            evolution.targetOutfit > AssetData::kMaxOutfitsPerSpecies)
+            return false;
+        uint8_t targetSpecies[8] = {};
+        uint8_t targetOutfit[8] = {};
+        if (!readRecord(source, *species, evolution.targetSpecies - 1,
+                        targetSpecies) ||
+            evolution.targetOutfit > readU16(targetSpecies + 4))
+            return false;
+        const uint32_t targetOutfitIndex =
+            static_cast<uint32_t>(readU16(targetSpecies + 2)) +
+            evolution.targetOutfit - 1U;
+        if (targetOutfitIndex >= outfits->count ||
+            !readRecord(source, *outfits,
+                        static_cast<uint16_t>(targetOutfitIndex), targetOutfit) ||
+            targetOutfit[0] != evolution.targetSpecies ||
+            targetOutfit[1] != evolution.targetOutfit)
+            return false;
+        AssetData::AnimationRef sourceAnimation = {};
+        AssetData::AnimationRef targetAnimation = {};
+        if (readU16(evolution.sourceAnimation) != kNone16 &&
+            !resolveAppearanceAnimation(table, bundleReader, readU16(evolution.sourceAnimation),
+                                        {stats.speciesSlot, stats.outfitSlot}, sourceAnimation))
+            return false;
+        if (readU16(evolution.targetAnimation) != kNone16 &&
+            !resolveAppearanceAnimation(table, bundleReader, readU16(evolution.targetAnimation),
+                                        {evolution.targetSpecies, evolution.targetOutfit}, targetAnimation))
+            return false;
+        selection.speciesSlot = evolution.targetSpecies;
+        selection.outfitSlot = evolution.targetOutfit;
+        selection.evolutionMode = evolution.mode;
+        selection.sourceEvolutionAnimation = sourceAnimation;
+        selection.targetEvolutionAnimation = targetAnimation;
+        selection.sourceEvolutionPlaybackCount = evolution.sourcePlaybackCount;
+        selection.targetEvolutionPlaybackCount = evolution.targetPlaybackCount;
+    }
+    return true;
+}
+
+bool loadRuntimeTableOutfits(SdFat *sd, const AssetData::RuntimeManifest &manifest,
+                             uint8_t speciesSlot,
+                             uint8_t unlockMask, uint8_t *outfits, size_t maxOutfits, size_t &outfitCount)
+{
+    outfitCount = 0;
+    if (speciesSlot == 0 || outfits == nullptr || maxOutfits == 0)
+        return false;
+    RuntimeTableFile tableFile;
+    if (!openAppearanceSnapshot(sd, manifest, tableFile)) return false;
+    const RuntimeTable &table = tableFile.table();
     SpeciesOutfitRange range = {};
     if (!outfitRangeForSpecies(table, speciesSlot, range))
         return false;
@@ -247,56 +304,57 @@ bool decodeOutfitList(const RuntimeTable &table, uint8_t speciesSlot,
         const bool unlocked = (unlockMask & (1U << (outfit[1] - 1U))) != 0;
         if (!unlocked && readU16(unlock + 3) == kNone16)
             continue;
-        if (count >= capacity)
+        if (outfitCount >= maxOutfits)
             return false;
-        slots[count++] = outfit[1];
+        outfits[outfitCount++] = outfit[1];
     }
-    return true;
+    return outfitCount != 0;
 }
 
-bool decodeOutfitPreview(const RuntimeTable &table, BundleReader &bundleReader,
-                         uint8_t speciesSlot, uint8_t outfitSlot, bool locked,
-                         OutfitPreview &preview)
+bool findRuntimeTableOutfitPreview(SdFat *sd, const AssetData::RuntimeManifest &manifest,
+                                   BundleReader &bundleReader, uint8_t speciesSlot,
+                                   uint8_t outfitSlot, bool locked, OutfitPreview &preview)
 {
-    SpeciesOutfitRange range = {};
-    if (!outfitRangeForSpecies(table, speciesSlot, range) ||
-        outfitSlot == 0 || outfitSlot > range.count)
+    preview = {};
+    if (speciesSlot == 0 || outfitSlot == 0)
         return false;
-    const uint16_t index = static_cast<uint16_t>(range.first + outfitSlot - 1U);
+    RuntimeTableFile tableFile;
+    if (!openAppearanceSnapshot(sd, manifest, tableFile)) return false;
+    const RuntimeTable &table = tableFile.table();
     uint8_t outfit[8] = {};
     uint8_t unlock[8] = {};
-    if (!readOutfitPair(table, index, speciesSlot, outfitSlot, outfit, unlock))
+    if (!findOutfitPair(table, speciesSlot, outfitSlot, outfit, unlock))
         return false;
     const uint16_t animationRef = locked ? readU16(unlock + 3) : readU16(outfit + 2);
-    const Section *assets = table.find(AssetRefs);
-    const Section *animations = table.find(Animations);
     if (animationRef == kNone16 ||
-        !resolveAnimation(table.source, *assets, *animations, animationRef,
-                          {speciesSlot, outfitSlot}, preview.animation) ||
-        !AssetData::animationReferenceExists(bundleReader, preview.animation))
+        !resolveAppearanceAnimation(table, bundleReader, animationRef, {speciesSlot, outfitSlot}, preview.animation))
         return false;
     preview.speciesSlot = speciesSlot;
     preview.outfitSlot = outfitSlot;
-    return true;
+    return preview.animation.valid();
 }
 
-bool decodeOutfitUnlocks(const RuntimeTable &table, uint8_t speciesSlot,
-                         const ActivePetBehaviorStatSlots &activeSlots,
-                         const PetStatSnapshot &stats, uint8_t currentMask,
-                         bool initialize, uint8_t &resolvedMask)
+bool resolveRuntimeTableOutfitUnlockMask(SdFat *sd,
+                                         const AssetData::RuntimeManifest &manifest, uint8_t speciesSlot,
+                                         const ActivePetBehaviorStatSlots &activeSlots,
+                                         const PetStatSnapshot &stats, uint8_t currentMask, bool initialize,
+                                         uint8_t &resolvedMask)
 {
+    resolvedMask = 0;
+    if (speciesSlot == 0)
+        return false;
+    RuntimeTableFile tableFile;
+    if (!openAppearanceSnapshot(sd, manifest, tableFile)) return false;
+    const RuntimeTable &table = tableFile.table();
     const Source &source = table.source;
-    const Section *species = table.find(Species);
-    const Section *outfits = table.find(Outfits);
     const Section *unlocks = table.find(OutfitUnlocks);
     const Section *unlockConditions = table.find(OutfitUnlockConditions);
-    if (species == nullptr || outfits == nullptr || unlocks == nullptr ||
-        unlockConditions == nullptr || speciesSlot == 0 ||
-        speciesSlot > species->count)
+    if (!unlocks || !unlockConditions)
         return false;
     SpeciesOutfitRange range = {};
     if (!outfitRangeForSpecies(table, speciesSlot, range))
         return false;
+    const auto context = runtimeValueContext(stats, activeSlots);
     uint8_t mask = initialize ? 0 : currentMask;
     for (uint16_t offset = 0; offset < range.count; ++offset)
     {
@@ -310,17 +368,8 @@ bool decodeOutfitUnlocks(const RuntimeTable &table, uint8_t speciesSlot,
             return false;
         const bool unconditional = unlock[2] == 0;
         bool matching = unlock[2] == 1;
-        for (uint8_t conditionIndex = 0; conditionIndex < unlock[7]; ++conditionIndex)
-        {
-            uint8_t condition[20] = {};
-            if (!readRecord(source, *unlockConditions,
-                            static_cast<uint16_t>(readU16(unlock + 5) + conditionIndex), condition))
-                return false;
-            const RuntimeRangePredicate predicate = readRuntimePredicate(condition);
-            matching = matching && matchesRuntimeRange(
-                                       predicate,
-                                       runtimeValueContext(stats, activeSlots));
-        }
+        if (!matchConditions(source, unlockConditions, readU16(unlock + 5), unlock[7], context, matching))
+            return false;
         if ((initialize && (unconditional || unlock[1] == range.entryOutfit)) || matching)
             mask |= static_cast<uint8_t>(1U << (unlock[1] - 1U));
     }
@@ -328,12 +377,16 @@ bool decodeOutfitUnlocks(const RuntimeTable &table, uint8_t speciesSlot,
     return true;
 }
 
-bool decodeConsumableOutfitUnlock(const RuntimeTable &table,
-                                  uint8_t speciesSlot, uint8_t outfitSlot,
-                                  const ActivePetBehaviorStatSlots &activeSlots,
-                                  const PetStatSnapshot &stats,
-                                  PetStatSnapshot &consumedStats)
+bool resolveRuntimeTableConsumableOutfitUnlock(
+    SdFat *sd, const AssetData::RuntimeManifest &manifest,
+    uint8_t speciesSlot, uint8_t outfitSlot,
+    const ActivePetBehaviorStatSlots &activeSlots, const PetStatSnapshot &stats,
+    PetStatSnapshot &consumedStats)
 {
+    consumedStats = {};
+    RuntimeTableFile tableFile;
+    if (!openAppearanceSnapshot(sd, manifest, tableFile)) return false;
+    const RuntimeTable &table = tableFile.table();
     const Source &source = table.source;
     const Section *statRecords = table.find(PetStats);
     const Section *outfits = table.find(Outfits);
@@ -342,29 +395,22 @@ bool decodeConsumableOutfitUnlock(const RuntimeTable &table,
     if (outfits == nullptr || unlocks == nullptr || unlockConditions == nullptr ||
         statRecords == nullptr || speciesSlot == 0 || outfitSlot == 0)
         return false;
-    SpeciesOutfitRange range = {};
-    if (!outfitRangeForSpecies(table, speciesSlot, range) ||
-        outfitSlot > range.count)
-        return false;
-    const uint16_t index = static_cast<uint16_t>(range.first + outfitSlot - 1U);
     uint8_t outfit[8] = {};
     uint8_t unlock[8] = {};
-    if (!readOutfitPair(table, index, speciesSlot, outfitSlot, outfit, unlock) ||
+    if (!findOutfitPair(table, speciesSlot, outfitSlot, outfit, unlock) ||
         unlock[1] == 0 || unlock[1] > AssetData::kMaxOutfitsPerSpecies ||
         unlock[2] != 2 || unlock[7] == 0 || unlock[7] > 4)
         return false;
+    const auto context = runtimeValueContext(stats, activeSlots);
     PetStatSnapshot result = stats;
     for (uint8_t offset = 0; offset < unlock[7]; ++offset)
     {
-        uint8_t condition[20] = {};
-        if (!readRecord(source, *unlockConditions,
-                        static_cast<uint16_t>(readU16(unlock + 5) + offset), condition))
+        RuntimeRangePredicate predicate;
+        if (!readPredicate(source, *unlockConditions, readU16(unlock + 5) + offset, predicate) ||
+            !matchesRuntimeRange(predicate, context))
             return false;
-        const RuntimeRangePredicate predicate = readRuntimePredicate(condition);
-        if (!matchesRuntimeRange(predicate, runtimeValueContext(stats, activeSlots)))
-            return false;
-        const RuntimeValueId valueId = readU16(condition);
-        const int64_t cost = readI64(condition + 2);
+        const RuntimeValueId valueId = predicate.valueId;
+        const int64_t cost = predicate.minimum;
         if (cost < 0)
             return false;
         if (valueId == kRuntimeValueStageDays)
@@ -391,132 +437,4 @@ bool decodeConsumableOutfitUnlock(const RuntimeTable &table,
     }
     consumedStats = result;
     return true;
-}
-
-} // namespace
-
-namespace RuntimeTableInternal
-{
-bool decodeInitialAppearance(const RuntimeTable &table, BundleReader &bundleReader,
-                             AppearanceSelection &selection)
-{
-    if (!appearanceReferencesAvailable(table))
-        return false;
-    const Source &source = table.source;
-    const Section *assets = table.find(AssetRefs);
-    const Section *animations = table.find(Animations);
-    const Section *appearance = table.find(Appearance);
-    uint8_t record[8] = {};
-    AssetData::AnimationRef idle = {};
-    if (appearance == nullptr || appearance->count == 0 ||
-        !readRecord(source, *appearance, 0, record) ||
-        !resolveAnimation(source, *assets, *animations, readU16(record + 2),
-                          {record[0], record[1]}, idle) ||
-        !AssetData::animationReferenceExists(bundleReader, idle))
-        return false;
-    selection.speciesSlot = record[0];
-    selection.outfitSlot = record[1];
-    return true;
-}
-
-bool validateAppearanceSections(const RuntimeTable &table)
-{
-    if (!appearanceReferencesAvailable(table) ||
-        table.find(Appearance) == nullptr || table.find(Species) == nullptr ||
-        table.find(Outfits) == nullptr || table.find(OutfitUnlocks) == nullptr)
-        return false;
-    return (table.featureFlags & (1UL << 3)) == 0 ||
-           table.find(Evolutions) != nullptr;
-}
-
-} // namespace RuntimeTableInternal
-
-namespace
-{
-bool openAppearanceSnapshot(SdFat *sd,
-                            const AssetData::RuntimeManifest &manifest,
-                            RuntimeTableFile &tableFile)
-{
-    return tableFile.open(sd, manifest) &&
-           appearanceReferencesAvailable(tableFile.table());
-}
-} // namespace
-
-bool validateRuntimeTableAppearance(SdFat *sd,
-                                    const AssetData::RuntimeManifest &manifest)
-{
-    RuntimeTableFile tableFile;
-    return openAppearanceSnapshot(sd, manifest, tableFile) &&
-           validateAppearanceSections(tableFile.table());
-}
-
-bool findRuntimeTableEvolutionTarget(SdFat *sd,
-                                     const AssetData::RuntimeManifest &manifest,
-                                     BundleReader &bundleReader,
-                                     const ActivePetBehaviorStatSlots &activeSlots,
-                                     const PetStatSnapshot &stats,
-                                     AppearanceSelection &selection)
-{
-    selection = {};
-    RuntimeTableFile tableFile;
-    if (!openAppearanceSnapshot(sd, manifest, tableFile))
-        return false;
-    return (tableFile.table().featureFlags & (1UL << 3)) == 0 ||
-           decodeEvolutionQuery(tableFile.table(), bundleReader, activeSlots, stats, selection);
-}
-
-bool loadRuntimeTableOutfits(SdFat *sd, const AssetData::RuntimeManifest &manifest,
-                             uint8_t speciesSlot,
-                             uint8_t unlockMask, uint8_t *outfits, size_t maxOutfits, size_t &outfitCount)
-{
-    outfitCount = 0;
-    if (speciesSlot == 0 || outfits == nullptr || maxOutfits == 0)
-        return false;
-    RuntimeTableFile tableFile;
-    return openAppearanceSnapshot(sd, manifest, tableFile) &&
-           decodeOutfitList(tableFile.table(), speciesSlot, unlockMask,
-                            outfits, maxOutfits, outfitCount) &&
-           outfitCount != 0;
-}
-
-bool findRuntimeTableOutfitPreview(SdFat *sd, const AssetData::RuntimeManifest &manifest,
-                                   BundleReader &bundleReader, uint8_t speciesSlot,
-                                   uint8_t outfitSlot, bool locked, OutfitPreview &preview)
-{
-    preview = {};
-    if (speciesSlot == 0 || outfitSlot == 0)
-        return false;
-    RuntimeTableFile tableFile;
-    return openAppearanceSnapshot(sd, manifest, tableFile) &&
-           decodeOutfitPreview(tableFile.table(), bundleReader,
-                               speciesSlot, outfitSlot, locked, preview) &&
-           preview.animation.valid();
-}
-
-bool resolveRuntimeTableOutfitUnlockMask(SdFat *sd,
-                                         const AssetData::RuntimeManifest &manifest, uint8_t speciesSlot,
-                                         const ActivePetBehaviorStatSlots &activeSlots,
-                                         const PetStatSnapshot &stats, uint8_t currentMask, bool initialize,
-                                         uint8_t &resolvedMask)
-{
-    resolvedMask = 0;
-    if (speciesSlot == 0)
-        return false;
-    RuntimeTableFile tableFile;
-    return openAppearanceSnapshot(sd, manifest, tableFile) &&
-           decodeOutfitUnlocks(tableFile.table(), speciesSlot, activeSlots,
-                               stats, currentMask, initialize, resolvedMask);
-}
-
-bool resolveRuntimeTableConsumableOutfitUnlock(
-    SdFat *sd, const AssetData::RuntimeManifest &manifest,
-    uint8_t speciesSlot, uint8_t outfitSlot,
-    const ActivePetBehaviorStatSlots &activeSlots, const PetStatSnapshot &stats,
-    PetStatSnapshot &consumedStats)
-{
-    consumedStats = {};
-    RuntimeTableFile tableFile;
-    return openAppearanceSnapshot(sd, manifest, tableFile) &&
-           decodeConsumableOutfitUnlock(tableFile.table(), speciesSlot, outfitSlot,
-                                        activeSlots, stats, consumedStats);
 }
