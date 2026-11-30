@@ -9,9 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "controller/Game.h"
-#if ENABLE_PROJECT_MENUS
 #include "controller/CommandController.h"
-#endif
 #include "appearance/SdAppearanceLoader.h"
 #include "display/Renderer.h"
 #include "pet/Pet.h"
@@ -514,7 +512,18 @@ int main(int argc, char **argv)
         assert(pet.customStat(2) == 0 && storage.lastSaveSequence() == exhaustedSequence);
         tick(game, 100000);
         assert(pet.stageDays() == 0);
-        for (int i = 0; i < 4; ++i) game.OnRightKey();
+        RuntimeContract config = {};
+        assert(loadRuntimeContract(&sd, pet.speciesSlot(), pet.outfitSlot(), config));
+        CommandController buttons;
+        buttons.configure(config.buttons, config.layout);
+        buttons.resetSelection();
+        for (int step = 0; step < buttons.commandCount() &&
+             buttons.selectedCommand().kind != CommandResultKind::AdvanceDay; ++step)
+        {
+            buttons.next();
+            game.OnRightKey();
+        }
+        assert(buttons.selectedCommand().kind == CommandResultKind::AdvanceDay);
         sd.limitWrite(12, 0, 0);
         game.OnConfirmKey();
         assert(pet.stageDays() == 0 && pet.customStat(2) == 0);
