@@ -227,9 +227,9 @@ void testActualEffectFileReadAndFailureAreAtomic()
     config.actionEffectCount = config.actionOutcomes[0].effectCount = 2;
     config.actionEffectsOffset = 3;
     config.stats[1] = {true, 25, 0, 100, 0};
-    uint8_t bytes[27] = {};
-    bytes[3] = 0; bytes[4] = 1; bytes[5] = 40; // Stat0 set40
-    bytes[15] = 1; bytes[16] = 1; bytes[17] = 50; // Stat1 set50
+    uint8_t bytes[35] = {};
+    bytes[3] = 0; bytes[4] = 1; bytes[11] = 40; // Stat0 set40
+    bytes[19] = 1; bytes[20] = 1; bytes[27] = 50; // Stat1 set50
     SdFat card(bytes, sizeof(bytes));
     effectCard = &card;
     Pet pet;
@@ -242,10 +242,13 @@ void testActualEffectFileReadAndFailureAreAtomic()
     assert(runtime.executeAction(0) == PetBehaviorActionResult::Applied);
     assert(pet.customStat(0) == 40 && pet.customStat(1) == 50);
     assert(HostSd::openCount == opens + 1);
-    config.actionEffectsOffset = 15; // first record succeeds, second physically truncated
+    config.actionEffectsOffset = 19; // first record succeeds, second physically truncated
     assert(runtime.executeAction(0) == PetBehaviorActionResult::ResourceReadFailed);
     assert(pet.customStat(0) == 40 && pet.customStat(1) == 50);
+    config.actionEffectsOffset = 3;
+    assert(runtime.executeAction(0) == PetBehaviorActionResult::Applied);
     effectCard = nullptr;
+    HostSd::mountedData = nullptr;
     assert(runtime.executeAction(0) == PetBehaviorActionResult::ResourceReadFailed);
     assert(pet.customStat(0) == 40 && pet.customStat(1) == 50);
 }

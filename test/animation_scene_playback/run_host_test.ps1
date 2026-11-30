@@ -3,6 +3,7 @@ param([switch]$AppearanceRedrawOnly)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../device_fixtures.ps1')
 
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $fixtureRoot = [IO.Path]::GetFullPath((Join-Path $repoRoot '..\..\web\tests\fixtures\asset_data_v2_layout\coherent-bundle'))
@@ -45,7 +46,7 @@ try {
         exit $LASTEXITCODE
     }
     if ($AppearanceRedrawOnly) { & $outputPath --appearance-redraw }
-    else { & $outputPath $validFixture $invalidFixture }
+    else { & $outputPath (Get-DeviceFixture $validFixture) $invalidFixture }
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }
@@ -57,5 +58,6 @@ try {
     exit 0
 }
 finally {
+    Clear-DeviceFixtures
     Pop-Location
 }

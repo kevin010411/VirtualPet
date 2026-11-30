@@ -2,6 +2,7 @@
 param([Parameter(Mandatory=$true)][string]$FixtureRoot, [switch]$Silent, [switch]$Disabled, [switch]$Animation, [switch]$MutedFirmware)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../device_fixtures.ps1')
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $testSource = if ($Disabled) { 'test/sequence_audio/test_disabled.cpp' } else { 'test/sequence_audio/test_main.cpp' }
 $sources = @($testSource, 'src/audio/SequenceAudio.cpp',
@@ -32,10 +33,15 @@ try {
         -DENABLE_APPEARANCE_SELECTION=0 -Itest/sequence_audio -Itest/animation_scene_playback -Itest/host_stubs -Iinclude `
         @sources -o '.pio/sequence_audio_host.exe'
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    $fixtureCases = if ($Disabled) { @('no_audio', 'animation_music') } else { @('.') }
+    $FixtureRoot = Get-DeviceFixture $FixtureRoot -Cases $fixtureCases
     $arguments = @((Join-Path $FixtureRoot 'runtime.bin'), (Join-Path $FixtureRoot 'audio.data'))
     if ($Disabled) { $arguments = @((Join-Path $FixtureRoot 'no_audio/runtime.bin'), (Join-Path $FixtureRoot 'animation_music/runtime.bin')) }
     if ($Animation) { $arguments += '--animation' }
     elseif ($Silent) { $arguments += '--silent' }
     & '.pio/sequence_audio_host.exe' @arguments
     exit $LASTEXITCODE
-} finally { Pop-Location }
+} finally {
+    Clear-DeviceFixtures
+    Pop-Location
+}

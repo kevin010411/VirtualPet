@@ -66,18 +66,17 @@ struct ActionEffectFile
 bool readActionEffect(void *context, uint16_t row, PetBehaviorActionEffectConfig &effect)
 {
     auto &source = *static_cast<ActionEffectFile *>(context);
-    uint8_t record[12];
+    PetBehaviorActionEffectConfig record;
     if (!source.opened)
     {
         if (source.sd == nullptr || !source.file.open("/runtime.bin", FILE_READ))
         { source.failed = true; return false; }
         source.opened = true;
     }
-    if (!readSdAt(source.file, source.offset + static_cast<uint32_t>(row) * sizeof(record), record, sizeof(record)))
+    if (!readSdAt(source.file, source.offset + static_cast<uint32_t>(row) * sizeof(record),
+                  reinterpret_cast<uint8_t *>(&record), sizeof(record)))
     { source.failed = true; return false; }
-    effect.statSlot = record[0];
-    effect.operation = static_cast<PetBehaviorEffectOperation>(record[1]);
-    effect.value = LittleEndian::readI64(record + 2);
+    effect = record;
     return true;
 }
 } // namespace

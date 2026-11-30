@@ -56,7 +56,7 @@ static void verifyRuntimeDirectoryCache(SdFat &sd)
     RuntimeTableFile first;
     assert(first.open(&sd, manifest));
     const auto start = sd.readsAt(path, firstEntry);
-    const auto *stats = first.table().find(PetStats);
+    const auto *stats = first.table().find(DevicePetStats);
     assert(stats && stats->count);
     const auto headerReads = sd.readsAt(path, 0);
     RuntimeTableFile cached;

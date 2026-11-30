@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param([string]$FixtureRoot, [string]$UnusedFixtureRoot, [ValidateSet('valid', 'minimum', 'weighted', 'effects', 'hard', 'nogo', 'maximum', 'mixed', 'training-modes')][string]$FixtureKind = 'valid')
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../device_fixtures.ps1')
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 Push-Location $repoRoot
 try {
@@ -14,6 +15,7 @@ try {
     & ./.pio/instruction_input_host.exe
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     if ($FixtureRoot) {
+        $FixtureRoot = Get-DeviceFixture $FixtureRoot
         $runtimeSources = @('src/resources/RuntimeTableBehavior.cpp',
             'src/resources/RuntimeTableBehaviorDecoder.cpp', 'src/resources/RuntimeTablePresentationDecoder.cpp',
             'src/resources/RuntimeTableReader.cpp',
@@ -36,8 +38,12 @@ try {
         if (-not $FixtureRoot) { throw 'UnusedFixtureRoot requires an enabled FixtureRoot for mismatch proof.' }
         & g++ -std=c++17 -O1 -DENABLE_INSTRUCTION_RESPONSE=0 -Itest/host_stubs -Iinclude test/instruction_response/test_unused.cpp @runtimeSources -o .pio/instruction_unused_host.exe
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $UnusedFixtureRoot = Get-DeviceFixture $UnusedFixtureRoot
         & ./.pio/instruction_unused_host.exe (Join-Path $UnusedFixtureRoot 'runtime.bin') (Join-Path $FixtureRoot 'runtime.bin')
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
     exit 0
-} finally { Pop-Location }
+} finally {
+    Clear-DeviceFixtures
+    Pop-Location
+}

@@ -55,9 +55,9 @@ struct PetBehaviorAnimationPlaybackConfig
 // need neither occupancy flags nor a repeated parent Action/Outcome identity.
 struct PetBehaviorActionConfig
 {
-    bool active;
+    uint8_t active;
     PetBehaviorActionMode mode;
-    bool hasFallbackAnimation;
+    uint8_t hasFallbackAnimation;
     uint8_t suspendDailyChangeDays;
     uint8_t firstOutcome;
     uint8_t outcomeCount;
@@ -66,9 +66,9 @@ struct PetBehaviorActionConfig
     uint8_t firstFollowingAnimation;
     uint8_t followingAnimationCount;
     PetBehaviorAnimationPlaybackConfig prelude;
-    bool effectsAfterPlayback = false;
-    bool advanceDayAfterPlayback = false;
-    bool evolutionAfterPlayback = false;
+    uint8_t effectsAfterPlayback = false;
+    uint8_t advanceDayAfterPlayback = false;
+    uint8_t evolutionAfterPlayback = false;
 };
 
 struct PetBehaviorActionOutcomeConfig

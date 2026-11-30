@@ -2,6 +2,7 @@
 param([Parameter(Mandatory=$true)][string]$FixtureRoot, [switch]$UseRtcClock, [switch]$ActionCounts, [switch]$Grid64, [switch]$Pages64, [switch]$Activation, [switch]$Recovery, [switch]$ActivationEvolution, [Alias('InvalidContracts')][switch]$CapacityLimits, [switch]$GuessGame, [switch]$GuessClassic, [switch]$Shop, [switch]$TransactionsOnly, [switch]$ManualDay, [switch]$ProjectMenus, [switch]$StatEvents, [switch]$CaptureGame, [switch]$Cards)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../device_fixtures.ps1')
 if ($GuessClassic -and -not $UseRtcClock) { throw 'GuessClassic requires the production RTC clock.' }
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $sources = @(
@@ -47,6 +48,16 @@ try {
   "-DENABLE_APPEARANCE_SELECTION=$([int]($Activation.IsPresent -or $ActivationEvolution.IsPresent))" "-DENABLE_COMMAND_OUTFIT=$([int]($Activation.IsPresent -or $ActivationEvolution.IsPresent))" -DENABLE_COMMAND_PREDICT=0 `
   -Itest/collection_catalog -Itest/host_stubs -Iinclude @sources $(if ($Activation -or $ActivationEvolution) { 'src/appearance/AppearanceSelectionController.cpp' }) -o $outputPath
  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+ if ($CapacityLimits) {
+     $FixtureRoot = Get-DeviceFixture $FixtureRoot -Cases @('quantity', 'action-capacity') -RequireDevice
+ } elseif ($Recovery) {
+     $FixtureRoot = Get-DeviceFixture $FixtureRoot -Cases @('base', 'content-only', 'quantity', 'reorder', 'action-map', 'disabled', 'schema')
+ } elseif (!$TransactionsOnly) {
+     $FixtureRoot = Get-DeviceFixture $FixtureRoot
+ }
  & $outputPath ([IO.Path]::GetFullPath($FixtureRoot)) $(if ($Cards) { 'cards' } elseif ($CaptureGame) { 'capture' } elseif ($StatEvents) { 'stat-events' } elseif ($TransactionsOnly) { 'transactions' } elseif ($ManualDay) { 'manual-day' } elseif ($Shop) { 'shop' } elseif ($ProjectMenus) { 'project-menus' } elseif ($GuessClassic) { 'guess-classic' } elseif ($GuessGame) { 'guess' } elseif ($CapacityLimits) { 'capacity' } elseif ($Recovery) { 'recovery' } elseif ($ActivationEvolution) { 'activation-evolution' } elseif ($Activation) { 'activation' } elseif ($ActionCounts) { 'counts' } elseif ($Pages64) { 'pages64' } elseif ($Grid64) { 'grid64' } else { 'single' })
  exit $LASTEXITCODE
-} finally { Pop-Location }
+} finally {
+    Clear-DeviceFixtures
+    Pop-Location
+}

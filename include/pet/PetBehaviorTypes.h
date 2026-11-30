@@ -20,7 +20,7 @@ constexpr uint8_t kMaxPetBehaviorGuessEffects = kPetBehaviorGuessOutcomeCount * 
 
 struct PetBehaviorStatConfig
 {
-    bool active;
+    uint8_t active;
     uint32_t initialValue;
     uint32_t minValue;
     uint32_t maxValue;

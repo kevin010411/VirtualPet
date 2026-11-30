@@ -128,46 +128,50 @@ std::vector<uint8_t> actionModesFixture(const std::vector<uint8_t> &base)
         const uint16_t size = base[entry + 10] | (static_cast<uint16_t>(base[entry + 11]) << 8);
         const size_t offset = readFixtureU32(base, entry + 4);
         const size_t length = readFixtureU32(base, entry + 12);
-        if (type == 13)
+        if (type == RuntimeTableInternal::DeviceOutcomes)
             animationRef = base[offset + 2] | (static_cast<uint16_t>(base[offset + 3]) << 8);
-        if (type < 12 || type > 15)
+        if (type != RuntimeTableInternal::DeviceActions && type != RuntimeTableInternal::DeviceOutcomes &&
+            type != RuntimeTableInternal::DeviceActionConditions && type != RuntimeTableInternal::DeviceEffects &&
+            type != RuntimeTableInternal::DeviceFollowing)
             sections.push_back({type, size, {base.begin() + offset, base.begin() + offset + length}});
     }
-    std::vector<uint8_t> actions(3 * 16, 0);
-    const uint16_t firstOutcomes[] = {0, 1, 2};
-    for (uint8_t index = 0; index < 3; ++index)
+    using namespace RuntimeTableInternal;
+    std::vector<uint8_t> actions(3 * 22, 0), outcomes(4 * 12, 0), effects(4 * 16, 0);
+    for (uint8_t slot = 0; slot < 3; ++slot)
     {
-        actions[index * 16] = index;
-        actions[index * 16 + 1] = index; // standard, conditional, random
-        actions[index * 16 + 2] = 3;
-        actions[index * 16 + 3] = index == 1 ? 1 : 0;
-        putFixtureU16(actions, index * 16 + 4, firstOutcomes[index]);
-        actions[index * 16 + 6] = index == 2 ? 2 : 1;
-        putFixtureU16(actions, index * 16 + 8, index == 2 ? 1 : 0);
-        actions[index * 16 + 10] = index == 1 ? 1 : 0;
+        const size_t pos = slot * 22;
+        actions[pos] = 1;
+        actions[pos + 1] = slot; // standard, conditional, random
+        actions[pos + 2] = slot == 1;
+        actions[pos + 3] = 3;
+        actions[pos + 4] = slot;
+        actions[pos + 5] = slot == 2 ? 2 : 1;
+        actions[pos + 6] = slot == 2;
+        actions[pos + 7] = slot == 1;
+        putFixtureU16(actions, pos + 12, kNone16); // no prelude
     }
-    std::vector<uint8_t> outcomes(4 * 10, 0);
-    std::vector<uint8_t> effects(4 * 12, 0);
-    for (uint8_t index = 0; index < 4; ++index)
+    for (uint8_t slot = 0; slot < 4; ++slot)
     {
-        outcomes[index * 10] = index >= 2 ? 1 : 0;
-        outcomes[index * 10 + 1] = 1;
-        putFixtureU16(outcomes, index * 10 + 2, animationRef);
-        putFixtureU16(outcomes, index * 10 + 4, index);
-        putFixtureU16(outcomes, index * 10 + 6, 1);
-        effects[index * 12 + 1] = 1; // set stat zero
-        putFixtureU16(effects, index * 12 + 2, index + 1);
+        const size_t pos = slot * 12;
+        putFixtureU16(outcomes, pos + 2, animationRef);
+        outcomes[pos + 4] = 1;
+        outcomes[pos + 7] = 1;
+        putFixtureU16(outcomes, pos + 8, slot);
+        outcomes[pos + 10] = slot >= 2;
+        outcomes[pos + 11] = 1;
+        effects[slot * 16 + 1] = 1;
+        putFixtureU16(effects, slot * 16 + 8, slot + 1);
     }
-    std::vector<uint8_t> conditions(24, 0);
-    putFixtureU16(conditions, 2, runtimeValueIdForPetStat(0));
-    conditions[4] = 5;
-    putFixtureU16(conditions, 6, animationRef);
+    std::vector<uint8_t> conditions(40, 0);
+    putFixtureU16(conditions, 0, runtimeValueIdForPetStat(0));
     putFixtureU32(conditions, 8, 10);
     putFixtureU32(conditions, 16, 10);
-    sections.push_back({12, 16, actions});
-    sections.push_back({13, 10, outcomes});
-    sections.push_back({14, 24, conditions});
-    sections.push_back({15, 12, effects});
+    putFixtureU16(conditions, 26, animationRef);
+    conditions[28] = 5;
+    sections.push_back({DeviceActions, 22, actions});
+    sections.push_back({DeviceOutcomes, 12, outcomes});
+    sections.push_back({DeviceActionConditions, 40, conditions});
+    sections.push_back({DeviceEffects, 16, effects});
     std::sort(sections.begin(), sections.end(), [](const FixtureSection &a, const FixtureSection &b) {
         return a.type < b.type;
     });
@@ -377,20 +381,16 @@ void testDecodedActionRanges(const std::vector<uint8_t> &exported)
     assert(applyPetBehaviorAction(config.behavior, 2, state, pauses, playback, selectLastOutcome));
     assert(state.values[0] == 4);
 
-    // Exporter validates child ownership. The firmware decodes canonical
-    // contiguous effects without repeating that semantic comparison.
+    // A projected child range must still fit the available effect storage.
     for (size_t entry = 64; entry < 64U + fixture[24] * 16U; entry += 16)
     {
-        if (fixture[entry] != 13) continue;
+        if (fixture[entry] != RuntimeTableInternal::DeviceOutcomes) continue;
         const size_t offset = readFixtureU32(fixture, entry + 4);
-        putFixtureU16(fixture, offset + 10 + 4, 0);
+        putFixtureU16(fixture, offset + 12 + 8, 4);
         break;
     }
-    assert(parseRuntimeTableBehavior(fixture.data(), fixture.size(),
-                                     releaseFixtureManifest(fixture), 1, 1, config));
-    state.values[0] = 10;
-    assert(applyPetBehaviorAction(config.behavior, 1, state, pauses, playback));
-    assert(state.values[0] == 2);
+    assert(!parseRuntimeTableBehavior(fixture.data(), fixture.size(),
+                                      releaseFixtureManifest(fixture), 1, 1, config));
 }
 struct StatusContext
 {
@@ -738,7 +738,7 @@ void testDeathCapability(const std::vector<uint8_t> &base)
         const uint16_t type = fixture[entry] | (static_cast<uint16_t>(fixture[entry + 1]) << 8);
         const size_t offset = readFixtureU32(fixture, entry + 4);
         if (type == 22) deathOffset = offset;
-        if (type == 13)
+        if (type == RuntimeTableInternal::DeviceOutcomes)
             animationReference = fixture[offset + 2] | (static_cast<uint16_t>(fixture[offset + 3]) << 8);
     }
     assert(deathOffset != 0);
@@ -829,7 +829,7 @@ int main(int argc, char **argv)
     for (uint16_t section = 0; section < sectionCount; ++section)
     {
         const uint8_t *entry = bytes.data() + 64 + section * 16;
-        if (RuntimeTableInternal::readU16(entry) == RuntimeTableInternal::Outfits)
+        if (RuntimeTableInternal::readU16(entry) == RuntimeTableInternal::AppearanceOutfits)
             exportedOutfitCount = RuntimeTableInternal::readU16(entry + 8);
     }
     assert(exportedOutfitCount >= 1 && exportedOutfitCount <= 8);
@@ -849,9 +849,9 @@ int main(int argc, char **argv)
     struct Effects { const std::vector<uint8_t> &bytes; uint32_t offset; unsigned reads; } effects = {bytes, config.behavior.actionEffectsOffset, 0};
     const auto reader = [](void *context, uint16_t row, PetBehaviorActionEffectConfig &effect) -> bool {
         auto &source = *static_cast<Effects *>(context);
-        const auto *record = source.bytes.data() + source.offset + row * 12;
+        const auto *record = source.bytes.data() + source.offset + row * 16;
         ++source.reads;
-        effect = {record[0], static_cast<PetBehaviorEffectOperation>(record[1]), RuntimeTableInternal::readI64(record + 2)};
+        effect = {record[0], static_cast<PetBehaviorEffectOperation>(record[1]), RuntimeTableInternal::readI64(record + 8)};
         return true;
     };
     static uint16_t draw;
@@ -869,9 +869,9 @@ int main(int argc, char **argv)
             auto expected = values;
             for (uint8_t effect = 0; effect < 12; ++effect)
             {
-                const auto *record = bytes.data() + config.behavior.actionEffectsOffset + (outcome.firstEffect + effect) * 12;
+                const auto *record = bytes.data() + config.behavior.actionEffectsOffset + (outcome.firstEffect + effect) * 16;
                 const uint8_t stat = record[0];
-                const auto delta = RuntimeTableInternal::readI64(record + 2);
+                const auto delta = RuntimeTableInternal::readI64(record + 8);
                 const int64_t value = (record[1] == 1 ? 0 : expected.values[stat]) + delta;
                 expected.values[stat] = value < 0 ? 0 : value > config.behavior.stats[stat].maxValue ? config.behavior.stats[stat].maxValue : value;
             }
@@ -924,33 +924,33 @@ int main(int argc, char **argv)
                                     1, 1, config));
     assert(HostSd::openCount == 1);
 
-    // Replace OutfitUnlocks with a duplicate same-sized section. The initial
+    // Replace the compiled outfit rules with a duplicate same-sized section. The initial
     // appearance and behavior remain decodable, but the required appearance
     // section check must reject the contract in the same read.
-    std::vector<uint8_t> missingUnlocks = startup;
+    std::vector<uint8_t> missingOutfits = startup;
     const uint16_t sectionCount = static_cast<uint16_t>(
         startup[24] | (static_cast<uint16_t>(startup[25]) << 8U));
-    bool replacedUnlocks = false;
+    bool replacedOutfits = false;
     for (uint16_t index = 0; index < sectionCount; ++index)
     {
         const size_t offset = 64U + static_cast<size_t>(index) * 16U;
-        if (missingUnlocks[offset] == 35 && missingUnlocks[offset + 1] == 0)
+        if (missingOutfits[offset] == RuntimeTableInternal::AppearanceOutfits && missingOutfits[offset + 1] == 0)
         {
-            missingUnlocks[offset] = 32; // Outfits has the same record size.
-            replacedUnlocks = true;
+            missingOutfits[offset] = RuntimeTableInternal::Animations; // Both rows are eight bytes.
+            replacedOutfits = true;
             break;
         }
     }
-    assert(replacedUnlocks);
-    SdFat missingUnlocksSd(missingUnlocks.data(), missingUnlocks.size());
-    BundleReader missingUnlocksReader(&missingUnlocksSd, scratch, sizeof(scratch));
-    assert(!validateRuntimeTableAppearance(&missingUnlocksSd,
-                                           releaseFixtureManifest(missingUnlocks)));
+    assert(replacedOutfits);
+    SdFat missingOutfitsSd(missingOutfits.data(), missingOutfits.size());
+    BundleReader missingOutfitsReader(&missingOutfitsSd, scratch, sizeof(scratch));
+    assert(!validateRuntimeTableAppearance(&missingOutfitsSd,
+                                           releaseFixtureManifest(missingOutfits)));
     HostSd::openCount = 0;
     initialResolved = false;
-    assert(!loadCompleteRuntimeTable(&missingUnlocksSd,
-                                     releaseFixtureManifest(missingUnlocks),
-                                     missingUnlocksReader, 0, 0, config,
+    assert(!loadCompleteRuntimeTable(&missingOutfitsSd,
+                                     releaseFixtureManifest(missingOutfits),
+                                     missingOutfitsReader, 0, 0, config,
                                      &initial, &initialResolved));
     assert(initialResolved);
     assert(HostSd::openCount == 1);
