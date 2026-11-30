@@ -81,7 +81,7 @@ bool BundleReader::openFrame(const AssetData::AssetFrameAddress &address, AssetD
 {
     frame.file.close();
     frame.descriptor = {};
-    frame.volumeIndex = frame.animationFrameCount = frame.frameMs = 0;
+    frame.volumeIndex = 0;
     Volume volume;
     if (!openVolume(address, 0, frame.file, volume)) return false;
     AssetData::AnimationRecord record;
@@ -101,7 +101,6 @@ bool BundleReader::openFrame(const AssetData::AssetFrameAddress &address, AssetD
         descriptor.height = data[7];
         descriptor.encodedSize = readU16(data + 8);
         descriptor.codec = codec;
-        descriptor.decodedSize = uint32_t(descriptor.width) * descriptor.height * 2;
         descriptor.payloadOffset = readU32(data);
         if (frame.volumeIndex)
         {
@@ -113,11 +112,7 @@ bool BundleReader::openFrame(const AssetData::AssetFrameAddress &address, AssetD
         if (AssetData::validFrameDimensions(descriptor.width, descriptor.height) && validCodec &&
             descriptor.encodedSize && descriptor.payloadOffset >= volume.pixelsAt && descriptor.payloadOffset <= size &&
             descriptor.encodedSize <= size - descriptor.payloadOffset && frame.file.seekSet(descriptor.payloadOffset))
-        {
-            frame.animationFrameCount = record.frameCount;
-            frame.frameMs = record.frameMs;
             return true;
-        }
     }
     frame.file.close();
     return recordError(AssetData::BundleError::InvalidFrame, frame.volumeIndex);
@@ -239,7 +234,7 @@ bool BundleReader::findAnimation(SdBaseFile &file, const Volume &volume, const A
     uint8_t data[12];
     if (!readVersionRange(file, volume, address, variants, count) || address.versionIndex >= count ||
         !readIndex(file, volume.pixelsAt, variants, address.versionIndex, data, sizeof(data))) return false;
-    record = {address.animationId, address.outfitSlot, address.versionIndex, readU32(data),
+    record = {readU32(data),
               readU16(data + 4), readU16(data + 6), data[8], bool(data[9])};
     const uint16_t limit = address.speciesSlot
         ? AssetData::kMaxFramesPerAnimation : AssetData::kMaxSharedFramesPerAnimation;

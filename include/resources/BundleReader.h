@@ -53,9 +53,6 @@ constexpr bool isValidFrameAddress(const AssetFrameAddress &address)
 
 struct AnimationRecord
 {
-    uint16_t animationId = 0;
-    uint8_t outfitSlot = 0;
-    uint8_t versionIndex = 0;
     uint32_t frameDirectoryOffset = 0;
     uint16_t frameCount = 0;
     uint16_t frameMs = 0;
@@ -70,7 +67,6 @@ struct FrameDescriptor
     uint16_t height = 0;
     uint32_t payloadOffset = 0;
     uint32_t encodedSize = 0;
-    uint32_t decodedSize = 0;
 };
 
 struct OpenFrame
@@ -78,8 +74,6 @@ struct OpenFrame
     SdBaseFile file;
     FrameDescriptor descriptor;
     uint16_t volumeIndex = 0;
-    uint16_t animationFrameCount = 0;
-    uint16_t frameMs = 0;
 };
 
 enum class BundleError : uint8_t
