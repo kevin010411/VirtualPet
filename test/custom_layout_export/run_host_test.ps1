@@ -36,7 +36,7 @@ $sources = @(
     'src/display/FrameDecoder.cpp',
     'src/display/LayoutRenderer.cpp',
     'src/controller/CommandController.cpp',
-    'src/controller/SystemCommandCatalog.cpp', 'src/controller/StatusSetContract.cpp',
+    'src/controller/SystemCommandCatalog.cpp', 'src/controller/StatusSetContract.cpp', 'src/common/FirmwareRandom.cpp',
     'src/resources/RuntimeTableBehavior.cpp',
     'src/resources/RuntimeTableBehaviorDecoder.cpp',
     'src/resources/RuntimeTablePresentationDecoder.cpp',

@@ -21,7 +21,7 @@ try {
             'src/resources/RuntimeTableReader.cpp',
             'src/resources/RuntimeTableFile.cpp', 'src/appearance/SdAppearanceLoader.cpp',
             'src/pet/PetBehaviorRuntimeRules.cpp', 'src/pet/RuntimeValueResolver.cpp',
-            'src/controller/StatusSetContract.cpp', 'src/controller/SystemCommandCatalog.cpp')
+            'src/controller/StatusSetContract.cpp', 'src/common/FirmwareRandom.cpp', 'src/controller/SystemCommandCatalog.cpp')
         $hasTraining = $FixtureKind -in ('mixed', 'training-modes')
         $trainingFlag = "-DENABLE_TRAINING_COURSES=$([int]$hasTraining)"
         & g++ -std=c++17 -O1 -DENABLE_INSTRUCTION_RESPONSE=1 $trainingFlag -Itest/host_stubs -Iinclude test/instruction_response/test_export.cpp src/game/InstructionResponse.cpp src/game/TrainingCourse.cpp @runtimeSources -o .pio/instruction_export_host.exe
