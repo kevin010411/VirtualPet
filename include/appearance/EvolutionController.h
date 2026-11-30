@@ -41,34 +41,24 @@ public:
     EvolutionResult check(bool fromPendingAction = false);
     EvolutionResult update(PlaybackResult result);
     // Forget an interrupted Evolution. Playback cancellation belongs to its owner.
-    void cancel();
-    bool isActive() const;
+    void cancel() { phase = Phase::None; }
+    bool isActive() const { return phase != Phase::None; }
 
 private:
-    enum class Phase : uint8_t
-    {
-        None,
-        SourceSegment,
-        ApplyingTarget,
-        TargetSegment,
-    };
-
+    enum class Phase : uint8_t { None, Source, Target };
     Pet &pet;
     AnimationController &animations;
     AppearanceLoader &appearanceLoader;
     AssetResources &resources;
     EvolutionHost &host;
     Phase phase = Phase::None;
-    uint8_t targetSpeciesSlot = 0;
-    uint8_t targetOutfitSlot = 0;
-    AssetData::AnimationRef targetAnimation = {};
-    uint8_t targetPlaybackCount = 0;
+    AppearanceSelection target = {};
     bool fromPendingAction = false;
 
-    bool begin(const AppearanceSelection &selection);
-    AppearanceChangeResult applyTarget(uint8_t speciesSlot, uint8_t outfitSlot);
-    EvolutionResult advance();
-    void finish();
+    bool play(AssetData::AnimationRef reference, uint8_t count);
+    AppearanceChangeResult enterTarget();
+    EvolutionResult commitTarget();
+    EvolutionResult finish();
 };
 
 #endif // EVOLUTION_CONTROLLER_H

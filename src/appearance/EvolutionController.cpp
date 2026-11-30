@@ -27,149 +27,87 @@ EvolutionResult EvolutionController::check(bool pendingAction)
     if (isActive())
         return EvolutionResult::InProgress;
 
-    AppearanceSelection selection = {};
-    const EvolutionLookupResult result =
-        appearanceLoader.findEvolutionTarget(pet.statSnapshot(), selection);
+    target = {};
+    const EvolutionLookupResult result = appearanceLoader.findEvolutionTarget(pet.statSnapshot(), target);
     if (result == EvolutionLookupResult::LoadFailed)
     {
         resources.recordAssetDataErrorResource(appearanceLoader.firstAssetDataErrorResource());
         return EvolutionResult::FatalFailure;
     }
-    if (result != EvolutionLookupResult::Found || selection.speciesSlot == pet.speciesSlot())
+    if (result != EvolutionLookupResult::Found || target.speciesSlot == pet.speciesSlot())
         return EvolutionResult::NoChange;
 
     fromPendingAction = pendingAction;
-    if (selection.evolutionMode == EvolutionAnimationMode::Disabled)
+    if (target.evolutionMode == EvolutionAnimationMode::Disabled) return commitTarget();
+    if (animations.hasAnimation(target.sourceEvolutionAnimation))
     {
-        const AppearanceChangeResult applied = applyTarget(selection.speciesSlot, selection.outfitSlot);
-        if (applied != AppearanceChangeResult::Applied)
-        {
-            cancel();
-            return applied == AppearanceChangeResult::ConfigurationFailed
-                ? EvolutionResult::FatalFailure : EvolutionResult::Failed;
-        }
-        finish();
-        return EvolutionResult::Completed;
+        phase = Phase::Source;
+        if (play(target.sourceEvolutionAnimation, target.sourceEvolutionPlaybackCount))
+            return EvolutionResult::InProgress;
     }
-
-    if (begin(selection)) return EvolutionResult::InProgress;
     cancel();
     return playbackFailure(resources);
 }
 
-AppearanceChangeResult EvolutionController::applyTarget(uint8_t speciesSlot, uint8_t outfitSlot)
+bool EvolutionController::play(AssetData::AnimationRef reference, uint8_t count)
 {
-    if (!fromPendingAction) return host.enterSpecies(speciesSlot, outfitSlot);
+    const Animation segment = Animation::complete(reference, count, FirmwarePlaybackRole::Evolution);
+    return animations.replace(AnimationSequence(&segment, 1)) == PlaybackResult::Accepted;
+}
+
+AppearanceChangeResult EvolutionController::enterTarget()
+{
+    if (!fromPendingAction) return host.enterSpecies(target.speciesSlot, target.outfitSlot);
 
     const PersistedPetState before = pet.persistentState();
     pet.setPendingActionOutcome(UINT8_MAX);
-    const AppearanceChangeResult result = host.enterSpecies(speciesSlot, outfitSlot);
+    const auto result = host.enterSpecies(target.speciesSlot, target.outfitSlot);
     if (result != AppearanceChangeResult::Applied) pet.restoreState(before);
     return result;
 }
 
-bool EvolutionController::begin(const AppearanceSelection &selection)
+EvolutionResult EvolutionController::commitTarget()
 {
-    if (!animations.hasAnimation(selection.sourceEvolutionAnimation))
-        return false;
-
-    targetSpeciesSlot = selection.speciesSlot;
-    targetOutfitSlot = selection.outfitSlot;
-    targetAnimation = selection.targetEvolutionAnimation;
-    targetPlaybackCount = selection.targetEvolutionPlaybackCount;
-    phase = Phase::SourceSegment;
-    const Animation animation = Animation::complete(
-        selection.sourceEvolutionAnimation, selection.sourceEvolutionPlaybackCount,
-        FirmwarePlaybackRole::Evolution);
-    if (animations.replace(AnimationSequence(&animation, 1)) != PlaybackResult::Accepted)
+    const auto result = enterTarget();
+    if (result != AppearanceChangeResult::Applied)
     {
         cancel();
-        return false;
+        return result == AppearanceChangeResult::ConfigurationFailed
+            ? EvolutionResult::FatalFailure : EvolutionResult::Failed;
     }
-    return true;
-}
-
-EvolutionResult EvolutionController::update(PlaybackResult result)
-{
-    if (!isActive())
-        return EvolutionResult::NoChange;
-    if (result == PlaybackResult::PlaybackFailed)
+    // Entry may cancel evolution on death. Only an active source has a next segment.
+    if (phase == Phase::Source && target.targetEvolutionAnimation.valid())
     {
-        animations.cancelAll();
-        if (resources.firstAssetDataError() != AssetData::BundleError::None)
+        if (play(target.targetEvolutionAnimation, target.targetEvolutionPlaybackCount))
         {
-            cancel();
-            return EvolutionResult::FatalFailure;
-        }
-        if (phase == Phase::SourceSegment || phase == Phase::ApplyingTarget)
-        {
-            cancel();
-            return EvolutionResult::Failed;
-        }
-        else
-            finish();
-        // The target appearance is already committed. Preserve the existing
-        // silent recovery to its base animation on a non-resource frame failure.
-        return EvolutionResult::Completed;
-    }
-    return result == PlaybackResult::Accepted ? advance() : EvolutionResult::InProgress;
-}
-
-EvolutionResult EvolutionController::advance()
-{
-    if (animations.isBusy())
-        return EvolutionResult::InProgress;
-
-    if (phase == Phase::SourceSegment)
-        phase = Phase::ApplyingTarget;
-
-    if (phase == Phase::ApplyingTarget)
-    {
-        const AppearanceChangeResult applied = applyTarget(targetSpeciesSlot, targetOutfitSlot);
-        if (applied != AppearanceChangeResult::Applied)
-        {
-            cancel();
-            return applied == AppearanceChangeResult::ConfigurationFailed
-                ? EvolutionResult::FatalFailure : EvolutionResult::Failed;
-        }
-    }
-
-    if (phase == Phase::ApplyingTarget && targetAnimation.valid())
-    {
-        const Animation animation = Animation::complete(
-            targetAnimation, targetPlaybackCount, FirmwarePlaybackRole::Evolution);
-        if (animations.replace(AnimationSequence(&animation, 1)) == PlaybackResult::Accepted)
-        {
-            phase = Phase::TargetSegment;
+            phase = Phase::Target;
             return EvolutionResult::InProgress;
         }
         finish();
         return playbackFailure(resources);
     }
-    finish();
-    return EvolutionResult::Completed;
+    return finish();
 }
 
-void EvolutionController::finish()
+EvolutionResult EvolutionController::update(PlaybackResult result)
 {
-    // Species entry has already committed the appearance and its one save.
-    // Both completion and target playback failure return to the current base.
+    if (!isActive()) return EvolutionResult::NoChange;
+    if (result == PlaybackResult::PlaybackFailed)
+    {
+        animations.cancelAll();
+        const auto failure = playbackFailure(resources);
+        // The target is already saved. A transient frame failure returns to its idle.
+        if (phase == Phase::Target && failure == EvolutionResult::Failed) return finish();
+        cancel();
+        return failure;
+    }
+    if (result != PlaybackResult::Accepted || animations.isBusy()) return EvolutionResult::InProgress;
+    return phase == Phase::Source ? commitTarget() : finish();
+}
+
+EvolutionResult EvolutionController::finish()
+{
     host.refreshBaseAnimation();
-    // Playback compares the new layout ID and values; unchanged buttons stay.
     cancel();
-}
-
-void EvolutionController::cancel()
-{
-    phase = Phase::None;
-    fromPendingAction = false;
-    targetSpeciesSlot = 0;
-    targetOutfitSlot = 0;
-    targetAnimation = {};
-    targetPlaybackCount = 0;
-}
-
-bool EvolutionController::isActive() const
-{
-    return phase != Phase::None;
+    return EvolutionResult::Completed;
 }
