@@ -1,7 +1,7 @@
 #include "display/FrameDecoder.h"
 #include <string.h>
+#include <algorithm>
 
-#include "common/SdBinaryRead.h"
 #include "display/DisplayRect.h"
 #include "display/FrameTiming.h"
 #include "platform/TftDmaTransfer.h"
@@ -23,62 +23,37 @@ void showAssetDataError(Adafruit_ST7735 *tft, const char *resource)
 
 namespace
 {
-class DataBufferedReader
+constexpr uint16_t kEncodedReadBytes = 512;
+
+struct EncodedStream
 {
-public:
-    DataBufferedReader(SdBaseFile &source, uint8_t *buffer, size_t bufferSize, uint32_t byteCount)
-        : file(source), readBuffer(buffer), readBufferSize(bufferSize), remainingBytes(byteCount)
-    {
-    }
+    SdBaseFile &file;
+    uint8_t *buffer;
+    uint32_t unread;
+    uint16_t position = 0, length = 0;
 
     bool readByte(uint8_t &value)
     {
-        if (remainingBytes == 0)
-            return false;
-        if (readPosition >= readLength && !refill())
-            return false;
-        value = readBuffer[readPosition++];
-        --remainingBytes;
+        if (position == length)
+        {
+            length = std::min<uint32_t>(unread, kEncodedReadBytes);
+            if (!length || file.read(buffer, length) != length) return false;
+            unread -= length;
+            position = 0;
+        }
+        value = buffer[position++];
         return true;
     }
 
     bool readU16LE(uint16_t &value)
     {
-        uint8_t low = 0;
-        uint8_t high = 0;
-        if (!readByte(low) || !readByte(high))
-            return false;
-        value = static_cast<uint16_t>(low | (static_cast<uint16_t>(high) << 8));
+        uint8_t low, high;
+        if (!readByte(low) || !readByte(high)) return false;
+        value = uint16_t(high) << 8 | low;
         return true;
     }
 
-    bool exhausted() const
-    {
-        return remainingBytes == 0;
-    }
-
-private:
-    bool refill()
-    {
-        if (readBuffer == nullptr || readBufferSize == 0 || remainingBytes == 0)
-            return false;
-        size_t requested = readBufferSize;
-        if (requested > remainingBytes)
-            requested = static_cast<size_t>(remainingBytes);
-        const int bytesRead = readSdBinary(file, readBuffer, requested);
-        if (bytesRead != static_cast<int>(requested))
-            return false;
-        readPosition = 0;
-        readLength = requested;
-        return true;
-    }
-
-    SdBaseFile &file;
-    uint8_t *readBuffer;
-    size_t readBufferSize;
-    uint32_t remainingBytes;
-    size_t readPosition = 0;
-    size_t readLength = 0;
+    bool exhausted() const { return !unread && position == length; }
 };
 
 class TftFrameWriteSession
@@ -122,7 +97,7 @@ bool rejectDataFrame(BundleReader &bundleReader,
                      AssetData::OpenFrame &frame)
 {
     frame.file.close();
-    bundleReader.rejectDecodedFrame(address);
+    bundleReader.rejectDecodedFrame(address, frame.volumeIndex);
     return false;
 }
 } // namespace
@@ -155,20 +130,17 @@ bool showDataFrame(BundleReader &bundleReader,
         return false;
 
     const AssetData::FrameDescriptor &descriptor = frame.descriptor;
-    const bool validDimensions = AssetData::validFrameDimensions(descriptor.width, descriptor.height);
-    if (!validDimensions || (expectedWidth && descriptor.width != expectedWidth) ||
+    if ((expectedWidth && descriptor.width != expectedWidth) ||
         (expectedHeight && descriptor.height != expectedHeight))
         return rejectDataFrame(bundleReader, address, frame);
     const uint32_t pixelCount = static_cast<uint32_t>(descriptor.width) * descriptor.height;
     const int safeBatchLines = batchLines < 1 ? 1 : batchLines;
     const size_t lineCapacity = static_cast<size_t>(descriptor.width) * safeBatchLines;
-    if (descriptor.decodedSize != pixelCount * 2UL ||
-        descriptor.encodedSize == 0 || lineCapacity > lineBufferPixels)
+    if (lineCapacity > lineBufferPixels)
         return rejectDataFrame(bundleReader, address, frame);
 
-    constexpr size_t kEncodedReadBytes = AssetData::kIoScratchBytes;
     uint16_t *palette = reinterpret_cast<uint16_t *>(readBuffer + kEncodedReadBytes);
-    DataBufferedReader reader(frame.file, readBuffer, kEncodedReadBytes, descriptor.encodedSize);
+    EncodedStream reader{frame.file, readBuffer, descriptor.encodedSize};
     uint16_t paletteCount = 0;
     if (descriptor.codec == AssetData::kCodecPal8RunLiteral)
     {
@@ -182,8 +154,6 @@ bool showDataFrame(BundleReader &bundleReader,
                 return rejectDataFrame(bundleReader, address, frame);
         }
     }
-    else if (descriptor.codec != AssetData::kCodecRgb565RunLiteral)
-        return rejectDataFrame(bundleReader, address, frame);
 
     const auto readPixel = [&](uint16_t &pixel) {
         if (descriptor.codec != AssetData::kCodecPal8RunLiteral)
@@ -234,50 +204,29 @@ bool showDataFrame(BundleReader &bundleReader,
         int actualLines = batchStartRow + rowsPerBatch > endRow
                                     ? endRow - batchStartRow
                                     : rowsPerBatch;
-        for (int rowOffset = 0; rowOffset < actualLines; ++rowOffset)
+        uint16_t *out = batchBuffer;
+        const uint16_t *end = out + actualLines * descriptor.width;
+        while (out != end)
         {
-            uint16_t *destination = &batchBuffer[static_cast<size_t>(rowOffset) * descriptor.width];
-            size_t lineCount = 0;
-            while (lineCount < descriptor.width)
+            if (!packetRemaining)
             {
-                if (packetRemaining == 0)
-                {
-                    uint8_t control = 0;
-                    if (!reader.readByte(control))
-                        return rejectDataFrame(bundleReader, address, frame);
-                    packetRemaining = static_cast<uint16_t>((control & 0x7FU) + 1U);
-                    packetIsRun = (control & 0x80U) != 0;
-                    if (packetRemaining > pixelCount - producedPixels)
-                        return rejectDataFrame(bundleReader, address, frame);
-                    if (packetIsRun)
-                    {
-                        if (!readPixel(runPixel))
-                            return rejectDataFrame(bundleReader, address, frame);
-                    }
-                }
-
-                const size_t remainingLine = static_cast<size_t>(descriptor.width) - lineCount;
-                const size_t copyCount = packetRemaining < remainingLine ? packetRemaining : remainingLine;
-                if (packetIsRun)
-                {
-                    for (size_t index = 0; index < copyCount; ++index)
-                        destination[lineCount + index] = runPixel;
-                }
-                else
-                {
-                    for (size_t index = 0; index < copyCount; ++index)
-                    {
-                        uint16_t pixel = 0;
-                        if (!readPixel(pixel))
-                            return rejectDataFrame(bundleReader, address, frame);
-                        destination[lineCount + index] = pixel;
-                    }
-                }
-
-                lineCount += copyCount;
-                producedPixels += static_cast<uint32_t>(copyCount);
-                packetRemaining = static_cast<uint16_t>(packetRemaining - copyCount);
+                uint8_t control;
+                if (!reader.readByte(control)) return rejectDataFrame(bundleReader, address, frame);
+                packetRemaining = (control & 0x7fU) + 1U;
+                packetIsRun = (control & 0x80U) != 0;
+                if (packetRemaining > pixelCount - producedPixels || (packetIsRun && !readPixel(runPixel)))
+                    return rejectDataFrame(bundleReader, address, frame);
             }
+            const uint16_t count = std::min<uint16_t>(packetRemaining, end - out);
+            if (packetIsRun) std::fill_n(out, count, runPixel);
+            else
+            {
+                for (uint16_t i = 0; i < count; ++i)
+                    if (!readPixel(out[i])) return rejectDataFrame(bundleReader, address, frame);
+            }
+            out += count;
+            packetRemaining -= count;
+            producedPixels += count;
         }
 
         int outputRow = batchStartRow;
@@ -324,7 +273,7 @@ bool showDataFrame(BundleReader &bundleReader,
         recordFrameTiming(address, descriptor, dma.transferUs(), micros() - frameStarted);
 #endif
     if (!complete)
-        bundleReader.rejectDecodedFrame(address);
+        bundleReader.rejectDecodedFrame(address, frame.volumeIndex);
     return complete;
 }
 } // namespace FrameDecoder

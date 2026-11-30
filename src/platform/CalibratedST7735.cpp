@@ -63,43 +63,30 @@ bool CalibratedST7735::startupWorkWindowOpen() const
 
 void CalibratedST7735::sendPanelConfiguration()
 {
-    static const uint8_t frameControl[] = {0x01, 0x2C, 0x2D};
-    static const uint8_t partialFrameControl[] = {0x01, 0x2C, 0x2D, 0x01, 0x2C, 0x2D};
-    static const uint8_t powerControl1[] = {0xA2, 0x02, 0x84};
-    static const uint8_t powerControl3[] = {0x0A, 0x00};
-    static const uint8_t powerControl4[] = {0x8A, 0x2A};
-    static const uint8_t powerControl5[] = {0x8A, 0xEE};
-    static const uint8_t columnRange[] = {0x00, 0x00, 0x00, 0x7F};
-    static const uint8_t rowRange[] = {0x00, 0x00, 0x00, 0x9F};
-    static const uint8_t positiveGamma[] = {
-        0x02, 0x1C, 0x07, 0x12, 0x37, 0x32, 0x29, 0x2D,
-        0x29, 0x25, 0x2B, 0x39, 0x00, 0x01, 0x03, 0x10};
-    static const uint8_t negativeGamma[] = {
-        0x03, 0x1D, 0x07, 0x06, 0x2E, 0x2C, 0x29, 0x2D,
-        0x2E, 0x2E, 0x37, 0x3F, 0x00, 0x00, 0x02, 0x10};
-    static const uint8_t inversionControl = 0x07;
-    static const uint8_t powerControl2 = 0xC5;
-    static const uint8_t vcomControl = 0x0E;
-    static const uint8_t memoryAccess = 0xC0;
-    static const uint8_t colorMode = 0x05;
-
-    sendCommand(ST7735_FRMCTR1, frameControl, sizeof(frameControl));
-    sendCommand(ST7735_FRMCTR2, frameControl, sizeof(frameControl));
-    sendCommand(ST7735_FRMCTR3, partialFrameControl, sizeof(partialFrameControl));
-    sendCommand(ST7735_INVCTR, &inversionControl, 1);
-    sendCommand(ST7735_PWCTR1, powerControl1, sizeof(powerControl1));
-    sendCommand(ST7735_PWCTR2, &powerControl2, 1);
-    sendCommand(ST7735_PWCTR3, powerControl3, sizeof(powerControl3));
-    sendCommand(ST7735_PWCTR4, powerControl4, sizeof(powerControl4));
-    sendCommand(ST7735_PWCTR5, powerControl5, sizeof(powerControl5));
-    sendCommand(ST7735_VMCTR1, &vcomControl, 1);
-    sendCommand(ST77XX_INVOFF);
-    sendCommand(ST77XX_MADCTL, &memoryAccess, 1);
-    sendCommand(ST77XX_COLMOD, &colorMode, 1);
-    sendCommand(ST77XX_CASET, columnRange, sizeof(columnRange));
-    sendCommand(ST77XX_RASET, rowRange, sizeof(rowRange));
-    sendCommand(ST7735_GMCTRP1, positiveGamma, sizeof(positiveGamma));
-    sendCommand(ST7735_GMCTRN1, negativeGamma, sizeof(negativeGamma));
+    // Adafruit command list: one opcode, argument count and payload per row.
+    static const uint8_t commands[] = {
+        17,
+        ST7735_FRMCTR1, 3, 0x01, 0x2C, 0x2D,
+        ST7735_FRMCTR2, 3, 0x01, 0x2C, 0x2D,
+        ST7735_FRMCTR3, 6, 0x01, 0x2C, 0x2D, 0x01, 0x2C, 0x2D,
+        ST7735_INVCTR, 1, 0x07,
+        ST7735_PWCTR1, 3, 0xA2, 0x02, 0x84,
+        ST7735_PWCTR2, 1, 0xC5,
+        ST7735_PWCTR3, 2, 0x0A, 0x00,
+        ST7735_PWCTR4, 2, 0x8A, 0x2A,
+        ST7735_PWCTR5, 2, 0x8A, 0xEE,
+        ST7735_VMCTR1, 1, 0x0E,
+        ST77XX_INVOFF, 0,
+        ST77XX_MADCTL, 1, 0xC0,
+        ST77XX_COLMOD, 1, 0x05,
+        ST77XX_CASET, 4, 0x00, 0x00, 0x00, 0x7F,
+        ST77XX_RASET, 4, 0x00, 0x00, 0x00, 0x9F,
+        ST7735_GMCTRP1, 16, 0x02, 0x1C, 0x07, 0x12, 0x37, 0x32, 0x29, 0x2D,
+                            0x29, 0x25, 0x2B, 0x39, 0x00, 0x01, 0x03, 0x10,
+        ST7735_GMCTRN1, 16, 0x03, 0x1D, 0x07, 0x06, 0x2E, 0x2C, 0x29, 0x2D,
+                            0x2E, 0x2E, 0x37, 0x3F, 0x00, 0x00, 0x02, 0x10,
+    };
+    displayInit(commands);
 
     _width = ST7735_TFTWIDTH_128;
     _height = ST7735_TFTHEIGHT_160;

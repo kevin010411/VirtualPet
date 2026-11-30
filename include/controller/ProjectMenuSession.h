@@ -2,17 +2,12 @@
 
 #include "common/AppProfile.h"
 #if ENABLE_PROJECT_MENUS
-#include <stdint.h>
+#include "display/ScenePage.h"
 
-class AssetResources;
 class Renderer;
+class AssetResources;
 
 namespace AssetData { struct RuntimeManifest; }
-
-namespace RuntimeTableInternal
-{
-struct RuntimeTable;
-}
 
 class ProjectMenuSession
 {
@@ -34,19 +29,13 @@ public:
     void close();
 
 private:
-    struct Cursor
-    {
-        uint16_t menu;
-        uint16_t position;
-    };
-
-    bool redraw(const RuntimeTableInternal::RuntimeTable &table);
+    struct Cursor { uint8_t menu, position; };
+    bool paint(ScenePaint phase);
     bool pop();
-    bool show(const RuntimeTableInternal::RuntimeTable &table, uint16_t asset,
-              uint16_t frame, uint8_t y, uint8_t height);
 
     Renderer &renderer;
     AssetResources &resources;
+    SceneCursor current;
     const AssetData::RuntimeManifest &manifest;
     Cursor stack[16] = {};
     uint8_t depth = 0;

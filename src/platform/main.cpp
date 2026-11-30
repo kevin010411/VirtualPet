@@ -56,7 +56,6 @@ static unsigned long g_lastBacklightRampAt = 0;
 static bool g_restoreBacklightAfterRender = false;
 
 static const unsigned long kStartupPowerSettleMs = 200;
-static const unsigned long kStartupPostSetupMs = 0;
 static const unsigned long kTftStartupResetLowMs = 120;
 static const unsigned long kTftStartupResetHighMs = 120;
 
@@ -406,53 +405,19 @@ void onConfirmHold()
 }
 #endif
 
-static void TFT_Reset(unsigned long lowMs, unsigned long highMs)
-{
-  pinMode(BoardConfig::TftRstPin, OUTPUT);
-  digitalWrite(BoardConfig::TftRstPin, HIGH);
-  delay(10);
-  digitalWrite(BoardConfig::TftRstPin, LOW);
-  delay(lowMs);
-  digitalWrite(BoardConfig::TftRstPin, HIGH);
-  delay(highMs);
-}
-
-static void configureTft()
-{
-  tft.initR(BoardConfig::TftInitTab);
-  tft.setSPISpeed(BoardConfig::TftSpiHz);
-  tft.setDisplayOffset(BoardConfig::TftColOffset, BoardConfig::TftRowOffset);
-  tft.setRotation(0);
-  tft.fillScreen(ST77XX_BLACK);
-  tft.setTextColor(ST77XX_RED);
-}
-
-static void finishPhasedTftStartup()
-{
-  tft.setDisplayOffset(BoardConfig::TftColOffset, BoardConfig::TftRowOffset);
-  tft.fillScreen(ST77XX_BLACK);
-  tft.setTextColor(ST77XX_RED);
-}
-
-static void resetAndInitializeTft(unsigned long lowMs, unsigned long highMs)
-{
-  TFT_Reset(lowMs, highMs);
-  configureTft();
-}
-
-static void initializeTftDisplay()
-{
-  setBacklightImmediate(0);
-  resetAndInitializeTft(200, 200);
-}
-
-static void beginTftStartupReset()
+static void beginTftReset()
 {
   setBacklightImmediate(0);
   pinMode(BoardConfig::TftRstPin, OUTPUT);
   digitalWrite(BoardConfig::TftRstPin, HIGH);
   delay(10);
   digitalWrite(BoardConfig::TftRstPin, LOW);
+}
+
+static void clearTft()
+{
+  tft.fillScreen(ST77XX_BLACK);
+  tft.setTextColor(ST77XX_RED);
 }
 
 static void finishTftStartupReset(unsigned long resetLowStartedAt)
@@ -468,7 +433,15 @@ static void finishTftStartupReset(unsigned long resetLowStartedAt)
 static void restartTftFromCheatMode()
 {
   noteInteraction();
-  initializeTftDisplay();
+  beginTftReset();
+  delay(200);
+  digitalWrite(BoardConfig::TftRstPin, HIGH);
+  delay(200);
+  tft.initR(BoardConfig::TftInitTab);
+  tft.setSPISpeed(BoardConfig::TftSpiHz);
+  tft.setDisplayOffset(BoardConfig::TftColOffset, BoardConfig::TftRowOffset);
+  tft.setRotation(0);
+  clearTft();
   game.redrawAllNow();
   synchronizeGameTime();
   setBacklightTarget(desiredBacklight(millis()));
@@ -545,9 +518,6 @@ void setup()
 #if ENABLE_DEBUG
   g_startupTiming = StartupTiming{};
   g_startupTiming.startedAt = millis();
-#endif
-
-#if ENABLE_DEBUG
   const unsigned long powerSettleStartedAt = millis();
 #endif
   delay(kStartupPowerSettleMs);
@@ -566,7 +536,7 @@ void setup()
   setBacklightImmediate(0);
   pinMode(BoardConfig::buzzerPin, OUTPUT);
   digitalWrite(BoardConfig::buzzerPin, LOW);
-  beginTftStartupReset();
+  beginTftReset();
   pinMode(PA3, OUTPUT);
   digitalWrite(PA3, HIGH);
   const unsigned long tftResetLowStartedAt = millis();
@@ -598,28 +568,21 @@ void setup()
   // startup; subsequent recovery is polled without blocking input.
   RtcClock::begin();
   synchronizeGameTime();
-  if (!SD.begin(BoardConfig::SdCsPin, SD_SCK_MHZ(BoardConfig::SdSpiMhz)))
-  {
+  const bool sdStarted = SD.begin(BoardConfig::SdCsPin, SD_SCK_MHZ(BoardConfig::SdSpiMhz));
 #if ENABLE_DEBUG
-    g_startupTiming.sdInitMs = millis() - sdInitStartedAt;
+  g_startupTiming.sdInitMs = millis() - sdInitStartedAt;
 #endif
-    while (!tft.advanceStartup(millis()))
-      delay(1);
-    finishPhasedTftStartup();
+  if (sdStarted) g_sdReady = true;
+  while (!tft.advanceStartup(millis()))
+    delay(1);
+  tft.setDisplayOffset(BoardConfig::TftColOffset, BoardConfig::TftRowOffset);
+  clearTft();
+  if (!sdStarted)
+  {
     showSdInitError();
     noteInteraction();
     return;
   }
-#if ENABLE_DEBUG
-  g_startupTiming.sdInitMs = millis() - sdInitStartedAt;
-#endif
-
-  g_sdReady = true;
-  // Keep the temporary boot-stage labels visible before any potentially
-  // blocking SD read begins.  Normally game preparation overlaps this window.
-  while (!tft.advanceStartup(millis()))
-    delay(1);
-  finishPhasedTftStartup();
   setBacklightImmediate(kBacklightNormal);
 #if ENABLE_DEBUG
   const unsigned long gamePrepareStartedAt = millis();
@@ -628,9 +591,6 @@ void setup()
 #if ENABLE_DEBUG
   g_startupTiming.gamePrepareMs = millis() - gamePrepareStartedAt;
   g_startupTiming.gameSetupMs = g_startupTiming.gamePrepareMs;
-#endif
-
-#if ENABLE_DEBUG
   g_startupTiming.tftInitMs = millis() - tftInitStartedAt;
   const unsigned long gameFinishStartedAt = millis();
 #endif
@@ -652,9 +612,6 @@ void setup()
     noteInteraction();
     return;
   }
-  if (kStartupPostSetupMs > 0)
-    delay(kStartupPostSetupMs);
-
   const unsigned long now = millis();
   const VoltageState previousState = voltageMonitor.state();
   voltageMonitor.begin(now, McuPower::sampleVoltage());

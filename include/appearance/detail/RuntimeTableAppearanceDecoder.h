@@ -1,6 +1,6 @@
 #pragma once
 
-#include "appearance/RuntimeTableAppearance.h"
+#include "appearance/AppearanceLoader.h"
 #include "resources/detail/RuntimeTableReader.h"
 
 namespace RuntimeTableInternal

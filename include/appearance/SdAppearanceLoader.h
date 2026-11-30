@@ -9,7 +9,7 @@ class SdAppearanceLoader : public AppearanceLoader
 {
 public:
     explicit SdAppearanceLoader(SdFat *refSd);
-    bool catchUpDays(const PetBehaviorConfig &config, const PetBehaviorStatValues &state,
+    bool catchUpDays(const PetBehaviorConfig &config, const PetStatSnapshot &state,
                      const PetBehaviorDailyChangePauses &pauses, uint32_t limit, uint32_t &days) override;
 
     void configureRuntimeContract(const AssetData::RuntimeManifest &manifest, const PetBehaviorConfig &config) override;
@@ -25,14 +25,16 @@ public:
                                         const PetStatSnapshot &stats,
                                         PetStatSnapshot &consumedStats) override;
 private:
-    bool recordQueryResult(bool succeeded);
+    template<class Lookup>
+    bool query(Lookup lookup);
+    bool recordQueryResult(bool succeeded) { queryFailed = !succeeded; return succeeded; }
 
     SdFat *sd;
-    uint8_t ioScratch[AssetData::kIoScratchBytes] = {};
+
     BundleReader bundleReader;
-    ActivePetBehaviorStatSlots evolutionStatSlots;
+    uint16_t evolutionStatMask = 0;
     AssetData::RuntimeManifest assetManifest;
-    char contractErrorResource[20] = {};
+    bool queryFailed = false;
 };
 
 #endif // SD_APPEARANCE_LOADER_H

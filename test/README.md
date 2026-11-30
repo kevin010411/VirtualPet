@@ -29,8 +29,8 @@ Web 的 `scripts/preflight.ps1 -BackendOnly`。
 | Runtime Table 與 Web 資源 | `runtime-table`, `animation`, `custom-layout`, `layout-media` | Web 已追蹤與下方可再生的 fixture。Runtime Table 可用 `WebFixturesRoot` 覆寫根目錄 |
 | 圖鑑、卡片、猜物、手動日結算 | `collection`, `collection-cards`, `guess`, `manual-day` | `collection` 預設使用 RTC，並讀 Web 的 `collection_catalog_v10/valid`。特殊案例使用 `FixtureRoot`。基本圖鑑額外支援容量、恢復與啟用案例 |
 | 商店與交易 | `shop`, `transactions` | 商店分別跑 `single` 和 `list` fixture。交易案例使用內建資料 |
-| 抓取遊戲 | `capture` | 下方產生的 v32 fixture，含首次捕獲圖卡和逆序圖鑑依賴 |
-| 專案選單 | `project-menus` | 下方產生的 v29 fixture，含卡片、圖鑑和巢狀選單 |
+| 抓取遊戲 | `capture` | 下方由現行 Web 匯出器產生的抓取遊戲套件，含首次捕獲圖卡和逆序圖鑑依賴 |
+| 專案選單 | `project-menus` | 下方由現行 Web 匯出器產生的專案選單套件，含卡片、圖鑑和巢狀選單 |
 | 數值事件 | `stat-event-rules`, `stat-events` | 規則案例使用內建資料。整合案例需要符合韌體案例資料的兵兵役期 SD 套件 |
 | 口令反應、動畫音訊 | `instruction-response`, `sequence-audio` | 使用 Web 的 `instruction_response_v23`、`sequence_audio` fixture。口令反應可單獨跑內建規則 |
 | 按鍵、硬體時鐘、電源、SD 與繪圖 | `button-input`, `rtc-clock`, `rtc-power`, `storage-sd`, `bundle-reader`, `startup-error-rendering` | Host 替身。依需求使用 `Gd32Dma`、`ProjectMenus` 等選項 |

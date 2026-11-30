@@ -2,6 +2,7 @@
 param([switch]$Numeric, [switch]$RejectRuleCapacity, [string]$ScoreFixture, [string]$DimensionsFixture, [switch]$EvenSegments)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../device_fixtures.ps1')
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $fixtures = [IO.Path]::GetFullPath((Join-Path $repoRoot '..\..\web\tests\fixtures\custom_layout_v8'))
 if ($ScoreFixture -or $DimensionsFixture) {
@@ -19,7 +20,10 @@ if ($ScoreFixture -or $DimensionsFixture) {
     }
 }
 $outputPath = Join-Path $repoRoot '.pio\custom_layout_export_host.exe'
-foreach ($case in $(if ($Numeric -or $ScoreFixture -or $DimensionsFixture) { @() } else { @('horizontal-thirds', 'moved', 'enlarged', 'shrunk-duplicates', 'animation-only', 'buttons-only', 'empty') })) {
+$fixtureCases = if ($Numeric -or $ScoreFixture -or $DimensionsFixture) { @('.') } else {
+    @('horizontal-thirds', 'moved', 'enlarged', 'shrunk-duplicates', 'animation-only', 'buttons-only', 'empty')
+}
+foreach ($case in $fixtureCases) {
     if (-not (Test-Path -LiteralPath (Join-Path $fixtures "$case\frames.tsv") -PathType Leaf)) {
         throw 'Run Web scripts/generate_custom_layout_fixtures.py at ticket 05 first.'
     }
@@ -32,11 +36,11 @@ $sources = @(
     'src/display/FrameDecoder.cpp',
     'src/display/LayoutRenderer.cpp',
     'src/controller/CommandController.cpp',
-    'src/controller/SystemCommandCatalog.cpp', 'src/controller/StatusSetContract.cpp',
+    'src/controller/SystemCommandCatalog.cpp', 'src/controller/StatusSetContract.cpp', 'src/common/FirmwareRandom.cpp',
     'src/resources/RuntimeTableBehavior.cpp',
     'src/resources/RuntimeTableBehaviorDecoder.cpp',
     'src/resources/RuntimeTablePresentationDecoder.cpp',
-    'src/appearance/RuntimeTableAppearance.cpp',
+    'src/appearance/SdAppearanceLoader.cpp',
     'src/resources/RuntimeTableReader.cpp',
     'src/resources/RuntimeTableFile.cpp',
     'src/pet/PetBehaviorRuntimeRules.cpp', 'src/pet/RuntimeValueResolver.cpp'
@@ -52,6 +56,7 @@ try {
         -DENABLE_STARTUP_ANIMATION=1 -DENABLE_FIRST_START_ANIMATION=1 -DENABLE_OUTFIT_CHOOSE_ANIMATION=1 `
         -Itest/custom_layout_export -Itest/host_stubs -Iinclude @sources -o $outputPath
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    $fixtures = Get-DeviceFixture $fixtures -Cases $fixtureCases
     if ($DimensionsFixture) { & $outputPath $fixtures --dimensions }
     elseif ($ScoreFixture) {
         $mode = if ($EvenSegments) { '--even-score' } else { '--score' }
@@ -61,4 +66,7 @@ try {
     else { & $outputPath $fixtures }
     exit $LASTEXITCODE
 }
-finally { Pop-Location }
+finally {
+    Clear-DeviceFixtures
+    Pop-Location
+}

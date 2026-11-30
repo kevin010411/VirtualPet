@@ -1,72 +1,43 @@
 #include "resources/BundleReader.h"
 
+#include "common/LittleEndian.h"
 #include "common/SdBinaryRead.h"
 
 #include <string.h>
-#include "common/CopyResourceName.h"
-#include "common/TextBuffer.h"
+#include <algorithm>
 
 namespace
 {
-constexpr uint8_t kMagic[8] = {'V', 'P', 'A', 'D', 'A', 'T', 'A', 0};
+using LittleEndian::readU16;
+using LittleEndian::readU32;
+constexpr uint16_t kHeader = AssetData::kFrameVolumeHeaderSize;
+constexpr uint16_t kDescriptor = 12;
 
-uint16_t readU16(const uint8_t *data)
+bool readIndex(SdBaseFile &file, uint32_t end, uint32_t base, uint16_t index,
+               uint8_t *buffer, uint16_t size)
 {
-    return static_cast<uint16_t>(data[0] | (static_cast<uint16_t>(data[1]) << 8));
+    return base >= kHeader && base <= end && size <= end - base &&
+           index <= (end - base - size) / size && readSdAt(file, base + uint32_t(index) * size, buffer, size);
 }
-
-uint32_t readU32(const uint8_t *data)
+template<size_t Capacity, size_t PrefixSize>
+void formatVolumeName(char (&target)[Capacity], const char (&prefix)[PrefixSize], uint16_t volume)
 {
-    return static_cast<uint32_t>(data[0]) |
-           (static_cast<uint32_t>(data[1]) << 8) |
-           (static_cast<uint32_t>(data[2]) << 16) |
-           (static_cast<uint32_t>(data[3]) << 24);
+    static_assert(Capacity >= PrefixSize - 1 + sizeof("65535.data"), "Volume name capacity");
+    char *digits = std::copy_n(prefix, PrefixSize - 1, target);
+    char *end = digits;
+    do {
+        *end++ = static_cast<char>('0' + volume % 10);
+        volume /= 10;
+    } while (volume);
+    std::reverse(digits, end);
+    memcpy(end, ".data", sizeof(".data"));
 }
-
-bool readExact(SdBaseFile &file, uint32_t offset, uint8_t *destination, size_t size)
-{
-    return destination != nullptr && file.seekSet(offset) &&
-           readSdBinary(file, destination, size) == static_cast<int>(size);
-}
-
-int compareAnimationKey(const AssetData::AnimationRecord &left,
-                        const AssetData::AssetFrameAddress &right)
-{
-    if (left.outfitSlot != right.outfitSlot)
-        return left.outfitSlot < right.outfitSlot ? -1 : 1;
-    if (left.animationId != right.animationId)
-        return left.animationId < right.animationId ? -1 : 1;
-    if (left.versionIndex != right.versionIndex)
-        return left.versionIndex < right.versionIndex ? -1 : 1;
-    return 0;
-}
-
 } // namespace
 
-struct BundleReader::PackHeader
-{
-    uint16_t version;
-    uint8_t packKind = 0;
-    uint8_t speciesSlot = 0;
-    uint8_t bundleId[16] = {};
-    uint32_t fileSize = 0;
-    uint32_t animationCount = 0;
-    uint32_t frameCount = 0;
-    uint32_t animationTableOffset = 0;
-    uint32_t frameTableOffset = 0;
-    uint32_t payloadOffset = 0;
-    uint32_t crc32 = 0;
-};
-
-BundleReader::BundleReader(SdFat *sd, uint8_t *scratch, size_t scratchSize)
-    : sd_(sd), scratch_(scratch), scratchSize_(scratchSize)
-{
-}
 
 bool BundleReader::configureBundle(const AssetData::BundleId &bundleId)
 {
-    if (sd_ == nullptr || scratch_ == nullptr ||
-        scratchSize_ < AssetData::kIoScratchBytes)
+    if (sd_ == nullptr)
     {
         return recordError(AssetData::BundleError::NotConfigured, 0);
     }
@@ -88,101 +59,78 @@ bool BundleReader::resolveAnimation(const AssetData::AssetFrameAddress &address,
 {
     if (tryResolveAnimation(address, animation))
         return true;
-    return recordError(AssetData::BundleError::MissingAnimation, address.speciesSlot);
+    return recordError(AssetData::BundleError::MissingAnimation);
 }
 
 bool BundleReader::tryResolveAnimation(const AssetData::AssetFrameAddress &address,
                                        AssetData::AnimationRecord &animation)
 {
-#if ENABLE_DEBUG
-    debugAttemptAddress_ = address;
-#endif
-    animation = AssetData::AnimationRecord{};
-    if (!validateAddress(address))
-        return false;
-
+    animation = {};
     SdBaseFile file;
-    PackHeader header;
-    if (!openPack(address.speciesSlot, file, header))
-        return false;
-
-    const bool found = findAnimation(file, header, address, animation);
+    Volume volume;
+    const bool found = openVolume(address, 0, file, volume) && findAnimation(file, volume, address, animation);
     file.close();
     return found;
 }
 
 uint16_t BundleReader::animationVersionCount(AssetData::AssetFrameAddress address)
 {
-#if ENABLE_DEBUG
-    debugAttemptAddress_ = address;
-#endif
-    if (!validateAddress(address))
-        return 0;
-
     SdBaseFile file;
-    PackHeader header;
-    if (!openPack(address.speciesSlot, file, header))
-        return 0;
-
-    AssetData::AnimationRecord last;
-    address.versionIndex = AssetData::kMaxVersions - 1;
-    const bool found = findAnimationAtOrBefore(file, header, address, last);
+    Volume volume;
+    uint32_t variants;
+    uint16_t count;
+    const bool found = openVolume(address, 0, file, volume) && readVersionRange(file, volume, address, variants, count);
     file.close();
-    if (!found || last.outfitSlot != address.outfitSlot || last.animationId != address.animationId)
-        return 0;
-
-    // Exported versions within an outfit and animation are dense and zero-based.
-    return static_cast<uint16_t>(last.versionIndex) + 1;
+    return found ? count : 0;
 }
 
-bool BundleReader::openFrame(const AssetData::AssetFrameAddress &address,
-                             AssetData::OpenFrame &frame)
+bool BundleReader::openFrame(const AssetData::AssetFrameAddress &address, AssetData::OpenFrame &frame)
 {
-#if ENABLE_DEBUG
-    debugAttemptAddress_ = address;
-#endif
     frame.file.close();
-    frame.descriptor = AssetData::FrameDescriptor{};
-    frame.animationFrameCount = 0;
-    frame.frameMs = 0;
-    if (!validateAddress(address))
-        return false;
-
-    PackHeader header;
-    if (!openPack(address.speciesSlot, frame.file, header))
-        return false;
-
-    AssetData::AnimationRecord animation;
-    if (!findAnimation(frame.file, header, address, animation))
+    frame.descriptor = {};
+    frame.volumeIndex = 0;
+    Volume volume;
+    if (!openVolume(address, 0, frame.file, volume)) return false;
+    AssetData::AnimationRecord record;
+    if (!findAnimation(frame.file, volume, address, record))
     {
         frame.file.close();
-        return recordError(AssetData::BundleError::MissingAnimation, address.speciesSlot);
+        return recordError(AssetData::BundleError::MissingAnimation);
     }
-    if (address.frameIndex >= animation.frameCount)
+    uint8_t data[kDescriptor];
+    if (address.frameIndex < record.frameCount &&
+        readIndex(frame.file, volume.pixelsAt, record.frameDirectoryOffset, address.frameIndex, data, sizeof(data)))
     {
-        frame.file.close();
-        return recordError(AssetData::BundleError::InvalidFrame, address.speciesSlot);
+        auto &descriptor = frame.descriptor;
+        frame.volumeIndex = readU16(data + 4);
+        const uint16_t codec = readU16(data + 10);
+        descriptor.width = data[6];
+        descriptor.height = data[7];
+        descriptor.encodedSize = readU16(data + 8);
+        descriptor.codec = codec;
+        descriptor.payloadOffset = readU32(data);
+        if (frame.volumeIndex)
+        {
+            frame.file.close();
+            if (!openVolume(address, frame.volumeIndex, frame.file, volume)) return false;
+        }
+        const uint32_t size = frame.file.fileSize();
+        const bool validCodec = codec == AssetData::kCodecPal8RunLiteral || codec == AssetData::kCodecRgb565RunLiteral;
+        if (AssetData::validFrameDimensions(descriptor.width, descriptor.height) && validCodec &&
+            descriptor.encodedSize && descriptor.payloadOffset >= volume.pixelsAt && descriptor.payloadOffset <= size &&
+            descriptor.encodedSize <= size - descriptor.payloadOffset && frame.file.seekSet(descriptor.payloadOffset))
+            return true;
     }
-
-    const uint32_t descriptorIndex = animation.firstFrame + address.frameIndex;
-    if (!readDescriptor(frame.file, header, descriptorIndex, frame.descriptor) ||
-        !frame.file.seekSet(frame.descriptor.payloadOffset))
-    {
-        frame.file.close();
-        return recordError(AssetData::BundleError::InvalidFrame, address.speciesSlot);
-    }
-
-    frame.animationFrameCount = animation.frameCount;
-    frame.frameMs = animation.frameMs;
-    return true;
+    frame.file.close();
+    return recordError(AssetData::BundleError::InvalidFrame, frame.volumeIndex);
 }
 
-void BundleReader::rejectDecodedFrame(const AssetData::AssetFrameAddress &address)
+void BundleReader::rejectDecodedFrame(const AssetData::AssetFrameAddress &address, uint16_t volume)
 {
 #if ENABLE_DEBUG
     debugAttemptAddress_ = address;
 #endif
-    recordError(AssetData::BundleError::DecodeFailed, address.speciesSlot);
+    recordError(AssetData::BundleError::DecodeFailed, volume);
 }
 
 void BundleReader::rejectInvalidLayout(uint8_t layoutId)
@@ -227,231 +175,84 @@ AssetData::AssetFrameAddress BundleReader::firstErrorAddress() const
 }
 #endif
 
-bool BundleReader::validateAddress(const AssetData::AssetFrameAddress &address)
+
+bool BundleReader::openVolume(const AssetData::AssetFrameAddress &address, uint16_t shard,
+                              SdBaseFile &file, Volume &volume)
 {
-    if (firstError_ != AssetData::BundleError::None)
-        return false;
-    if (!bundleConfigured_)
-        return recordError(AssetData::BundleError::NotConfigured, address.speciesSlot);
-
-    if (!AssetData::isValidFrameAddress(address))
-    {
-        return recordError(AssetData::BundleError::InvalidAddress, address.speciesSlot);
-    }
-    return true;
-}
-
-bool BundleReader::buildPackPath(uint8_t speciesSlot, char *path, size_t pathSize) const
-{
-    TextBuffer output(path, pathSize);
-    if (speciesSlot == 0)
-        return output.append("/assets/shared.data") && output.ok();
-    return output.append("/assets/species_") && output.appendUnsigned(speciesSlot) &&
-           output.append(".data") && output.ok();
-}
-
-bool BundleReader::openPack(uint8_t speciesSlot, SdBaseFile &file, PackHeader &header)
-{
-    if (firstError_ != AssetData::BundleError::None)
-        return false;
-
+#if ENABLE_DEBUG
+    debugAttemptAddress_ = address;
+#endif
+    if (firstError_ != AssetData::BundleError::None) return false;
+    if (!bundleConfigured_) return recordError(AssetData::BundleError::NotConfigured);
+    if (!AssetData::isValidFrameAddress(address)) return recordError(AssetData::BundleError::InvalidAddress);
     char path[32];
-    if (!buildPackPath(speciesSlot, path, sizeof(path)))
-        return recordError(AssetData::BundleError::InvalidAddress, speciesSlot);
-
-    if (!file.open(path, FILE_READ))
-        return recordError(AssetData::BundleError::MissingPack, speciesSlot);
-
-    const uint32_t physicalSize = file.fileSize();
-    if (physicalSize < AssetData::kHeaderSize || physicalSize > AssetData::kMaxPackBytes ||
-        !readHeader(file, header) || !validateHeader(header, speciesSlot, physicalSize))
+    formatVolumeName(path, "/assets/frames", shard);
+    if (!file.open(path, FILE_READ)) return recordError(AssetData::BundleError::MissingPack, shard);
+    const uint32_t size = file.fileSize();
+    uint8_t header[kHeader];
+    if (readSdAt(file, 0, header, sizeof(header)) && memcmp(header, "VPFRAME4", 8) == 0 &&
+        memcmp(header + 8, bundleId_.bytes, 16) == 0 && readU32(header + 24) == size &&
+        readU16(header + 28) == shard)
     {
-        file.close();
-        return recordError(AssetData::BundleError::InvalidPack, speciesSlot);
+        volume.scopeCount = readU16(header + 30);
+        volume.pixelsAt = readU32(header + 32);
+        constexpr uint32_t kLargestIndex = kHeader + (1UL + 255UL * 8) * (8 + 96 * 6) +
+                                           256UL * (65535UL * kDescriptor + 4096UL * 12);
+        if (volume.pixelsAt >= kHeader && volume.pixelsAt <= size &&
+            (shard ? !volume.scopeCount && volume.pixelsAt == kHeader
+                   : volume.scopeCount > 0 && volume.scopeCount <= 1 + 255 * 8) &&
+            (size <= AssetData::kMaxPackBytes || (!shard && size == volume.pixelsAt && size <= kLargestIndex)))
+            return true;
     }
-    return true;
+    file.close();
+    return recordError(AssetData::BundleError::InvalidPack, shard);
 }
 
-bool BundleReader::readHeader(SdBaseFile &file, PackHeader &header)
+bool BundleReader::readVersionRange(SdBaseFile &file, const Volume &volume, const AssetData::AssetFrameAddress &address,
+                         uint32_t &variants, uint16_t &count)
 {
-    if (!readExact(file, 0, scratch_, AssetData::kHeaderSize))
-    {
-        return false;
-    }
-
-    const uint8_t *data = scratch_;
-    header.version = readU16(data + 8);
-    if (memcmp(data, kMagic, sizeof(kMagic)) != 0 ||
-        (header.version != AssetData::kVersion && header.version != AssetData::kFullScreenVersion) ||
-        readU16(data + 10) != AssetData::kHeaderSize ||
-        readU16(data + 56) != AssetData::kAnimationRecordSize ||
-        readU16(data + 58) != AssetData::kFrameRecordSize)
-    {
-        return false;
-    }
-    header.packKind = data[12];
-    header.speciesSlot = data[13];
-    memcpy(header.bundleId, data + 16, sizeof(header.bundleId));
-    header.fileSize = readU32(data + 32);
-    header.animationCount = readU32(data + 36);
-    header.frameCount = readU32(data + 40);
-    header.animationTableOffset = readU32(data + 44);
-    header.frameTableOffset = readU32(data + 48);
-    header.payloadOffset = readU32(data + 52);
-    header.crc32 = readU32(data + 64);
-    return true;
+    const uint16_t scope = address.speciesSlot
+        ? (address.speciesSlot - 1) * AssetData::kMaxOutfitsPerSpecies + address.outfitSlot : 0;
+    uint8_t data[8];
+    if (scope >= volume.scopeCount || !readIndex(file, volume.pixelsAt, kHeader, scope, data, sizeof(data))) return false;
+    const uint16_t first = readU16(data + 4);
+    const uint16_t last = readU16(data + 6);
+    if (address.animationId < first || address.animationId > last ||
+        !readIndex(file, volume.pixelsAt, readU32(data), address.animationId - first, data, 6)) return false;
+    variants = readU32(data);
+    count = readU16(data + 4);
+    return count > 0 && count <= AssetData::kMaxVersions;
 }
 
-bool BundleReader::validateHeader(const PackHeader &header,
-                                  uint8_t speciesSlot,
-                                  uint32_t physicalSize) const
+bool BundleReader::findAnimation(SdBaseFile &file, const Volume &volume, const AssetData::AssetFrameAddress &address,
+                             AssetData::AnimationRecord &record)
 {
-    const uint8_t expectedKind = speciesSlot == 0 ? AssetData::kPackKindShared : AssetData::kPackKindSpecies;
-    if (physicalSize < AssetData::kHeaderSize || physicalSize > AssetData::kMaxPackBytes ||
-        header.fileSize != physicalSize ||
-        header.packKind != expectedKind ||
-        header.speciesSlot != speciesSlot ||
-        memcmp(header.bundleId, bundleId_.bytes, sizeof(bundleId_.bytes)) != 0 ||
-        header.animationCount == 0 || header.animationCount > AssetData::kMaxAnimationRecords ||
-        header.frameCount == 0 || header.frameCount > AssetData::kMaxFrameDescriptors)
-    {
-        return false;
-    }
-
-    const uint32_t expectedFrameOffset = AssetData::kHeaderSize +
-                                         header.animationCount * AssetData::kAnimationRecordSize;
-    const uint32_t expectedPayloadOffset = expectedFrameOffset +
-                                           header.frameCount * AssetData::kFrameRecordSize;
-    return header.animationTableOffset == AssetData::kHeaderSize &&
-           header.frameTableOffset == expectedFrameOffset &&
-           header.payloadOffset == expectedPayloadOffset &&
-           header.payloadOffset < header.fileSize;
-}
-
-bool BundleReader::findAnimation(SdBaseFile &file,
-                                 const PackHeader &header,
-                                 const AssetData::AssetFrameAddress &address,
-                                 AssetData::AnimationRecord &animation)
-{
-    if (hasResolvedAnimation_ &&
-        resolvedAddress_.speciesSlot == address.speciesSlot &&
-        resolvedAddress_.outfitSlot == address.outfitSlot &&
-        resolvedAddress_.animationId == address.animationId &&
+    if (hasResolvedAnimation_ && resolvedAddress_.speciesSlot == address.speciesSlot &&
+        resolvedAddress_.outfitSlot == address.outfitSlot && resolvedAddress_.animationId == address.animationId &&
         resolvedAddress_.versionIndex == address.versionIndex)
     {
-        animation = resolvedAnimation_;
+        record = resolvedAnimation_;
         return true;
     }
-
-    if (!findAnimationAtOrBefore(file, header, address, animation) ||
-        compareAnimationKey(animation, address) != 0)
-        return false;
+    uint32_t variants;
+    uint16_t count;
+    uint8_t data[12];
+    if (!readVersionRange(file, volume, address, variants, count) || address.versionIndex >= count ||
+        !readIndex(file, volume.pixelsAt, variants, address.versionIndex, data, sizeof(data))) return false;
+    record = {readU32(data),
+              readU16(data + 4), readU16(data + 6), data[8], bool(data[9])};
+    const uint16_t limit = address.speciesSlot
+        ? AssetData::kMaxFramesPerAnimation : AssetData::kMaxSharedFramesPerAnimation;
+    if (!record.frameMs || record.frameMs > 60000 || !record.frameCount || record.frameCount > limit ||
+        record.frameDirectoryOffset < kHeader || record.frameDirectoryOffset > volume.pixelsAt ||
+        record.frameCount > (volume.pixelsAt - record.frameDirectoryOffset) / kDescriptor) return false;
     resolvedAddress_ = address;
-    resolvedAnimation_ = animation;
+    resolvedAnimation_ = record;
     hasResolvedAnimation_ = true;
     return true;
 }
 
-bool BundleReader::findAnimationAtOrBefore(SdBaseFile &file,
-                                           const PackHeader &header,
-                                           const AssetData::AssetFrameAddress &address,
-                                           AssetData::AnimationRecord &animation) const
-{
-    bool found = false;
-    uint32_t low = 0;
-    uint32_t high = header.animationCount;
-    while (low < high)
-    {
-        const uint32_t middle = low + (high - low) / 2;
-        AssetData::AnimationRecord candidate;
-        if (!readAnimation(file, header, middle, candidate))
-            return false;
-        const int comparison = compareAnimationKey(candidate, address);
-        if (comparison > 0)
-        {
-            high = middle;
-            continue;
-        }
-        animation = candidate;
-        if (comparison == 0)
-            return true;
-        found = true;
-        low = middle + 1;
-    }
-    return found;
-}
-
-bool BundleReader::readAnimation(SdBaseFile &file,
-                                 const PackHeader &header,
-                                 uint32_t index,
-                                 AssetData::AnimationRecord &animation) const
-{
-    if (index >= header.animationCount)
-        return false;
-    uint8_t data[AssetData::kAnimationRecordSize];
-    const uint32_t offset = header.animationTableOffset + index * AssetData::kAnimationRecordSize;
-    if (!readExact(file, offset, data, sizeof(data)))
-        return false;
-
-    animation.animationId = readU16(data);
-    animation.outfitSlot = data[2];
-    animation.versionIndex = data[3];
-    animation.firstFrame = readU32(data + 4);
-    animation.frameCount = readU16(data + 8);
-    animation.frameMs = readU16(data + 10);
-    animation.layoutId = data[12];
-    animation.fullScreen = header.version == AssetData::kFullScreenVersion && (data[13] & 1U);
-    const bool validOutfit =
-        (header.packKind == AssetData::kPackKindShared && animation.outfitSlot == 0) ||
-        (header.packKind == AssetData::kPackKindSpecies && animation.outfitSlot > 0);
-    return animation.animationId > 0 &&
-           animation.animationId <= AssetData::kMaxRuntimeAnimationId &&
-           validOutfit &&
-           animation.versionIndex < AssetData::kMaxVersions &&
-           animation.frameCount > 0 &&
-           animation.frameCount <= (header.packKind == AssetData::kPackKindShared
-                                        ? AssetData::kMaxSharedFramesPerAnimation
-                                        : AssetData::kMaxFramesPerAnimation) &&
-           animation.frameMs > 0 && animation.frameMs <= 60000 &&
-           animation.firstFrame <= header.frameCount &&
-           animation.frameCount <= header.frameCount - animation.firstFrame;
-}
-
-bool BundleReader::readDescriptor(SdBaseFile &file,
-                                  const PackHeader &header,
-                                  uint32_t index,
-                                  AssetData::FrameDescriptor &descriptor) const
-{
-    if (index >= header.frameCount)
-        return false;
-    uint8_t data[AssetData::kFrameRecordSize];
-    const uint32_t offset = header.frameTableOffset + index * AssetData::kFrameRecordSize;
-    if (!readExact(file, offset, data, sizeof(data)))
-    {
-        return false;
-    }
-
-    descriptor.codec = data[0];
-    descriptor.width = readU16(data + 2);
-    descriptor.height = readU16(data + 4);
-    descriptor.payloadOffset = readU32(data + 8);
-    descriptor.encodedSize = readU32(data + 12);
-    descriptor.decodedSize = readU32(data + 16);
-    const bool validDimensions = AssetData::validFrameDimensions(descriptor.width, descriptor.height);
-    const uint32_t expectedDecodedSize = static_cast<uint32_t>(descriptor.width) *
-                                         static_cast<uint32_t>(descriptor.height) * 2UL;
-    return validDimensions &&
-           (descriptor.codec == AssetData::kCodecPal8RunLiteral ||
-            descriptor.codec == AssetData::kCodecRgb565RunLiteral) &&
-           expectedDecodedSize <= AssetData::kMaxDecodedBytes &&
-           descriptor.decodedSize == expectedDecodedSize &&
-           descriptor.encodedSize > 0 &&
-           descriptor.payloadOffset >= header.payloadOffset &&
-           descriptor.payloadOffset <= header.fileSize &&
-           descriptor.encodedSize <= header.fileSize - descriptor.payloadOffset;
-}
-
-bool BundleReader::recordError(AssetData::BundleError error, uint8_t speciesSlot)
+bool BundleReader::recordError(AssetData::BundleError error, uint16_t volume)
 {
     if (firstError_ != AssetData::BundleError::None)
         return false;
@@ -460,15 +261,11 @@ bool BundleReader::recordError(AssetData::BundleError error, uint8_t speciesSlot
 #if ENABLE_DEBUG
     debugFirstErrorAddress_ = debugAttemptAddress_;
 #endif
-    const char *resource = "asset data";
     if (error == AssetData::BundleError::NotConfigured)
-        resource = "asset bundle";
+        strcpy(firstErrorResource_, "asset bundle");
     else if (error == AssetData::BundleError::InvalidAddress)
-        resource = "asset reference";
-    else if (speciesSlot == 0)
-        resource = "shared.data";
+        strcpy(firstErrorResource_, "asset reference");
     else
-        resource = "species.data";
-    copyResourceName(firstErrorResource_, sizeof(firstErrorResource_), resource);
+        formatVolumeName(firstErrorResource_, "frames", volume);
     return false;
 }

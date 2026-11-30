@@ -20,7 +20,7 @@ constexpr uint8_t kMaxPetBehaviorGuessEffects = kPetBehaviorGuessOutcomeCount * 
 
 struct PetBehaviorStatConfig
 {
-    bool active;
+    uint8_t active;
     uint32_t initialValue;
     uint32_t minValue;
     uint32_t maxValue;
@@ -42,18 +42,27 @@ enum class PetBehaviorGuessOutcome : uint8_t
     GameLoss,
 };
 
-struct PetBehaviorGuessEffectConfig
+#endif
+
+struct GroupedPetEffect
 {
-    bool active;
-    PetBehaviorGuessOutcome outcome;
+    uint8_t group;
     uint8_t statSlot;
     PetBehaviorEffectOperation operation;
     int64_t value;
 };
-#endif
+
+struct PetStatSnapshot;
 
 struct PetBehaviorConfig
 {
+    // State zero uses the default idle; named states use their one-based SD selector.
+    uint8_t stateFor(const PetStatSnapshot &snapshot) const;
+    AssetData::AnimationRef idleForState(uint8_t state) const
+    {
+        return state ? petStates[state - 1].idleAnimation : idleAnimation;
+    }
+
     PetBehaviorActionEffectConfig dayResets[kPetBehaviorSlotCount];
     uint32_t actionGatesOffset;
     uint16_t actionGateCount;
@@ -71,7 +80,7 @@ struct PetBehaviorConfig
     PetBehaviorActionEffectConfig actionEffects[kStoredPetBehaviorActionEffects];
     uint32_t actionEffectsOffset;
 #if ENABLE_GUESS_GAME
-    PetBehaviorGuessEffectConfig guessEffects[kMaxPetBehaviorGuessEffects];
+    GroupedPetEffect guessEffects[kMaxPetBehaviorGuessEffects];
 #endif
     AssetData::AnimationRef idleAnimation;
     uint8_t statCount;

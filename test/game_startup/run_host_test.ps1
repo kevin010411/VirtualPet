@@ -23,32 +23,27 @@ $sources = @(
     'test/game_startup/test_main.cpp',
     'src/controller/Game.cpp', 'src/controller/GameForeground.cpp',
     'src/controller/GameStartup.cpp',
-    'src/appearance/EvolutionController.cpp',
+    'src/controller/GameEvolution.cpp',
     'src/controller/AppFlowController.cpp',
     'src/display/LayoutRenderer.cpp',
     'src/animation/AnimationController.cpp',
-    'src/animation/BaseAnimationRotation.cpp',
     'src/controller/CommandController.cpp',
-    'src/controller/CommandExecutor.cpp',
+    'src/controller/GameCommands.cpp',
     'src/controller/SystemCommandCatalog.cpp',
     'src/controller/StatusSetContract.cpp',
-    'src/controller/StatusSetSelection.cpp',
     'src/pet/PetSaveController.cpp',
     'src/pet/PetSession.cpp',
-    'src/appearance/AppearanceChangeController.cpp',
+    'src/pet/PetSessionAppearance.cpp',
     'src/pet/Pet.cpp',
     'src/pet/PetBehaviorRuntime.cpp',
     'src/pet/PetBehaviorRuntimeRules.cpp',
-    'src/pet/PetStateClassifier.cpp',
     'src/pet/RuntimeValueResolver.cpp',
     'src/common/FirmwareRandom.cpp'
 )
 if ($EnableAppearanceSelection) { $sources += 'src/appearance/AppearanceSelectionController.cpp' }
 if ($EnableSequenceAudio) { $sources += @('src/audio/SequenceAudio.cpp', 'src/animation/SequencePlayback.cpp') }
-if ($EnableInstructionResponse) { $sources += @('src/game/InstructionResponse.cpp', 'src/game/InstructionPresentation.cpp', 'src/game/TrainingCourse.cpp') }
-if ($EnableInstructionResponse -or $EnablePredict -or $EnableGuessGame) { $sources += 'src/controller/MinigameController.cpp' }
-if ($EnablePredict) { $sources += 'src/game/PredictGame.cpp' }
-if ($EnableGuessGame) { $sources += 'src/game/GuessItemGame.cpp' }
+if ($EnableInstructionResponse) { $sources += @('src/game/InstructionResponse.cpp', 'src/game/InstructionScreen.cpp', 'src/game/TrainingCourse.cpp') }
+if ($EnableGuessGame -or $EnablePredict) { $sources += 'src/controller/GameRoundPlayback.cpp' }
 
 Push-Location $repoRoot
 try {

@@ -14,8 +14,8 @@ int main(int argc,char **argv)
     SdFat sd;
     AssetData::RuntimeManifest manifest={};
     assert(loadRuntimeManifest(&sd,manifest));
-    uint8_t scratch[AssetData::kIoScratchBytes]={};
-    BundleReader reader(&sd,scratch,sizeof(scratch));
+
+    BundleReader reader(&sd);
     assert(reader.configureBundle(manifest.bundleId));
     RuntimeContract config ={};
     assert(loadCompleteRuntimeTable(&sd,manifest,reader,1,1,config));

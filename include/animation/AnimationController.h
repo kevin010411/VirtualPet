@@ -3,7 +3,6 @@
 
 #include <Arduino.h>
 #include <SdFat.h>
-#include "animation/BaseAnimationRotation.h"
 #include "animation/Animation.h"
 
 class Renderer;
@@ -31,17 +30,13 @@ public:
 #endif
     bool hasAnimationPending(FirmwarePlaybackRole id) const;
     FirmwarePlaybackRole currentPlaybackRole() const;
-    uint8_t currentVersionIndex() const;
     void requestFullRedraw();
     bool takeFullRedrawRequest();
     void preparePlayback(unsigned long now);
     PlaybackTickResult tick(unsigned long now);
     void startBatteryAnimation();
     void updateBatteryAnimation(unsigned long now);
-    unsigned long frameIntervalFor(FirmwarePlaybackRole id) const;
-    uint16_t frameCountFor(FirmwarePlaybackRole id) const;
-    uint16_t frameCountFor(const AssetData::AnimationRef &animation) const;
-    uint16_t versionCountFor(const AssetData::AnimationRef &animation) const;
+    unsigned long playbackDuration(FirmwarePlaybackRole id) const;
 
 private:
     static constexpr unsigned long frameIntervalSlow = 600;
@@ -55,7 +50,12 @@ private:
     const RuntimePlaybackConfig *runtimeContract = nullptr;
     bool hasActiveAnimation = false;
     uint8_t activeRepeatsRemaining = 0;
-    BaseAnimationRotation baseRotation;
+    struct BasePlayback {
+        AssetData::AnimationRef animation;
+        uint8_t version = 0, completedLoops = 0;
+    } base;
+    bool chooseBaseVersion(const AssetData::AnimationRef &animation);
+    bool rotateBaseAfterLoop();
     unsigned long remainingDisplayMs = 0;
     bool dirtyAnimation = true;
     bool animateDone = true;
@@ -65,8 +65,6 @@ private:
     FirmwarePlaybackRole showPlaybackRole = FirmwarePlaybackRole::None;
     AssetData::AnimationRef showAnimation = {};
     uint8_t showVersionIndex = 0;
-    bool playbackFailedThisTick = false;
-    FirmwarePlaybackRole playbackFailedRoleThisTick = FirmwarePlaybackRole::None;
     // Preparation selects metadata before LayoutRenderer synchronizes the scene.
     // tick() then consumes exactly one render intent and invalidates it.
     enum class PreparedFrame : uint8_t { Unprepared, Hold, FirstFrame, Advance };
@@ -80,9 +78,7 @@ private:
     SynchronizedMode synchronizedMode = SynchronizedMode::None;
     bool timelineStarted = false;
     uint32_t baseLoopDuration = 0;
-    uint16_t baseFrame = 0;
     void prepareBasePlayback(unsigned long now);
-    PlaybackTickResult tickBasePlayback();
     bool sequenceLoops = false;
     uint32_t synchronizedPassMs[kMaxQueuedAnimations] = {};
     uint32_t synchronizedDurationMs[kMaxQueuedAnimations] = {};
@@ -95,10 +91,11 @@ private:
     void prepareSynchronizedPlayback(unsigned long now);
     PlaybackTickResult tickSynchronizedPlayback();
 #endif
-    void resetPlaybackState();
+    void finishSegment();
+    void selectPlaybackTarget();
     void updateElapsed(unsigned long elapsed);
     void completeActiveAnimation();
-    void renderPrepared();
+    PlaybackTickResult renderPrepared();
     void tryStartNextAnimation();
     PlaybackResult validate(const Animation &animation) const;
     AssetData::AnimationRef systemAnimation(FirmwarePlaybackRole id) const;

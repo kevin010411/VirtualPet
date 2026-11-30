@@ -2,7 +2,7 @@
 
 bool AppFlowController::allowsPetTime() const
 {
-    return is(AppStage::Command) || is(AppStage::Minigame) || is(AppStage::Appearance) || is(AppStage::Evolution);
+    return is(AppStage::Command) || isMinigame() || is(AppStage::Appearance) || is(AppStage::Evolution);
 }
 
 bool AppFlowController::holdsPetClock() const
@@ -16,28 +16,16 @@ bool AppFlowController::allowsMenuNavigation() const
            is(AppStage::Shop) || is(AppStage::Menu);
 }
 
-void AppFlowController::beginEvolution()
+void AppFlowController::suspend(AppOverlay overlay)
 {
-    if (is(AppStage::Evolution) || is(AppStage::Battery) || is(AppStage::FatalError)) return;
-    stageBeforeEvolution = currentStage;
-    enter(AppStage::Evolution);
+    const auto stage = overlay == AppOverlay::Battery ? AppStage::Battery : AppStage::Evolution;
+    if (is(stage) || is(AppStage::Battery) || is(AppStage::FatalError)) return;
+    interruptedBy(overlay) = currentStage;
+    enter(stage);
 }
 
-void AppFlowController::endEvolution()
+void AppFlowController::resume(AppOverlay overlay)
 {
-    if (is(AppStage::Evolution)) enter(stageBeforeEvolution);
-}
-
-void AppFlowController::enterBattery()
-{
-    if (currentStage == AppStage::Battery || currentStage == AppStage::FatalError)
-        return;
-    stageBeforeBattery = currentStage;
-    currentStage = AppStage::Battery;
-}
-
-void AppFlowController::leaveBattery()
-{
-    if (currentStage == AppStage::Battery)
-        currentStage = stageBeforeBattery;
+    const auto stage = overlay == AppOverlay::Battery ? AppStage::Battery : AppStage::Evolution;
+    if (is(stage)) enter(interruptedBy(overlay));
 }

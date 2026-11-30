@@ -6,13 +6,12 @@
 #include "controller/AppFlowController.h"
 #include "animation/Animation.h"
 #include "appearance/AppearanceLoader.h"
-#include "appearance/EvolutionController.h"
-#include "appearance/AppearanceChangeController.h"
+#include "appearance/AppearanceLoader.h"
 #include "pet/PetSaveController.h"
 #include "resources/RuntimeContractLoader.h"
 #include "pet/PetSession.h"
 #if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
-#include "controller/MinigameController.h"
+#include "game/Minigames.h"
 #endif
 #include "pet/PetClock.h"
 #if ENABLE_STAT_EVENTS
@@ -27,24 +26,19 @@
 
 class AnimationController;
 class CommandController;
-class CommandExecutor;
-struct CommandResult;
 class LayoutRenderer;
-class MinigameController;
 class AppearanceSelectionController;
 class Pet;
 class PetBehaviorRuntime;
+enum class PetBehaviorGuessOutcome : uint8_t;
 class PetStorage;
 class Renderer;
 class AssetResources;
 class CollectionCatalog;
 
-class Game : private EvolutionHost, private PetSessionHost
+class Game : private PetSessionHost
 #if ENABLE_CAPTURE_GAME
            , private CaptureOutcomeHost
-#endif
-#if ENABLE_GUESS_GAME
-           , private MinigameOutcomeHost
 #endif
 {
 public:
@@ -64,6 +58,8 @@ public:
     bool isDead() const;
 #if ENABLE_STAT_EVENTS
     bool isRoundComplete() const;
+#else
+    static constexpr bool isRoundComplete() { return false; }
 #endif
     void OnDeathKey();
     void requestFullRedraw();
@@ -84,9 +80,9 @@ public:
     void instructionInput(uint8_t held, uint8_t pressed, uint32_t timestamp);
     void instructionPending(bool pending, uint32_t at, uint8_t raw);
 #endif
-    void OnLeftKey();
-    void OnRightKey();
-    void OnConfirmKey();
+    void OnLeftKey() { handleKey(ForegroundKey::Previous); }
+    void OnRightKey() { handleKey(ForegroundKey::Next); }
+    void OnConfirmKey() { handleKey(ForegroundKey::Confirm); }
 #if ENABLE_CAPTURE_GAME
     bool isCaptureActive() const;
     void OnCaptureCancel();
@@ -107,20 +103,8 @@ private:
     bool captureChanged = false;
 #endif
 
+    enum class ForegroundKey : uint8_t { Previous, Next, Confirm };
     enum class RedrawMode : uint8_t { Deferred, Wake };
-
-    enum class KeyDirection : uint8_t
-    {
-        Left,
-        Right,
-    };
-
-    enum class RuntimeLoadState : uint8_t
-    {
-        Unloaded,
-        Ready,
-        Failed,
-    };
 
     static constexpr unsigned long startupSegmentMs = 2000;
 
@@ -132,38 +116,45 @@ private:
     RuntimeContract runtime = {};
     uint32_t activeIdleButtonsOffset = 0;
     PetSaveController petSaves;
-    AppearanceChangeController appearanceChanges;
     std::unique_ptr<AnimationController> animations;
-    std::unique_ptr<EvolutionController> evolution;
+    enum class EvolutionResult : uint8_t { NoChange, InProgress, Completed, Failed, FatalFailure };
+    enum class EvolutionPhase : uint8_t { Idle, Source, Target };
+    EvolutionPhase evolutionPhase = EvolutionPhase::Idle;
+    AppearanceSelection evolutionTarget = {};
+    bool evolutionFromAction = false;
+    EvolutionResult beginEvolution(bool pending);
+    EvolutionResult updateEvolution(PlaybackResult playback);
+    EvolutionResult commitEvolution();
+    EvolutionResult finishEvolution();
+    EvolutionResult evolutionPlaybackFailure() const;
+    bool playEvolution(AssetData::AnimationRef ref, uint8_t count);
     std::unique_ptr<PetBehaviorRuntime> petBehaviorRuntime;
     PetSession petSession;
-    std::unique_ptr<CommandExecutor> commandExecutor;
+    uint8_t nextStatusSetIndex = 0;
     std::unique_ptr<CommandController> commands;
     std::unique_ptr<LayoutRenderer> layout;
 #if ENABLE_PROJECT_MENUS
     ProjectMenuSession projectMenu;
     void confirmProjectMenu();
-    void redrawProjectMenu();
-    void finishProjectMenu();
 #endif
 #if ENABLE_COLLECTION_CATALOG
     std::unique_ptr<CollectionCatalog> collectionCatalog;
-    bool collectionReplayPlaying = false;
     bool collectionSavePending = false;
 #endif
 #if ENABLE_APPEARANCE_SELECTION
     std::unique_ptr<AppearanceSelectionController> appearanceSelection;
 #endif
+#if ENABLE_GUESS_GAME || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
+    std::unique_ptr<Minigames> games;
+#endif
 #if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
-    std::unique_ptr<MinigameController> minigame;
+    void resetMinigames();
 #endif
 
 #if ENABLE_SHOP
     ShopSession shop;
-    bool shopPlayback = false;
     bool shopEvolutionPending = false;
     bool prepareShopProgress(bool &changed) override { return shop.arrive(changed); }
-    void redrawShop();
     void finishShopPlayback(bool restoreDisplay = false);
 #endif
     PetClock petClock;
@@ -183,11 +174,15 @@ private:
     StatEventPage statEventPresentation;
     unsigned long statEventPageStarted = 0;
     bool playingCommittedEvolution = false;
-    bool statEventsActive() const;
+    bool hasQueuedStatEvents() const { return statEventPageCount || committedEvolution.speciesSlot; }
+    bool statEventsActive() const { return runtime.statEvents.statEventTriggerCount != 0; }
     bool settleStatMutation(const PetStatSnapshot &after, uint8_t actionSlot, bool daily);
     bool presentStatEvents(unsigned long now);
     bool redrawStatEvents();
     void clearStatEventPresentation();
+#else
+    static constexpr bool hasQueuedStatEvents() { return false; }
+    static constexpr bool statEventsActive() { return false; }
 #endif
 #if ENABLE_DEATH
     bool deathPresented = false;
@@ -199,28 +194,38 @@ private:
     bool enterDeathIfNeeded(bool = false) { return isDead(); }
     void retryDeathSave() {}
 #endif
-    RuntimeLoadState runtimeLoadState = RuntimeLoadState::Unloaded;
     bool configureActiveAppearance(uint8_t speciesSlot, uint8_t outfitSlot) override;
-    bool activateLoadedAppearance(uint8_t speciesSlot, uint8_t outfitSlot) override;
-    bool refreshOutfitUnlockMask(bool initialize, bool persist = true);
-    AppearanceChangeResult enterSpecies(uint8_t speciesSlot, uint8_t entryOutfitSlot) override;
-    void refreshBaseAnimation() override;
+    bool activateLoadedAppearance() override;
+    AppearanceChangeResult enterSpecies(uint8_t speciesSlot, uint8_t entryOutfitSlot);
+    AppearanceChangeResult commitPendingSpecies(uint8_t speciesSlot, uint8_t outfitSlot);
+    void refreshBaseAnimation();
     PlaybackTickResult tickPlayback(unsigned long now);
     bool continuePendingAction();
     void synchronizePlaybackClock();
     bool completePlaybackTick(const PlaybackTickResult &playbackResult);
     void redrawForeground(RedrawMode mode);
+    void renderActiveFrame(unsigned long now, bool wake);
     bool updateExclusiveForeground();
     bool foregroundHoldsPetClock() const;
 #if ENABLE_PROJECT_MENUS || ENABLE_SHOP || ENABLE_COLLECTION_CATALOG
     void prepareStaticForeground();
-    void leaveStaticForeground();
+    void leaveStaticForeground(bool restoreBase);
 #endif
-    void routeDirectionKey(KeyDirection direction);
-    void handleCommandResult(const CommandResult &result);
+#if ENABLE_SHOP || ENABLE_COLLECTION_CATALOG
+    bool foregroundPlayback = false;
+    bool tickForegroundPlayback();
+    bool startForegroundPlayback(AssetData::AnimationRef reference, uint8_t version = 0);
+#endif
+    void handleKey(ForegroundKey key);
+    void executeCommand(CommandBinding command);
+    bool queueStatusAnimation();
+#if ENABLE_COMMAND_PREDICT
+    bool canPredict() const;
+    bool startPrediction();
+#endif
     enum class Settlement : uint8_t { GuessOutcome, InstructionCompletion, DailyProgress };
     EvolutionResult settleMutation(Settlement source);
-    void handleSystemCommandRequest(const CommandResult &result);
+    void enterCommandForeground(CommandBinding command);
     // Returns clock consumption; blocked or fatal work consumes no backlog.
     uint32_t settlePetDays(uint32_t dueDays);
     EvolutionResult handleEvolution(bool fromPendingAction = false);
@@ -233,12 +238,18 @@ private:
     void completeFirstStartIfReady(const PlaybackTickResult &playbackResult);
     void enterCommand();
     void cancelForeground();
-    bool updateCollectionProgress(bool immediate = false);
+    bool persistPetMutation(bool resolveUnlocks);
 #if ENABLE_COLLECTION_CATALOG
     bool finishCollectionSave(PetSaveResult result);
 #endif
 #if ENABLE_GUESS_GAME
-    void onGuessOutcomeApplied() override;
+    bool canGuess() const;
+    void startGuess();
+    void updateGuess();
+    void chooseGuess(bool right);
+    void presentGuessPrompt();
+    void recoverGuessPlayback();
+    bool applyGuessOutcome(PetBehaviorGuessOutcome outcome);
 #endif
 };
 

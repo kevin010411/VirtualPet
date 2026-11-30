@@ -1,41 +1,30 @@
 #include "resources/RuntimeContractLoader.h"
 
-#include "appearance/RuntimeTableAppearance.h"
+#include "appearance/AppearanceLoader.h"
 #include "resources/RuntimeTableBehavior.h"
 #include "common/CopyResourceName.h"
 
 namespace
 {
-bool loadFromManifest(SdFat *sd,
-                      const AssetData::RuntimeManifest &manifest,
-                      uint8_t speciesSlot,
-                      uint8_t outfitSlot,
-                      RuntimeContract &config,
-                      AppearanceSelection *selection,
-                      bool *initialAppearanceResolved,
-                      char *errorResource,
-                      size_t errorResourceCapacity)
+bool load(SdFat *sd, uint8_t species, uint8_t outfit, RuntimeContract &config,
+          AppearanceSelection *selection, bool *resolved, char *error, size_t capacity)
 {
-    uint8_t ioScratch[AssetData::kIoScratchBytes] = {};
-    BundleReader bundleReader(sd, ioScratch, sizeof(ioScratch));
-    const char *fallback = "asset data";
-    if (bundleReader.configureBundle(manifest.bundleId))
+    copyResourceName(error, capacity, "");
+    AssetData::RuntimeManifest manifest;
+    BundleReader reader(sd);
+    const char *fallback = "runtime.bin";
+    const bool found = (selection || (species && outfit)) && loadRuntimeManifest(sd, manifest);
+    if (!found || !reader.configureBundle(manifest.bundleId))
     {
-        if (loadCompleteRuntimeTable(sd, manifest, bundleReader,
-                                     speciesSlot, outfitSlot, config,
-                                     selection, initialAppearanceResolved))
-            return true;
-        fallback = "runtime.bin";
-    }
-    else
-    {
+        if (found) fallback = "asset data";
         config = {};
-        if (selection != nullptr) *selection = {};
-        if (initialAppearanceResolved != nullptr) *initialAppearanceResolved = false;
+        if (selection) *selection = {};
+        if (resolved) *resolved = false;
     }
-    const char *resource = bundleReader.firstErrorResource();
-    copyResourceName(errorResource, errorResourceCapacity,
-                     resource != nullptr && resource[0] != '\0' ? resource : fallback);
+    else if (loadCompleteRuntimeTable(sd, manifest, reader, species, outfit, config, selection, resolved))
+        return true;
+    const char *resource = reader.firstErrorResource();
+    copyResourceName(error, capacity, resource && *resource ? resource : fallback);
     return false;
 }
 
@@ -48,18 +37,7 @@ bool loadRuntimeContract(SdFat *sd,
                          char *errorResource,
                          size_t errorResourceCapacity)
 {
-    if (errorResource != nullptr && errorResourceCapacity != 0)
-        errorResource[0] = '\0';
-
-    AssetData::RuntimeManifest manifest = {};
-    if (speciesSlot == 0 || outfitSlot == 0 || !loadRuntimeManifest(sd, manifest))
-    {
-        config = {};
-        copyResourceName(errorResource, errorResourceCapacity, "runtime.bin");
-        return false;
-    }
-    return loadFromManifest(sd, manifest, speciesSlot, outfitSlot, config,
-                            nullptr, nullptr, errorResource, errorResourceCapacity);
+    return load(sd, speciesSlot, outfitSlot, config, nullptr, nullptr, errorResource, errorResourceCapacity);
 }
 
 bool loadInitialRuntimeContract(SdFat *sd,
@@ -69,17 +47,5 @@ bool loadInitialRuntimeContract(SdFat *sd,
                                 char *errorResource,
                                 size_t errorResourceCapacity)
 {
-    if (errorResource != nullptr && errorResourceCapacity != 0)
-        errorResource[0] = '\0';
-    AssetData::RuntimeManifest manifest = {};
-    if (!loadRuntimeManifest(sd, manifest))
-    {
-        config = {};
-        selection = {};
-        initialAppearanceResolved = false;
-        copyResourceName(errorResource, errorResourceCapacity, "runtime.bin");
-        return false;
-    }
-    return loadFromManifest(sd, manifest, 0, 0, config, &selection,
-                            &initialAppearanceResolved, errorResource, errorResourceCapacity);
+    return load(sd, 0, 0, config, &selection, &initialAppearanceResolved, errorResource, errorResourceCapacity);
 }

@@ -12,7 +12,7 @@
 #include "pet/PetBehaviorTypes.h"
 #include "pet/PetBehaviorRuntime.h"
 #include "animation/AnimationController.h"
-#include "controller/CommandExecutor.h"
+#include "controller/CommandController.h"
 #include "common/FirmwareRandom.h"
 #if ENABLE_COLLECTION_CATALOG
 #include "collection/CollectionCatalog.h"
@@ -56,7 +56,10 @@ struct Scenario
     bool rejectFirstStartQueue = false;
     int firstStartFrameQueries = 0;
     bool commandAction = false;
+    const RuntimeContract *commandFixture = nullptr;
+    uint8_t statusVersion = UINT8_MAX;
     bool commandPredict = false;
+    bool predictAudio = false;
     bool commandInstruction = false;
     bool instructionCustomArea = false;
     bool instructionEffects = false;
@@ -155,7 +158,7 @@ void copyName(char *destination, size_t capacity, const char *source)
 class FakeAppearanceLoader : public AppearanceLoader
 {
 public:
-    bool catchUpDays(const PetBehaviorConfig &config, const PetBehaviorStatValues &state,
+    bool catchUpDays(const PetBehaviorConfig &config, const PetStatSnapshot &state,
                      const PetBehaviorDailyChangePauses &pauses, uint32_t limit, uint32_t &days) override
     {
         ++scenario->catchUpQueries;
@@ -210,6 +213,8 @@ public:
         preview.speciesSlot = species;
         preview.outfitSlot = outfit;
         preview.animation = {species, outfit, 5};
+        preview.frameCount = 1;
+        preview.frameIntervalMs = 600;
         return scenario->previewSucceeds;
     }
     bool resolveOutfitUnlockMask(uint8_t, const PetStatSnapshot &stats, uint8_t current,
@@ -239,9 +244,10 @@ public:
     }
 };
 
-class ChangeHost : public AppearanceChangeHost
+class ChangeHost : public PetSessionHost
 {
 public:
+    bool activateLoadedAppearance() override { assert(false); return false; }
     bool configureActiveAppearance(uint8_t, uint8_t outfit) override
     {
         scenario->appearanceEvents += 'L';
@@ -257,7 +263,7 @@ public:
     SessionHost(RuntimeContract &configRef, AssetResources &resourcesRef,
                 AnimationController &animationsRef, AppearanceLoader &loaderRef)
         : config(configRef), resources(resourcesRef), animations(animationsRef), loader(loaderRef) {}
-    bool activateLoadedAppearance(uint8_t species, uint8_t outfit) override
+    bool activateLoadedAppearance() override
     {
         if (!resources.configureBundle(config.table.assetManifest.bundleId)) return false;
         loader.configureRuntimeContract(config.table.assetManifest, config.behavior);
@@ -267,7 +273,7 @@ public:
     bool configureActiveAppearance(uint8_t species, uint8_t outfit) override
     {
         return loadRuntimeContract(resources.sdCard(), species, outfit, config) &&
-               activateLoadedAppearance(species, outfit);
+               activateLoadedAppearance();
     }
 private:
     RuntimeContract &config;
@@ -287,7 +293,7 @@ void testPetSession()
         scenario = &data;
         data.commandAction = true;
         data.hasSave = mode != 0;
-        data.savedPet.setSchemaFingerprint(mode == 3 ? 456 : 123);
+        data.savedPet.setDefaultState(mode == 3 ? 456 : 123);
         data.savedPet.setSpeciesSlot(mode == 2 ? 2 : 1);
         data.savedPet.setStageDays(9);
         data.savedPet.setCustomStat(0, 8);
@@ -305,12 +311,11 @@ void testPetSession()
         PetBehaviorRuntime runtime(config.behavior, pet, animations, resources);
         PetSaveController saves(pet, storage, resources);
         SessionHost host(config, resources, animations, loader);
-        AppearanceChangeController changes(pet, saves, storage, resources, loader, host);
-        PetSession session(pet, storage, resources, loader, config, runtime, changes, host);
+        PetSession session(pet, saves, storage, resources, loader, host);
         assert(session.state() == PetSession::State::NotPrepared &&
-               session.reset() == AppearanceChangeResult::PetStateRejected);
+               session.reset(config, runtime) == AppearanceChangeResult::PetStateRejected);
         assert(data.initialLoads == 0 && data.saves == 0);
-        assert(session.prepare() && session.state() == PetSession::State::Ready);
+        assert(session.prepare(config, runtime) && session.state() == PetSession::State::Ready);
         const bool restored = mode == 1 || mode == 2 || mode == 5;
         assert(pet.stageDays() == (restored ? 9u : 0u));
         assert(pet.customStat(0) == (restored ? 8 : 2));
@@ -320,7 +325,7 @@ void testPetSession()
         assert(data.discards == (mode == 4 ? 1 : 0));
         const int reloads = data.reloads;
         const int saveCount = data.saves;
-        assert(session.reset() == AppearanceChangeResult::Applied);
+        assert(session.reset(config, runtime) == AppearanceChangeResult::Applied);
         assert(pet.speciesSlot() == 1 && pet.outfitSlot() == 1);
         assert(pet.stageDays() == 0 && pet.customStat(0) == 2);
         assert(pet.persistentState().schemaFingerprint == 123);
@@ -328,7 +333,7 @@ void testPetSession()
         assert(data.lastUnlockInitialize);
         data.reloadSucceeds = false;
         const int messages = data.resourceShows;
-        assert(session.reset() == AppearanceChangeResult::ConfigurationFailed);
+        assert(session.reset(config, runtime) == AppearanceChangeResult::ConfigurationFailed);
         assert(data.resourceShows == messages); // Game owns fatal presentation.
     }
     const PetSession::State expected[] = {
@@ -346,7 +351,7 @@ void testPetSession()
         data.bundleSucceeds = mode != 2;
         data.initialSpecies = mode == 3 ? 0 : 1;
         data.hasSave = mode == 4;
-        data.savedPet.setSchemaFingerprint(123);
+        data.savedPet.setDefaultState(123);
         data.savedPet.setSpeciesSlot(2);
         data.reloadSucceeds = mode != 4;
         data.unlockSucceeds = mode != 5;
@@ -362,38 +367,23 @@ void testPetSession()
         PetBehaviorRuntime runtime(config.behavior, pet, animations, resources);
         PetSaveController saves(pet, storage, resources);
         SessionHost host(config, resources, animations, loader);
-        AppearanceChangeController changes(pet, saves, storage, resources, loader, host);
-        PetSession session(pet, storage, resources, loader, config, runtime, changes, host);
-        assert(!session.prepare() && session.state() == expected[mode]);
+        PetSession session(pet, saves, storage, resources, loader, host);
+        assert(!session.prepare(config, runtime) && session.state() == expected[mode]);
         assert(session.errorStage() != nullptr &&
-               session.reset() == AppearanceChangeResult::PetStateRejected);
+               session.reset(config, runtime) == AppearanceChangeResult::PetStateRejected);
         const int loads = data.initialLoads;
         if (mode != 3)
         {
-            assert(!session.prepare());
+            assert(!session.prepare(config, runtime));
             assert(data.initialLoads == loads); // Terminal runtime failure.
         }
         else
         {
             data.initialSpecies = 1;
-            assert(session.prepare()); // Pet-state failure remains retryable.
+            assert(session.prepare(config, runtime)); // Pet-state failure remains retryable.
         }
     }
 }
-
-class EvolutionTestHost : public EvolutionHost
-{
-public:
-    AppearanceChangeResult result = AppearanceChangeResult::Applied;
-    int entries = 0;
-    int refreshes = 0;
-    AppearanceChangeResult enterSpecies(uint8_t, uint8_t) override
-    {
-        ++entries;
-        return result;
-    }
-    void refreshBaseAnimation() override { ++refreshes; }
-};
 
 void testExportedEvolutionPlaybackCounts()
 {
@@ -433,58 +423,32 @@ void testExportedEvolutionPlaybackCounts()
 
 void testEvolutionResults()
 {
-    Scenario data;
-    scenario = &data;
-    SdFat sd;
-    Pet pet;
-    pet.setSpeciesSlot(1);
-    AssetResources resources(&sd);
-    Renderer renderer(nullptr, resources);
-    FakeAppearanceLoader loader;
-    AnimationController animations(renderer, resources);
-    EvolutionTestHost host;
-    EvolutionController evolution(pet, animations, loader, resources, host);
-    assert(evolution.check() == EvolutionResult::NoChange);
-    assert(evolution.update(PlaybackResult::Accepted) == EvolutionResult::NoChange);
-    data.evolutionResult = EvolutionLookupResult::LoadFailed;
-    assert(evolution.check() == EvolutionResult::FatalFailure);
-    assert(host.entries == 0 && data.resourceShows == 0);
-    data.evolutionResult = EvolutionLookupResult::Found;
-    data.evolutionSpecies = 1;
-    assert(evolution.check() == EvolutionResult::NoChange);
-    data.evolutionSpecies = 2;
-    for (const auto result : {AppearanceChangeResult::PetStateRejected,
-                             AppearanceChangeResult::UnlockFailed,
-                             AppearanceChangeResult::SaveFailed,
-                             AppearanceChangeResult::ConfigurationFailed,
-                             AppearanceChangeResult::Applied})
+    // Immediate evolution uses the same persistence and resource policy as an animated handoff.
+    for (uint8_t mode = 0; mode < 4; ++mode)
     {
-        host.result = result;
-        const EvolutionResult expected = result == AppearanceChangeResult::Applied
-            ? EvolutionResult::Completed : result == AppearanceChangeResult::ConfigurationFailed
-            ? EvolutionResult::FatalFailure : EvolutionResult::Failed;
-        assert(evolution.check() == expected);
-        assert(!evolution.isActive() && data.resourceShows == 0);
+        Scenario data;
+        scenario = &data;
+        SdFat sd;
+        Pet pet;
+        PetStorage storage(&sd);
+        AssetResources resources(&sd);
+        Renderer renderer(nullptr, resources);
+        FakeAppearanceLoader loader;
+        Game game(pet, storage, renderer, resources, loader);
+        hostMillis = 0;
+        assert(game.setup_game());
+        data.evolutionResult = EvolutionLookupResult::Found;
+        data.evolutionMode = EvolutionAnimationMode::Disabled;
+        data.evolutionSpecies = mode == 0 ? 1 : 2;
+        assert(game.setStageDaysForCheat(1));
+        data.saveSucceeds = mode != 2;
+        data.reloadSucceeds = mode != 3;
+        game.loop_game();
+        assert(!game.hasTransientAnimation());
+        assert((data.resourceShows != 0) == (mode >= 2));
+        assert(game.isReady() == (mode != 3));
+        if (mode < 2) assert(pet.speciesSlot() == 1 + mode);
     }
-    assert(host.refreshes == 1);
-    assert(!animations.takeFullRedrawRequest());
-    data.evolutionMode = EvolutionAnimationMode::Single;
-    data.sourceAvailable = false;
-    assert(evolution.check() == EvolutionResult::Failed && !evolution.isActive());
-    data.sourceAvailable = true;
-    assert(evolution.check() == EvolutionResult::InProgress && evolution.isActive());
-    const int entries = host.entries;
-    assert(evolution.check() == EvolutionResult::InProgress);
-    assert(evolution.update(PlaybackResult::Accepted) == EvolutionResult::InProgress);
-    assert(host.entries == entries);
-    assert(evolution.update(PlaybackResult::PlaybackFailed) == EvolutionResult::Failed);
-    assert(!evolution.isActive() && data.resourceShows == 0);
-    // Contract failure after the source segment is returned to Game unchanged.
-    assert(evolution.check() == EvolutionResult::InProgress);
-    animations.cancelAll();
-    host.result = AppearanceChangeResult::ConfigurationFailed;
-    assert(evolution.update(PlaybackResult::Accepted) == EvolutionResult::FatalFailure);
-    assert(!evolution.isActive() && data.resourceShows == 0);
 }
 
 void testAppearanceChanges()
@@ -513,10 +477,10 @@ void testAppearanceChanges()
         FakeAppearanceLoader loader;
         PetSaveController saves(pet, storage, resources);
         ChangeHost host;
-        AppearanceChangeController changes(pet, saves, storage, resources, loader, host);
+        PetSession changes(pet, saves, storage, resources, loader, host);
         const auto result = changes.changeSpecies(2, failure == 1 ? 0 : 1,
-            failure == 5 ? AppearanceChangeController::ContractState::AlreadyActivated
-                         : AppearanceChangeController::ContractState::Reload);
+            failure == 5 ? PetSession::SpeciesChange::Initial
+                         : PetSession::SpeciesChange::Enter);
         const AppearanceChangeResult expected[] = {
             AppearanceChangeResult::ConfigurationFailed, AppearanceChangeResult::PetStateRejected,
             AppearanceChangeResult::UnlockFailed, AppearanceChangeResult::SaveFailed,
@@ -561,7 +525,7 @@ void testAppearanceChanges()
         FakeAppearanceLoader loader;
         PetSaveController saves(pet, storage, resources);
         ChangeHost host;
-        AppearanceChangeController changes(pet, saves, storage, resources, loader, host);
+        PetSession changes(pet, saves, storage, resources, loader, host);
         const auto result = changes.applyOutfit(2, failure < 5);
         const AppearanceChangeResult expected[] = {
             AppearanceChangeResult::ConfigurationFailed, AppearanceChangeResult::UnlockFailed,
@@ -595,7 +559,7 @@ void testUnlockRefreshAndSaveCadence()
     FakeAppearanceLoader loader;
     PetSaveController saves(pet, storage, resources);
     ChangeHost host;
-    AppearanceChangeController changes(pet, saves, storage, resources, loader, host);
+    PetSession changes(pet, saves, storage, resources, loader, host);
     assert(changes.refreshUnlockState(false) && data.saves == 0);
     saves.maybeSave();
     assert(data.saves == 0);
@@ -655,8 +619,7 @@ void testRestoredAppearance(bool different)
     SdFat sd;
     Pet pet;
     PetStorage storage(&sd);
-    data.savedPet.setDefaultState();
-    data.savedPet.setSchemaFingerprint(123);
+    data.savedPet.setDefaultState(123);
     assert(data.savedPet.setSpeciesSlot(different ? 2 : 1));
     assert(data.savedPet.setOutfitSlot(1));
     data.hasSave = true;
@@ -683,8 +646,7 @@ void testInvalidSaveFallsBackToFresh()
     scenario = &data;
     data.hasSave = true;
     data.previewSucceeds = false;
-    data.savedPet.setDefaultState();
-    data.savedPet.setSchemaFingerprint(123);
+    data.savedPet.setDefaultState(123);
     assert(data.savedPet.setSpeciesSlot(2));
     assert(data.savedPet.setOutfitSlot(1));
     SdFat sd;
@@ -707,8 +669,7 @@ void testFingerprintMismatchStartsFresh()
     Scenario data;
     scenario = &data;
     data.hasSave = true;
-    data.savedPet.setDefaultState();
-    data.savedPet.setSchemaFingerprint(456);
+    data.savedPet.setDefaultState(456);
     assert(data.savedPet.setSpeciesSlot(2));
     assert(data.savedPet.setOutfitSlot(1));
     SdFat sd;
@@ -866,8 +827,7 @@ void testRestoredReloadFailure()
     scenario = &data;
     data.hasSave = true;
     data.reloadSucceeds = false;
-    data.savedPet.setDefaultState();
-    data.savedPet.setSchemaFingerprint(123);
+    data.savedPet.setDefaultState(123);
     assert(data.savedPet.setSpeciesSlot(2));
     assert(data.savedPet.setOutfitSlot(1));
     SdFat sd;
@@ -1315,19 +1275,37 @@ void testRandomOutcomeEvolutionResumesSelectedResult(bool ordinaryEvolution)
     {
         assert(result == PendingActionProgress::CheckEvolution && species == 0 && outfit == 0);
         assert(restored.pendingActionOutcome() == selection);
+        RuntimeContract fixture = {};
+        fixture.behavior = config;
+        data.commandFixture = &fixture;
         restored.setSpeciesSlot(1);
-        FakeAppearanceLoader loader;
-        EvolutionTestHost host;
-        EvolutionController evolution(restored, resumedAnimations, loader, resources, host);
+        auto saved = restored.persistentState();
+        saved.schemaFingerprint = 123;
+        assert(restored.restoreState(saved));
+        data.hasSave = true;
+        data.savedPet = restored;
         data.evolutionResult = EvolutionLookupResult::Found;
         data.evolutionSpecies = selection + 2;
         data.evolutionMode = EvolutionAnimationMode::Disabled;
-        host.result = AppearanceChangeResult::SaveFailed;
-        assert(evolution.check(true) == EvolutionResult::Failed);
-        assert(restored.pendingActionOutcome() == selection);
-        host.result = AppearanceChangeResult::Applied;
-        assert(evolution.check(true) == EvolutionResult::Completed);
-        assert(restored.pendingActionOutcome() == UINT8_MAX);
+        for (const bool successful : {false, true})
+        {
+            hostMillis = 0;
+            data.saveSucceeds = true;
+            Pet running;
+            PetStorage storage(&sd);
+            FakeAppearanceLoader loader;
+            Game game(running, storage, renderer, resources, loader);
+            assert(game.setup_game());
+            data.saveSucceeds = successful;
+            for (int tick = 0; tick < 12 && game.isReady() && running.pendingActionOutcome() != UINT8_MAX; ++tick)
+            {
+                hostMillis += 700;
+                game.loop_game();
+            }
+            assert(game.isReady() == successful);
+            assert(running.pendingActionOutcome() == (successful ? UINT8_MAX : selection));
+            assert(running.customStat(0) == selection + 1);
+        }
     }
     else
     {
@@ -1518,7 +1496,6 @@ void testUnifiedCommandExecution()
     Pet pet;
     AssetResources resources(&sd);
     Renderer renderer(nullptr, resources);
-    AnimationController animations(renderer, resources);
     RuntimeContract config = {};
     config.behavior.stats[0] = {true, 2, 0, 10, -1};
     config.behavior.actions[0].active = true;
@@ -1540,42 +1517,41 @@ void testUnifiedCommandExecution()
         config.layout.screenBlocks[index].kind = ScreenBlockKind::Button;
         config.layout.screenBlocks[index].source = index + 4;
     }
-    animations.configureRuntimeContract(config.playback);
-    PetBehaviorRuntime runtime(config.behavior, pet, animations, resources);
-    runtime.initializeStats();
-    CommandExecutor executor(pet, animations, runtime);
-    executor.configureRuntimeContract(config.statusSets, config.behavior);
     CommandController commands;
     commands.configure(config.buttons, config.layout);
-    // Selection starts on an invisible slot; it cannot apply effects.
-    assert(executor.execute(commands).kind == CommandResultKind::None);
-    assert(pet.customStat(0) == 2);
+    assert(commands.selectedCommand().kind == CommandResultKind::None);
     commands.resetSelection();
-    assert(commands.selectedSlot() == 3);
-    const CommandResult applied = executor.execute(commands);
-    assert(applied.kind == CommandResultKind::UserAction);
-    assert(!applied.resourceError);
-    assert(pet.customStat(0) == 8 && animations.isBusy());
-    assert(runtime.advancePetDay() && pet.customStat(0) == 8);
-    assert(runtime.advancePetDay() && pet.customStat(0) == 7);
-    animations.cancelAll();
-    data.actionVersions = 0;
-    const CommandResult missing = executor.execute(commands);
-    assert(missing.kind == CommandResultKind::UserAction && missing.resourceError);
-    assert(pet.customStat(0) == 8 && !animations.isBusy());
-    assert(runtime.advancePetDay() && pet.customStat(0) == 8);
-    commands.next();
-    const CommandResult rejected = executor.execute(commands);
-    assert(rejected.kind == CommandResultKind::None && !rejected.resourceError);
+    assert(commands.selectedSlot() == 3 && commands.selectedCommand().parameter == 0);
+    data.commandFixture = &config;
+    PetStorage storage(&sd);
+    FakeAppearanceLoader appearance;
+    hostMillis = 0;
+    Game game(pet, storage, renderer, resources, appearance);
+    assert(game.setup_game() && pet.customStat(0) == 2);
+    const int saved = data.saves;
+    game.OnConfirmKey();
+    assert(pet.customStat(0) == 8 && game.hasTransientAnimation() && data.saves == saved + 1);
+    rtcLoop(game);
+    hostMillis = 2000; rtcLoop(game);
     assert(pet.customStat(0) == 8);
-    // A subsequent System Command starts with a fresh result.
-    commands.next();
-    const CommandResult status = executor.execute(commands);
-    assert(status.kind == CommandResultKind::Playback && status.resourceError);
+    hostMillis = 4000; rtcLoop(game);
+    assert(pet.customStat(0) == 7);
+    data.actionVersions = 0;
+    const int errors = data.resourceShows;
+    game.OnConfirmKey();
+    assert(pet.customStat(0) == 8 && !game.hasTransientAnimation() && data.resourceShows == errors + 1);
+    hostMillis = 6000; rtcLoop(game);
+    assert(pet.customStat(0) == 8);
+    game.OnRightKey(); // Slot 4 refers to a rejected action.
+    const int beforeReject = data.saves;
+    game.OnConfirmKey();
+    assert(pet.customStat(0) == 8 && data.resourceShows == errors + 1 && data.saves == beforeReject);
+    game.OnRightKey();
+    game.OnConfirmKey(); // Status has no available set.
+    assert(data.resourceShows == errors + 2 && data.saves == beforeReject);
     config.buttons.buttons[5].active = false;
     commands.configure(config.buttons, config.layout);
-    assert(executor.execute(commands).kind == CommandResultKind::None);
-    assert(data.saves == 0);
+    assert(!commands.isSlotVisible(5));
 }
 
 void testStatusReadsActionCommittedPet()
@@ -1587,7 +1563,6 @@ void testStatusReadsActionCommittedPet()
     Pet pet;
     AssetResources resources(&sd);
     Renderer renderer(nullptr, resources);
-    AnimationController animations(renderer, resources);
     RuntimeContract config = {};
     config.behavior.stats[0] = {true, 2, 0, 10, 0};
     config.behavior.actions[0].active = true;
@@ -1605,30 +1580,28 @@ void testStatusReadsActionCommittedPet()
     set.conditionCount = 1;
     set.conditions[0] = {StatusConditionKind::RuntimeValue,
                          runtimeValueIdForPetStat(0), 0, 2, 0, 10};
-    animations.configureRuntimeContract(config.playback);
-    PetBehaviorRuntime runtime(config.behavior, pet, animations, resources);
-    runtime.initializeStats();
-    CommandExecutor executor(pet, animations, runtime);
-    executor.configureRuntimeContract(config.statusSets, config.behavior);
     config.buttons.buttons[0] = {true, PetBehaviorButtonKind::SystemCommand, 0, RuntimeSystemCommandId::Status};
-    config.layout.screenBlockCount = 1;
-    config.layout.screenBlocks[0].kind = ScreenBlockKind::Button;
-    config.layout.screenBlocks[0].source = 1;
-    CommandController commands;
-    commands.configure(config.buttons, config.layout);
-    assert(!executor.execute(commands).resourceError);
-    assert(data.statusVersionQueries == 0);
-    animations.preparePlayback(0);
-    assert(animations.currentVersionIndex() == 0);
-
+    config.buttons.buttons[1] = {true, PetBehaviorButtonKind::UserAction, 0};
+    config.layout.screenBlockCount = 2;
+    for (uint8_t i = 0; i < 2; ++i)
+    {
+        config.layout.screenBlocks[i].kind = ScreenBlockKind::Button;
+        config.layout.screenBlocks[i].source = i + 1;
+    }
+    data.commandFixture = &config;
+    PetStorage storage(&sd);
+    FakeAppearanceLoader appearance;
+    hostMillis = 0;
+    Game game(pet, storage, renderer, resources, appearance);
+    assert(game.setup_game());
+    const int saves = data.saves;
+    game.OnConfirmKey(); game.loop_game();
+    assert(data.statusVersion == 0 && data.statusVersionQueries == 0 && data.saves == saves);
     data.actionVersions = 0;
-    assert(runtime.executeAction(0) == PetBehaviorActionResult::AppliedAnimationMissing);
-    assert(pet.customStat(0) == 8);
-    assert(!executor.execute(commands).resourceError);
-    assert(data.statusVersionQueries == 0);
-    animations.preparePlayback(1);
-    assert(animations.currentVersionIndex() == 1);
-    assert(data.saves == 0);
+    game.OnRightKey(); game.OnConfirmKey();
+    assert(pet.customStat(0) == 8 && data.saves == saves + 1);
+    game.OnLeftKey(); game.OnConfirmKey(); game.loop_game();
+    assert(data.statusVersion == 1 && data.statusVersionQueries == 0 && data.saves == saves + 1);
 }
 #if ENABLE_FIRST_START_ANIMATION
 void testFirstStartRecord()
@@ -1779,10 +1752,17 @@ void testForegroundInputOwnership()
         }
         else if (mode == 1)
         {
-            game.startStartupAnimation();
+            const bool started = game.startStartupAnimation();
+            assert(started == static_cast<bool>(ENABLE_STARTUP_ANIMATION));
             previews = data.previewQueries;
             game.OnLeftKey();
             game.OnConfirmKey();
+            if (!started)
+            {
+                // This profile resumes command input immediately after closing the previous chooser.
+                assert(data.previewQueries > previews);
+                continue;
+            }
             assert(data.previewQueries == previews);
             for (uint8_t tick = 0; tick < 20 && game.hasTransientAnimation(); ++tick)
             {
@@ -2393,6 +2373,8 @@ bool loadInitialRuntimeContract(SdFat *, AppearanceSelection &selection,
         config.layout.screenBlocks[0].source = 1;
     }
 #if ENABLE_SEQUENCE_AUDIO
+    if (scenario->predictAudio)
+        for (uint8_t id = 10; id <= 21; ++id) config.playback.animationAudio[id - 1] = {0, 800};
     if (scenario->idleMusic) config.playback.animationAudio[config.behavior.idleAnimation.animationId - 1] = {0, 16000};
 #endif
     config.behavior.deathEnabled = scenario->deathEnabled;
@@ -2545,9 +2527,18 @@ bool loadInitialRuntimeContract(SdFat *, AppearanceSelection &selection,
                          FirmwarePlaybackRole::GuessLoss})
             config.playback.systemAnimations[static_cast<size_t>(role)] = {1, 1, static_cast<uint16_t>(40 + static_cast<uint8_t>(role))};
         config.behavior.guessEffectCount = 1;
-        config.behavior.guessEffects[0] = {true, PetBehaviorGuessOutcome::RoundCorrect, 0, PetBehaviorEffectOperation::Change, 1};
+        config.behavior.guessEffects[0] = {static_cast<uint8_t>(PetBehaviorGuessOutcome::RoundCorrect), 0, PetBehaviorEffectOperation::Change, 1};
     }
 #endif
+    if (scenario->commandFixture)
+    {
+        const auto idle = config.behavior.idleAnimation;
+        config.behavior = scenario->commandFixture->behavior;
+        config.behavior.idleAnimation = idle;
+        config.statusSets = scenario->commandFixture->statusSets;
+        config.buttons = scenario->commandFixture->buttons;
+        config.layout = scenario->commandFixture->layout;
+    }
     return true;
 }
 
@@ -2597,14 +2588,11 @@ char PetStorage::lastSaveSlot() const { return 'A'; }
 uint32_t PetStorage::lastSaveSequence() const { return 1; }
 
 AssetResources::AssetResources(SdFat *sd)
-    : sd_(sd), reader_(sd, readBuffer_, AssetData::kIoScratchBytes) {}
-BundleReader::BundleReader(SdFat *sd, uint8_t *scratch, size_t size)
-    : sd_(sd), scratch_(scratch), scratchSize_(size) {}
+    : sd_(sd), reader_(sd) {}
 
 Renderer::Renderer(Adafruit_ST7735 *display, AssetResources &resourceRef, SPIClass *)
     : tft(display), resources(resourceRef), state(nullptr) {}
 Renderer::~Renderer() = default;
-void Renderer::initAnimations() {}
 void Renderer::setAnimationArea(uint8_t x, uint8_t y, uint8_t width, uint8_t height)
 {
     scenario->animationArea[0] = x; scenario->animationArea[1] = y;
@@ -2615,9 +2603,10 @@ bool AssetData::sameBundleId(const BundleId &left, const BundleId &right)
     return memcmp(left.bytes, right.bytes, sizeof(left.bytes)) == 0;
 }
 bool AssetResources::configureBundle(const AssetData::BundleId &) { return scenario->bundleSucceeds; }
-bool Renderer::setAnimation(const AssetData::AnimationRef &animation, uint8_t, bool once)
+bool Renderer::setAnimation(const AssetData::AnimationRef &animation, uint8_t version, bool once)
 {
     scenario->displayedAnimation = animation;
+    if (animation.animationId == 2) scenario->statusVersion = version;
     if (animation.animationId == 95)
     {
         assert(once);
@@ -2841,65 +2830,66 @@ void testPredictMinigame()
         assert(pet.customStat(0) == 8); // Completion, failure and reset all release minigame routing.
     }
 
-    // Preserve the same PRNG choice and all eleven result roles.
-    Scenario data;
-    scenario = &data;
-    data.commandPredict = true;
-    SdFat sd;
-    AssetResources resources(&sd);
-    Renderer renderer(nullptr, resources);
-    RuntimeContract config = {};
-    AppearanceSelection selection;
-    bool resolved = false;
-    char resource[20] = {};
-    assert(loadInitialRuntimeContract(&sd, selection, config, resolved, resource, sizeof(resource)));
-    AnimationController animations(renderer, resources);
-    animations.configureRuntimeContract(config.playback);
-    animations.setup(config.behavior.idleAnimation);
-    PredictGame predict(animations);
     uint16_t seen = 0;
     for (uint32_t seed : {1U, 33U, 48U, 49U, 66U, 96U, 98U, 99U, 113U, 114U, 180U})
     {
-        animations.cancelAll();
+        hostMillis = 0;
+        Scenario data;
+        scenario = &data;
+        data.commandAction = data.commandPredict = data.navigationButtons = true;
+        SdFat sd;
+        Pet pet;
+        PetStorage storage(&sd);
+        AssetResources resources(&sd);
+        Renderer renderer(nullptr, resources);
+        FakeAppearanceLoader appearance;
+        Game game(pet, storage, renderer, resources, appearance);
+        assert(game.setup_game());
         FirmwareRandom::seed(seed);
         const uint16_t expected = FirmwareRandom::below(11);
+        data.heldAnimationId = 10;
         FirmwareRandom::seed(seed);
-        assert(PredictGame::canStart(animations) && predict.start());
-        assert(animations.hasAnimationPending(static_cast<FirmwarePlaybackRole>(
-            static_cast<uint8_t>(FirmwarePlaybackRole::Predict1) + expected)));
+        game.OnConfirmKey();
+        game.loop_game();
+        assert(data.displayedAnimation.animationId == 10);
+        data.heldAnimationId = 0;
+        hostMillis = 700;
+        game.loop_game();
+        hostMillis = 701;
+        game.loop_game();
+        assert(data.displayedAnimation.animationId == 11 + expected);
         seen |= static_cast<uint16_t>(1U << expected);
-        predict.onPlaybackFailed();
-        assert(!predict.isActive() && !animations.isBusy());
     }
     assert(seen == 0x7ff);
 #if ENABLE_SEQUENCE_AUDIO
-    // Timed system animations use their own v21 BGM and keep the original
-    // 40-second introduction / 4.8-second result across animation loop boundaries.
-    for (uint8_t id = 10; id <= 21; ++id) config.playback.animationAudio[id - 1] = {0, 800};
-    AnimationController musical(renderer, resources);
-    musical.configureRuntimeContract(config.playback);
-    musical.setup(config.behavior.idleAnimation);
-    PredictGame musicalPredict(musical);
-    assert(musicalPredict.start());
-    auto tick = [&](unsigned long now) {
-        hostMillis = now;
-        musical.preparePlayback(now);
-        musical.tick(now);
-        musicalPredict.update();
-    };
+    // The authored result begins exactly 40 seconds after the introduction and lasts 4.8 seconds.
+    hostMillis = 0;
+    Scenario data;
+    scenario = &data;
+    data.commandAction = data.commandPredict = data.navigationButtons = data.predictAudio = true;
+    SdFat sd;
+    Pet pet;
+    PetStorage storage(&sd);
+    AssetResources resources(&sd);
+    Renderer renderer(nullptr, resources);
+    FakeAppearanceLoader appearance;
+    Game game(pet, storage, renderer, resources, appearance);
+    assert(game.setup_game());
+    game.OnConfirmKey();
+    auto tick = [&](unsigned long now) { hostMillis = now; game.loop_game(); };
     tick(1000);
-    assert(musical.audioActive() && musical.currentPlaybackRole() == FirmwarePlaybackRole::PredAnim);
+    assert(game.audioActive() && data.displayedAnimation.animationId == 10);
     for (unsigned long now = 1600; now <= 40600; now += 600) tick(now);
     tick(40999);
-    assert(musicalPredict.isActive() && musical.currentPlaybackRole() == FirmwarePlaybackRole::PredAnim);
+    assert(game.hasTransientAnimation() && data.displayedAnimation.animationId == 10);
     tick(41000);
-    assert(musicalPredict.isActive() && musical.currentPlaybackRole() >= FirmwarePlaybackRole::Predict1 &&
-           musical.currentPlaybackRole() <= FirmwarePlaybackRole::Predict11);
+    assert(game.hasTransientAnimation() && data.displayedAnimation.animationId >= 11 &&
+           data.displayedAnimation.animationId <= 21);
     for (unsigned long now = 41600; now <= 45200; now += 600) tick(now);
     tick(45799);
-    assert(musicalPredict.isActive());
+    assert(game.hasTransientAnimation());
     tick(45800);
-    assert(!musicalPredict.isActive() && !musical.audioActive());
+    assert(!game.hasTransientAnimation() && !game.audioActive());
 #endif
     puts("[PASS] Predict minigame: availability, 11 seeded results, routing, duration, clock pause, failure and reset");
 }
@@ -2956,9 +2946,9 @@ void Renderer::showTrainingRecall(uint16_t, uint8_t) {}
 
 void testTrainingCourses()
 {
-    using Phase = TrainingCourse::Phase;
+    using Phase = InstructionResponse::Phase;
     auto last = [](uint32_t ceiling) { return ceiling - 1; };
-    TrainingCourse course;
+    InstructionResponse course;
     TrainingCourseSettings settings;
     settings.rounds = 5;
     settings.mode = TrainingMode::Timing;
@@ -2968,12 +2958,12 @@ void testTrainingCourses()
     settings.frameMs = 58;
     settings.cueMs = 120;
     uint32_t now = 0;
-    course.start(settings, last);
+    course.startCourse(settings, last);
     course.ready(now);
     course.input(0, 0, now);
     course.update(now);
     course.input(2, 2, now);
-    assert(course.phase == Phase::Feedback && course.completed == 1 && !course.lastCorrect);
+    assert(course.phase() == Phase::Feedback && course.completedRounds() == 1 && !course.correct());
     course.input(0, 0, now);
     course.ready(now);
     course.update(now += 280);
@@ -2988,32 +2978,32 @@ void testTrainingCourses()
     assert(course.frame == 13);
     course.ready(now);
     course.input(2, 2, now + 119);
-    assert(course.score == 1 && course.completed == 2);
+    assert(course.score == 1 && course.completedRounds() == 2);
     course.input(5, 5, now);
     course.update(now += 1000);
     uint32_t mask;
     uint8_t count;
-    assert(course.phase == Phase::Cancelled && !course.consumeCompletion(mask, count));
+    assert(course.phase() == Phase::Cancelled && !course.consumeCompletion(mask, count));
 
     settings.mode = TrainingMode::OrderedMemory;
     settings.frameMs = 180;
     settings.cueMs = 760;
     const uint8_t sequence[] = {0, 1, 2, 2, 2};
-    course.start(settings, last);
+    course.startCourse(settings, last);
     course.input(0, 0, now);
     for (auto flag : sequence)
     {
-        assert(course.phase == Phase::Prompt && course.frame == flag);
+        assert(course.phase() == Phase::Prompt && course.frame == flag);
         course.ready(now);
         course.update(now);
         course.update(now += 760);
-        assert(course.phase == Phase::Prompt && course.frame == 4);
+        assert(course.phase() == Phase::Prompt && course.frame == 4);
         course.ready(now);
         course.update(now += 180);
     }
     for (auto flag : sequence)
     {
-        assert(course.phase == Phase::Answer && course.frame == 3);
+        assert(course.phase() == Phase::Answer && course.frame == 3);
         course.ready(now);
         const uint8_t mask = 1U << flag;
         course.input(mask, mask, now);
@@ -3021,7 +3011,7 @@ void testTrainingCourses()
         course.ready(now);
         course.update(now += 280);
     }
-    assert(course.phase == Phase::Result && course.score == 5 && course.recentChoices == 106);
+    assert(course.phase() == Phase::Result && course.score == 5 && course.recentChoices == 106);
     assert(!course.consumeCompletion(mask, count));
     course.ready(now);
     course.update(now += 1400);
@@ -3030,11 +3020,11 @@ void testTrainingCourses()
 
     settings.mode = TrainingMode::Matching;
     settings.frameCount = 15;
-    course.start(settings, last);
+    course.startCourse(settings, last);
     course.input(0, 0, now);
     for (int tool = 4; tool >= 0; --tool)
     {
-        assert(course.phase == Phase::Answer && course.frame == tool * 3 + 2);
+        assert(course.phase() == Phase::Answer && course.frame == tool * 3 + 2);
         course.ready(now);
         course.update(now);
         const uint8_t mask = tool > 1 ? 4 : 1;
@@ -3043,7 +3033,7 @@ void testTrainingCourses()
         course.ready(now);
         course.update(now += 280);
     }
-    assert(course.phase == Phase::Result && course.score == 3);
+    assert(course.phase() == Phase::Result && course.score == 3);
     course.ready(now);
     course.update(now += 1400);
     assert(course.consumeCompletion(mask, count) && count == 5 && mask == 7);

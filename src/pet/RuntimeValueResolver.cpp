@@ -8,9 +8,6 @@ bool resolveRuntimeValue(RuntimeValueId valueId,
                          int64_t &value)
 {
     value = 0;
-    if (!isRuntimeValueIdKnown(valueId))
-        return false;
-
     if (isRuntimeValueIdPetStat(valueId))
     {
         const uint8_t slot = runtimePetStatSlot(valueId);
@@ -48,17 +45,4 @@ bool matchesRuntimeRange(const RuntimeRangePredicate &predicate,
     int64_t value = 0;
     return resolveRuntimeValue(predicate.valueId, context, value) &&
            value >= predicate.minimum && value <= predicate.maximum;
-}
-
-bool isRuntimeRangeWellFormed(const RuntimeRangePredicate &predicate)
-{
-    return isRuntimeValueIdKnown(predicate.valueId) &&
-           predicate.minimum <= predicate.maximum;
-}
-
-bool isRuntimeBehaviorRange(const RuntimeRangePredicate &predicate)
-{
-    return isRuntimeRangeWellFormed(predicate) &&
-           (predicate.valueId == kRuntimeValueStageDays ||
-            isRuntimeValueIdPetStat(predicate.valueId));
 }

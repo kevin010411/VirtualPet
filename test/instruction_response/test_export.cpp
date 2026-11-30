@@ -7,10 +7,10 @@
 
 #include "controller/StatusSetContract.h"
 #include "controller/SystemCommandCatalog.h"
-#include "appearance/RuntimeTableAppearance.h"
+#include "appearance/AppearanceLoader.h"
 #include "appearance/SdAppearanceLoader.h"
 #include "pet/PetBehaviorRuntimeRules.h"
-#include "resources/RuntimeTableBehavior.h"
+#include "../host_runtime_contract.h"
 #include "game/InstructionResponse.h"
 
 namespace AssetData
@@ -25,16 +25,13 @@ bool sameBundleId(const BundleId &left, const BundleId &right)
 
 // Behavior fixtures do not mount asset packs. The complete SD-loader tests own
 // physical pack resolution; this seam only makes the behavior reader linkable.
-bool animationReferenceExists(BundleReader &, const AnimationRef &, uint8_t)
+bool animationReferenceExists(BundleReader &, const AnimationRef &, uint8_t, AnimationRecord *record)
 {
+    if (record) { record->frameCount = 1; record->frameMs = 600; }
     return true;
 }
 } // namespace AssetData
 
-BundleReader::BundleReader(SdFat *sd, uint8_t *scratch, size_t scratchSize)
-    : sd_(sd), scratch_(scratch), scratchSize_(scratchSize)
-{
-}
 
 bool BundleReader::configureBundle(const AssetData::BundleId &bundleId)
 {
@@ -51,25 +48,19 @@ const char *BundleReader::firstErrorResource() const
 #include "resources/detail/RuntimeTableReader.h"
 #include <stdio.h>
 using namespace RuntimeTableInternal;
-static bool memoryRead(void *context, uint32_t offset, uint8_t *output, size_t size)
-{
-    const auto &bytes=*static_cast<std::vector<uint8_t> *>(context);
-    if (offset+size>bytes.size()) return false;
-    memcpy(output,bytes.data()+offset,size);return true;
-}
 int main(int argc,char **argv)
 {
     assert(argc==3);
     std::ifstream input(argv[1],std::ios::binary);assert(input);
     std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(input)),{});
-    Source source={&bytes,memoryRead,static_cast<uint32_t>(bytes.size())};
-    AssetData::RuntimeManifest manifest={};assert(readRuntimeManifest(source,manifest));
+    SdFat sd(bytes.data(), bytes.size());
+    AssetData::RuntimeManifest manifest={};assert(loadRuntimeManifest(&sd,manifest));
     RuntimeContract config ={};
-    assert(parseRuntimeTableBehavior(bytes.data(),bytes.size(),manifest,1,1,config));
+    assert(loadFixtureContract(sd, manifest, 1, 1, config));
 #if ENABLE_TRAINING_COURSES
     if (strcmp(argv[2], "training-modes") == 0)
     {
-        assert(bytes[4] == 38 && bytes[5] == 0);
+        assert(bytes[4] == 44 && bytes[5] == 0);
         const RuntimeSystemCommandId commands[] = {
             RuntimeSystemCommandId::InstructionResponse, RuntimeSystemCommandId::InstructionResponseGame,
             RuntimeSystemCommandId::TrainingTiming, RuntimeSystemCommandId::OrderedMemory,
@@ -90,20 +81,20 @@ int main(int argc,char **argv)
         assert(matching->frames.animationId != memory->frames.animationId);
         assert(memory->frames.animationId != timing->frames.animationId);
         assert(timing->frames.animationId != matching->frames.animationId);
-        PetBehaviorStatValues stats = {};
+        PetStatSnapshot stats = {};
         for (uint8_t slot = 0; slot < kPetBehaviorSlotCount; ++slot)
-            stats.values[slot] = config.behavior.stats[slot].initialValue;
+            stats.customStats[slot] = config.behavior.stats[slot].initialValue;
         for (const auto *course : {matching, memory, timing})
         {
             const auto &settings = course->settings;
-            assert(stats.values[settings.completionSlot] == 0);
+            assert(stats.customStats[settings.completionSlot] == 0);
             const auto before = stats;
             assert(applyPetBehaviorInstructionResults(config.behavior, config.instruction, 3, settings.rounds, settings.mode, stats));
             for (uint8_t slot = 0; slot < kPetBehaviorSlotCount; ++slot)
-                assert(stats.values[slot] == (slot == settings.scoreSlot ? 2 :
-                                             slot == settings.completionSlot ? 1 : before.values[slot]));
+                assert(stats.customStats[slot] == (slot == settings.scoreSlot ? 2 :
+                                             slot == settings.completionSlot ? 1 : before.customStats[slot]));
         }
-        puts("[PASS] v38 fixture loads five commands, three distinct course banks and independent course stat updates");
+        puts("[PASS] v43 fixture loads five commands, three distinct course banks and independent course stat updates");
         return 0;
     }
     if (strcmp(argv[2], "mixed") == 0)
@@ -117,17 +108,17 @@ int main(int argc,char **argv)
         assert(config.buttons.buttons[1].systemCommandId == RuntimeSystemCommandId::InstructionResponseGame);
         assert(config.instruction.instructionSettings.roundCount == 10 && config.instruction.instructionEffectCount == 2);
         const auto effectSlot = config.instruction.instructionEffects[0].statSlot;
-        PetBehaviorStatValues stats = {};
+        PetStatSnapshot stats = {};
         for (uint8_t slot = 0; slot < kPetBehaviorSlotCount; ++slot)
-            stats.values[slot] = config.behavior.stats[slot].initialValue;
+            stats.customStats[slot] = config.behavior.stats[slot].initialValue;
         auto initial = stats;
         assert(applyPetBehaviorInstructionResults(config.behavior, config.instruction, 1, 2, TrainingMode::None, stats));
-        assert(stats.values[effectSlot] == 5);
-        assert(stats.values[course.scoreSlot] == initial.values[course.scoreSlot]);
-        assert(stats.values[course.completionSlot] == initial.values[course.completionSlot]);
+        assert(stats.customStats[effectSlot] == 5);
+        assert(stats.customStats[course.scoreSlot] == initial.customStats[course.scoreSlot]);
+        assert(stats.customStats[course.completionSlot] == initial.customStats[course.completionSlot]);
         assert(applyPetBehaviorInstructionResults(config.behavior, config.instruction, 7, 5, course.mode, stats));
-        assert(stats.values[course.scoreSlot] == 3 && stats.values[course.completionSlot] == 1);
-        assert(stats.values[effectSlot] == 5);
+        assert(stats.customStats[course.scoreSlot] == 3 && stats.customStats[course.completionSlot] == 1);
+        assert(stats.customStats[effectSlot] == 5);
         puts("[PASS] Both exported game buttons and independent result effects load for the same species");
         return 0;
     }
@@ -152,11 +143,11 @@ int main(int argc,char **argv)
         const auto &wrong=config.instruction.instructionEffects[1];
         assert(correct.group==0 && wrong.group==1 && correct.statSlot==wrong.statSlot);
         assert(correct.value==5 && wrong.value==-5);
-        PetBehaviorStatValues values={};
-        for(uint8_t slot=0;slot<kPetBehaviorSlotCount;++slot) values.values[slot]=config.behavior.stats[slot].initialValue;
-        assert(values.values[correct.statSlot]==9 && config.behavior.stats[correct.statSlot].maxValue==10);
+        PetStatSnapshot values={};
+        for(uint8_t slot=0;slot<kPetBehaviorSlotCount;++slot) values.customStats[slot]=config.behavior.stats[slot].initialValue;
+        assert(values.customStats[correct.statSlot]==9 && config.behavior.stats[correct.statSlot].maxValue==10);
         assert(applyPetBehaviorInstructionResults(config.behavior, config.instruction, 1, 2, TrainingMode::None, values));
-        assert(values.values[correct.statSlot]==5);
+        assert(values.customStats[correct.statSlot]==5);
     } else assert(config.instruction.instructionEffectCount==0);
     assert(config.buttons.buttons[0].systemCommandId==RuntimeSystemCommandId::InstructionResponse);
     for (uint8_t i=0;i<3;++i) {
@@ -188,12 +179,12 @@ int main(int argc,char **argv)
     assert(!game.consumeCompletion(results,count));
     if(maximum) {
         assert(results==0x55555);
-        PetBehaviorStatValues values={};
-        for(uint8_t slot=0;slot<kPetBehaviorSlotCount;++slot) values.values[slot]=config.behavior.stats[slot].initialValue;
+        PetStatSnapshot values={};
+        for(uint8_t slot=0;slot<kPetBehaviorSlotCount;++slot) values.customStats[slot]=config.behavior.stats[slot].initialValue;
         assert(applyPetBehaviorInstructionResults(config.behavior, config.instruction, results, count, TrainingMode::None, values));
         for(uint8_t slot=0;slot<kPetBehaviorSlotCount;++slot) {
             const uint32_t index=config.behavior.stats[slot].initialValue-9;
-            assert(index<12 && values.values[slot]==UINT32_MAX-(index+5)-(index%2?index:0));
+            assert(index<12 && values.customStats[slot]==UINT32_MAX-(index+5)-(index%2?index:0));
         }
         puts("[PASS] maximum 20 rounds/24 effects/12 distinct Stat identities: ordered changes, sets, per-step clamps and single consumption");
     }

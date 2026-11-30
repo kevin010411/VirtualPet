@@ -39,7 +39,6 @@ bool loadRuntimeManifest(SdFat *, AssetData::RuntimeManifest &manifest)
     return manifestSucceeds;
 }
 
-BundleReader::BundleReader(SdFat *, uint8_t *, size_t) {}
 
 bool BundleReader::configureBundle(const AssetData::BundleId &)
 {

@@ -8,7 +8,6 @@
 #include <stdio.h>
 #endif
 #include "display/FrameDecoder.h"
-#include "display/RenderStatsReporter.h"
 #include "resources/AssetResources.h"
 #include "platform/TftDmaTransfer.h"
 
@@ -32,22 +31,6 @@ struct Renderer::AnimationState
 #endif
 };
 
-namespace
-{
-AssetData::AssetFrameAddress frameAddress(const AssetData::AnimationRef &animation,
-                                          uint8_t versionIndex,
-                                          uint16_t zeroBasedFrame)
-{
-    AssetData::AssetFrameAddress address = {};
-    address.speciesSlot = animation.speciesSlot;
-    address.outfitSlot = animation.outfitSlot;
-    address.animationId = animation.animationId;
-    address.versionIndex = versionIndex;
-    address.frameIndex = zeroBasedFrame;
-    return address;
-}
-} // namespace
-
 Renderer::Renderer(Adafruit_ST7735 *ref_tft, AssetResources &resourcesRef, SPIClass *pixelSpi)
     : tft(ref_tft), resources(resourcesRef), pixelSpi(pixelSpi), state(new AnimationState)
 #if ENABLE_DEBUG
@@ -59,18 +42,6 @@ Renderer::Renderer(Adafruit_ST7735 *ref_tft, AssetResources &resourcesRef, SPICl
 Renderer::~Renderer()
 {
     delete state;
-}
-
-void Renderer::initAnimations()
-{
-    state->animation = {};
-    state->versionIndex = 0;
-    state->nextFrame = 0;
-    state->maxFrame = 0;
-    state->layoutId = 0;
-    state->fullScreen = false;
-    state->playOnce = false;
-    state->animationFrameFailed = false;
 }
 
 void Renderer::setAnimationArea(uint8_t x, uint8_t y, uint8_t width, uint8_t height)
@@ -129,10 +100,7 @@ bool Renderer::ShowAnimationFrame(const AssetData::AnimationRef &animation,
     }
     if (xmin < 0 && ymin < 0)
     {
-        const auto &current = state->animation;
-        if (state->fullScreen && versionIndex == state->versionIndex &&
-            animation.animationId == current.animationId &&
-            animation.speciesSlot == current.speciesSlot && animation.outfitSlot == current.outfitSlot)
+        if (state->fullScreen && versionIndex == state->versionIndex && animation == state->animation)
         {
             xmin = ymin = 0;
             expectedWidth = 128;
@@ -146,8 +114,7 @@ bool Renderer::ShowAnimationFrame(const AssetData::AnimationRef &animation,
             expectedHeight = state->animationHeight;
         }
     }
-    return ShowDataFrame(frameAddress(animation, versionIndex,
-                                      static_cast<uint16_t>(frameIndex - 1)),
+    return ShowDataFrame(animation.frameAddress(versionIndex, frameIndex - 1),
                          xmin, ymin, batchLines, expectedWidth, expectedHeight);
 }
 
@@ -228,10 +195,7 @@ void Renderer::showRoundComplete()
 
 void Renderer::showResourceError()
 {
-    FrameDecoder::showAssetDataError(tft, resources.firstAssetDataErrorResource());
-#if ENABLE_DEBUG
-    showAssetDataDebug(resources.firstAssetDataErrorResource());
-#endif
+    showResourceError(resources.firstAssetDataErrorResource());
 }
 
 void Renderer::showResourceError(const char *resource)

@@ -1,21 +1,27 @@
 #ifndef PET_SESSION_H
 #define PET_SESSION_H
 
-#include "appearance/AppearanceChangeController.h"
-#include <SdFat.h>
+#include "appearance/AppearanceChangeResult.h"
+#include "common/AppProfile.h"
 
 class Pet;
 class PetStorage;
+class PetSaveController;
 class AssetResources;
 class AppearanceLoader;
 class PetBehaviorRuntime;
 struct RuntimeContract;
+struct PersistedPetState;
 
 // Game activates the loaded contract in its presentation/command modules.
-class PetSessionHost : public AppearanceChangeHost
+class PetSessionHost
 {
 public:
-    virtual bool activateLoadedAppearance(uint8_t speciesSlot, uint8_t outfitSlot) = 0;
+    virtual bool configureActiveAppearance(uint8_t speciesSlot, uint8_t outfitSlot) = 0;
+#if ENABLE_SHOP
+    virtual bool prepareShopProgress(bool &changed) { changed = false; return true; }
+#endif
+    virtual bool activateLoadedAppearance() = 0;
 protected:
     ~PetSessionHost() = default;
 };
@@ -33,34 +39,35 @@ public:
         PetStateFailed, RestoredAppearanceFailed, UnlockFailed,
     };
 
-    PetSession(Pet &pet, PetStorage &storage, AssetResources &resources,
-               AppearanceLoader &loader, RuntimeContract &config,
-               PetBehaviorRuntime &runtime, AppearanceChangeController &changes,
-               PetSessionHost &host);
+    PetSession(Pet &pet, PetSaveController &saves, PetStorage &storage,
+               AssetResources &resources, AppearanceLoader &loader, PetSessionHost &host);
+    bool prepare(RuntimeContract &config, PetBehaviorRuntime &runtime);
+    AppearanceChangeResult reset(RuntimeContract &config, PetBehaviorRuntime &runtime);
 
-    bool prepare();
-    // Reset uses the validated startup selection and reloads its
-    // contract before initializing unlocks/saving. A failed attempt restores
-    // the preceding pet and appearance; only the final new snapshot is saved.
-    AppearanceChangeResult reset();
+    enum class SpeciesChange : uint8_t { Enter, Initial, Collection };
+    AppearanceChangeResult changeSpecies(uint8_t speciesSlot, uint8_t outfitSlot, SpeciesChange change = SpeciesChange::Enter);
+    AppearanceChangeResult applyOutfit(uint8_t outfitSlot, bool requiresUnlock);
+    bool refreshUnlockState(bool initialize, bool persist = true);
+    bool resolveOutfitUnlocks(bool initialize);
     State state() const { return preparationState; }
     const char *errorStage() const;
 
 private:
-    enum class InitialState : uint8_t { Failed, Fresh, Restored };
     Pet &pet;
     PetStorage &storage;
     AssetResources &resources;
     AppearanceLoader &loader;
-    RuntimeContract &config;
-    PetBehaviorRuntime &runtime;
-    AppearanceChangeController &changes;
+    PetSaveController &saves;
     PetSessionHost &host;
     State preparationState = State::NotPrepared;
     uint8_t initialSpeciesSlot = 0;
     uint8_t initialOutfitSlot = 0;
 
-    InitialState loadPetState(bool allowSavedState);
+    bool restoreSavedState(uint32_t fingerprint);
+    bool startNewLife(const RuntimeContract &config, PetBehaviorRuntime &runtime);
+    AppearanceChangeResult resetLife(const RuntimeContract &config, PetBehaviorRuntime &runtime,
+                                     const PersistedPetState &previous);
+    bool resolveUnlockState(bool initialize);
 };
 
 #endif

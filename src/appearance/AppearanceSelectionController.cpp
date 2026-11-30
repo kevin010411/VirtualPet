@@ -1,14 +1,12 @@
-#include "resources/AssetResources.h"
+#include <algorithm>
 #include "appearance/AppearanceSelectionController.h"
 
 #include "display/Renderer.h"
 #include "display/LayoutRenderer.h"
 
-AppearanceSelectionController::AppearanceSelectionController(Renderer &rendererRef, AssetResources &resourcesRef,
+AppearanceSelectionController::AppearanceSelectionController(Renderer &rendererRef,
     AppearanceLoader &appearanceLoaderRef, LayoutRenderer &layoutRef)
-    : renderer(rendererRef),
-      resources(resourcesRef),
-      appearanceLoader(appearanceLoaderRef), layout(layoutRef)
+    : renderer(rendererRef), appearanceLoader(appearanceLoaderRef), layout(layoutRef)
 {
 }
 
@@ -18,28 +16,14 @@ bool AppearanceSelectionController::start(uint8_t sourceSpeciesSlot, uint8_t cur
     speciesSlot = sourceSpeciesSlot;
     unlockMask = sourceUnlockMask;
     outfitOptionCount = 0;
-    selectedOutfitIndex = 0;
-    hasSelectedOutfitPreview = false;
-
-    if (!appearanceLoader.loadOutfits(speciesSlot, unlockMask, outfitOptions, maxOutfitOptions, outfitOptionCount))
-        return false;
-
-    for (size_t i = 0; i < outfitOptionCount; ++i)
-    {
-        if (outfitOptions[i] == currentOutfitSlot)
-        {
-            selectedOutfitIndex = i;
-            break;
-        }
-    }
-
-    if (outfitOptionCount == 0)
-        return false;
+    selectedOutfitPreview = {};
+    if (!appearanceLoader.loadOutfits(speciesSlot, unlockMask, outfitOptions, maxOutfitOptions, outfitOptionCount) ||
+        !outfitOptionCount) return false;
+    const auto end = outfitOptions + outfitOptionCount;
+    const auto selected = std::find(outfitOptions, end, currentOutfitSlot);
+    selectedOutfitIndex = selected == end ? 0 : selected - outfitOptions;
 
     selectingOutfit = true;
-    outfitPreviewFrame = 1;
-    lastOutfitPreviewFrameTime = 0;
-    dirtyOutfitPreview = true;
     loadSelectedOutfitPreview();
     return true;
 }
@@ -49,20 +33,10 @@ bool AppearanceSelectionController::isActive() const
     return selectingOutfit;
 }
 
-void AppearanceSelectionController::onLeft()
-{
-    changeSelection(-1);
-}
-
-void AppearanceSelectionController::onRight()
-{
-    changeSelection(1);
-}
-
 bool AppearanceSelectionController::onConfirm(uint8_t &selectedOutfitSlot, bool &requiresUnlock)
 {
     requiresUnlock = false;
-    if (outfitOptionCount == 0 || selectedOutfitIndex >= outfitOptionCount)
+    if (!outfitOptionCount)
     {
         exit();
         return false;
@@ -80,19 +54,12 @@ void AppearanceSelectionController::exit()
 {
     selectingOutfit = false;
     outfitOptionCount = 0;
-    selectedOutfitIndex = 0;
-    hasSelectedOutfitPreview = false;
     selectedOutfitPreview = {};
-    outfitPreviewFrame = 1;
-    outfitPreviewInterval = frameIntervalSlow;
-    lastOutfitPreviewFrameTime = 0;
-    dirtyOutfitPreview = false;
 }
 
 void AppearanceSelectionController::requestFullRedraw()
 {
     layout.begin();
-    dirtyOutfitPreview = true;
     lastOutfitPreviewFrameTime = 0;
 }
 
@@ -105,65 +72,41 @@ bool AppearanceSelectionController::preparePreviewLayout()
 
 void AppearanceSelectionController::render(unsigned long now)
 {
-    if (!hasSelectedOutfitPreview)
-        return;
-
-    const bool frameDue = dirtyOutfitPreview || lastOutfitPreviewFrameTime == 0 || now - lastOutfitPreviewFrameTime >= outfitPreviewInterval;
-    if (!frameDue)
-        return;
-
-    if ((dirtyOutfitPreview || lastOutfitPreviewFrameTime == 0) && !preparePreviewLayout())
+    if (!selectedOutfitPreview.frameCount) return;
+    if (!lastOutfitPreviewFrameTime)
+    {
+        if (!preparePreviewLayout()) return;
+    }
+    else if (now - lastOutfitPreviewFrameTime < selectedOutfitPreview.frameIntervalMs)
         return;
 
     lastOutfitPreviewFrameTime = now;
     renderer.ShowAnimationFrame(selectedOutfitPreview.animation, 0, outfitPreviewFrame);
-    dirtyOutfitPreview = false;
 
     ++outfitPreviewFrame;
     if (outfitPreviewFrame > selectedOutfitPreview.frameCount)
         outfitPreviewFrame = 1;
 }
 
-bool AppearanceSelectionController::loadSelectedOutfitPreview()
+void AppearanceSelectionController::loadSelectedOutfitPreview()
 {
-    hasSelectedOutfitPreview = false;
-    selectedOutfitPreview = {};
     outfitPreviewFrame = 1;
-    if (selectedOutfitIndex >= outfitOptionCount)
-        return false;
-
-    const uint8_t selectedSlot = outfitOptions[selectedOutfitIndex];
-    hasSelectedOutfitPreview = appearanceLoader.findOutfitPreview(
-        speciesSlot, selectedSlot,
-        (unlockMask & (1U << (selectedSlot - 1U))) == 0, selectedOutfitPreview);
-    if (hasSelectedOutfitPreview)
-    {
-        selectedOutfitPreview.frameCount = resources.frameCountFor(selectedOutfitPreview.animation);
-        outfitPreviewInterval = resources.frameIntervalFor(
-            selectedOutfitPreview.animation, 0, frameIntervalSlow);
-        hasSelectedOutfitPreview = selectedOutfitPreview.frameCount > 0;
-    }
-    else
-    {
-        outfitPreviewInterval = frameIntervalSlow;
-    }
-    dirtyOutfitPreview = true;
-    return hasSelectedOutfitPreview;
+    lastOutfitPreviewFrameTime = 0;
+    const uint8_t slot = outfitOptions[selectedOutfitIndex];
+    const bool locked = !(unlockMask & (1U << (slot - 1)));
+    if (!appearanceLoader.findOutfitPreview(speciesSlot, slot, locked, selectedOutfitPreview))
+        selectedOutfitPreview = {};
 }
 
-void AppearanceSelectionController::changeSelection(int delta)
+void AppearanceSelectionController::move(bool forward)
 {
-    if (!isActive())
+    if (!isActive() || outfitOptionCount == 0)
         return;
 
-    if (outfitOptionCount == 0)
-        return;
-
-    if (delta < 0)
+    if (!forward)
         selectedOutfitIndex = (selectedOutfitIndex == 0) ? (outfitOptionCount - 1) : (selectedOutfitIndex - 1);
     else
         selectedOutfitIndex = (selectedOutfitIndex + 1) % outfitOptionCount;
 
     loadSelectedOutfitPreview();
-    lastOutfitPreviewFrameTime = 0;
 }

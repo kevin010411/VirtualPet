@@ -67,7 +67,7 @@ public:
 
     Pet();
 
-    void setDefaultState();
+    void setDefaultState(uint32_t fingerprint = 0);
     bool isDead() const;
 #if ENABLE_STAT_EVENTS
     bool isRoundComplete() const;
@@ -85,7 +85,6 @@ public:
     // Saved Dead still blocks care until the existing new-life reset succeeds.
     bool evaluateDeath() { return isDead(); }
 #endif
-    void setSchemaFingerprint(uint32_t fingerprint);
     uint8_t pendingActionOutcome() const;
     void setPendingActionOutcome(uint8_t index);
 
@@ -93,6 +92,7 @@ public:
     uint8_t outfitSlot() const;
     uint32_t stageDays() const;
     void setStageDays(uint32_t value);
+    bool commitStatSnapshot(const PetStatSnapshot &snapshot, size_t count);
     bool commitPetStats(const uint32_t *customStats, size_t customStatCount);
     bool commitPetDay(const uint32_t *customStats, size_t customStatCount, uint32_t days = 1);
     PetStatSnapshot statSnapshot() const;
@@ -130,6 +130,7 @@ public:
 
 private:
     friend class ShopSession;
+    bool updateAppearanceSlot(char *text, uint8_t slot);
     PersistedPetState st = {};
 #if ENABLE_DEATH
     uint16_t deathStatMask = 0;

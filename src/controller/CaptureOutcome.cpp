@@ -4,6 +4,7 @@
 #include "controller/Game.h"
 #include "collection/CollectionGameEvent.h"
 #include "pet/Pet.h"
+#include "pet/PetBehaviorRuntimeRules.h"
 #include "resources/AssetResources.h"
 #if ENABLE_COLLECTION_CATALOG
 #include "collection/CollectionCatalog.h"
@@ -16,17 +17,9 @@ namespace
 {
 void applyDelta(const PetBehaviorConfig &config, PetStatSnapshot &values, uint8_t slot, int32_t delta)
 {
-    if (slot == CaptureAssets::stageDaysSlot)
-    {
-        const int64_t next = static_cast<int64_t>(values.stage_days) + delta;
-        values.stage_days = next < 0 ? 0 : next > Pet::kStageDaysMax ? Pet::kStageDaysMax : next;
-        return;
-    }
-
-    const auto &stat = config.stats[slot];
-    const int64_t next = static_cast<int64_t>(values.customStats[slot]) + delta;
-    values.customStats[slot] = next < stat.minValue ? stat.minValue :
-        next > stat.maxValue ? stat.maxValue : static_cast<uint32_t>(next);
+    if (slot == CaptureAssets::stageDaysSlot) slot = kStageDaysEffectSlot;
+    applyPetBehaviorEffect(config, values,
+                           {slot, PetBehaviorEffectOperation::Change, delta});
 }
 }
 
@@ -71,12 +64,7 @@ bool Game::onCaptureOutcome(CaptureAssets &assets, const CaptureAssets::Target *
         changed |= values.customStats[slot] != before.customStats[slot];
         if (values.customStats[slot] > before.customStats[slot]) gained |= 1U << slot;
     }
-    if (changed)
-    {
-        if (runtime.behavior.statCount &&
-            !capturePet.commitPetStats(values.customStats, runtime.behavior.statCount)) return false;
-        capturePet.setStageDays(values.stage_days);
-    }
+    if (changed && !capturePet.commitStatSnapshot(values, runtime.behavior.statCount)) return false;
     if (target != nullptr)
     {
         result.firstCatch = capturePet.recordFirstCapture(assets.targetFingerprint(), target->slot);

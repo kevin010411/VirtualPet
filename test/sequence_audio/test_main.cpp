@@ -10,7 +10,7 @@
 #include "display/Renderer.h"
 #include "pet/Pet.h"
 #include "pet/PetBehaviorRuntime.h"
-#include "resources/RuntimeTableBehavior.h"
+#include "../host_runtime_contract.h"
 #include "resources/detail/RuntimeTableReader.h"
 #include "platform/PowerController.h"
 
@@ -19,7 +19,7 @@ constexpr uint16_t expectedTrackedActionCount = ENABLE_COLLECTION_CATALOG ? 1 : 
 namespace
 {
 std::vector<uint8_t> pcm;
-std::vector<uint8_t> speciesPack, sharedPack;
+std::string cardRoot;
 AssetData::BundleId bundleId;
 bool outputRunning = false, amplifier = false, prepared = false;
 bool failRead = false;
@@ -53,12 +53,9 @@ void tick(AnimationController &controller, uint32_t time)
 }
 AssetData::AnimationRecord metadata(const AssetData::AnimationRef &ref, uint8_t version)
 {
-    const auto &pack = ref.shared() ? sharedPack : speciesPack;
-    HostSd::mountedData = pack.data();
-    HostSd::mountedSize = pack.size();
-    SdFat sd;
-    uint8_t scratch[512] = {};
-    BundleReader reader(&sd, scratch, sizeof(scratch));
+    SdFat sd(cardRoot.c_str());
+
+    BundleReader reader(&sd);
     assert(reader.configureBundle(bundleId));
     AssetData::AnimationRecord record;
     AssetData::AssetFrameAddress address = {ref.speciesSlot, ref.outfitSlot, ref.animationId, version, 0};
@@ -114,12 +111,11 @@ void stop(bool fade)
 }
 }
 AssetResources::AssetResources(SdFat *sd)
-    : sd_(sd), reader_(sd, readBuffer_, AssetData::kIoScratchBytes) {}
+    : sd_(sd), reader_(sd) {}
 
 Renderer::Renderer(Adafruit_ST7735 *display, AssetResources &resourceRef, SPIClass *)
     : tft(display), resources(resourceRef), state(nullptr) {}
 Renderer::~Renderer() = default;
-void Renderer::initAnimations() {}
 bool Renderer::setAnimation(const AssetData::AnimationRef &ref, uint8_t, bool) { return ref.valid(); }
 bool Renderer::ShowAnimationFrame(const AssetData::AnimationRef &ref, uint8_t, uint16_t frame,
                                  int, int, int, uint16_t, uint16_t)
@@ -143,12 +139,11 @@ int main(int argc, char **argv)
     const bool animationFixture = argc == 4 && strcmp(argv[3], "--animation") == 0;
     const bool silentFixture = argc == 4 && !animationFixture;
     if (!silentFixture) pcm = readBytes(argv[2]);
-    const auto root = std::filesystem::path(argv[1]).parent_path();
-    speciesPack = readBytes((root / "assets/species_1.data").string().c_str());
-    sharedPack = readBytes((root / "assets/shared.data").string().c_str());
+    cardRoot = std::filesystem::path(argv[1]).parent_path().string();
     bundleId = manifest(bytes).bundleId;
     RuntimeContract config = {};
-    assert(parseRuntimeTableBehavior(bytes.data(), bytes.size(), manifest(bytes), 1, 1, config));
+    SdFat card(cardRoot.c_str());
+    assert(loadFixtureContract(card, manifest(bytes), 1, 1, config));
     if (animationFixture)
     {
         const auto primary = config.behavior.idleAnimation;

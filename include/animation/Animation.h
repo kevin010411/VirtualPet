@@ -85,13 +85,7 @@ struct Animation
               unsigned long duration = 0,
               bool once = false,
               uint16_t fixedFrameIndex = 0)
-        : playbackRole(playbackRole),
-          durationMs(duration),
-          playOnce(once),
-          frameIndex(fixedFrameIndex),
-          repeatCount(1),
-          asset{},
-          versionIndex(0) {}
+        : Animation({}, duration, once, fixedFrameIndex, playbackRole) {}
 
     Animation(const AssetData::AnimationRef &animation,
               unsigned long duration,
@@ -108,9 +102,7 @@ struct Animation
 
     static Animation complete(FirmwarePlaybackRole playbackRole, uint8_t playbackCount = 1)
     {
-        Animation animation(playbackRole, 0, true);
-        animation.repeatCount = playbackCount;
-        return animation;
+        return complete({}, playbackCount, playbackRole);
     }
 
     static Animation complete(const AssetData::AnimationRef &animationRef,

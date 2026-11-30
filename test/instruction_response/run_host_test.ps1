@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param([string]$FixtureRoot, [string]$UnusedFixtureRoot, [ValidateSet('valid', 'minimum', 'weighted', 'effects', 'hard', 'nogo', 'maximum', 'mixed', 'training-modes')][string]$FixtureKind = 'valid')
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../device_fixtures.ps1')
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 Push-Location $repoRoot
 try {
@@ -14,15 +15,16 @@ try {
     & ./.pio/instruction_input_host.exe
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     if ($FixtureRoot) {
+        $FixtureRoot = Get-DeviceFixture $FixtureRoot
         $runtimeSources = @('src/resources/RuntimeTableBehavior.cpp',
             'src/resources/RuntimeTableBehaviorDecoder.cpp', 'src/resources/RuntimeTablePresentationDecoder.cpp',
             'src/resources/RuntimeTableReader.cpp',
-            'src/resources/RuntimeTableFile.cpp', 'src/appearance/RuntimeTableAppearance.cpp',
+            'src/resources/RuntimeTableFile.cpp', 'src/appearance/SdAppearanceLoader.cpp',
             'src/pet/PetBehaviorRuntimeRules.cpp', 'src/pet/RuntimeValueResolver.cpp',
-            'src/controller/StatusSetContract.cpp', 'src/controller/SystemCommandCatalog.cpp')
+            'src/controller/StatusSetContract.cpp', 'src/common/FirmwareRandom.cpp', 'src/controller/SystemCommandCatalog.cpp')
         $hasTraining = $FixtureKind -in ('mixed', 'training-modes')
         $trainingFlag = "-DENABLE_TRAINING_COURSES=$([int]$hasTraining)"
-        & g++ -std=c++17 -O1 -DENABLE_INSTRUCTION_RESPONSE=1 $trainingFlag -Itest/host_stubs -Iinclude test/instruction_response/test_export.cpp src/game/InstructionResponse.cpp @runtimeSources -o .pio/instruction_export_host.exe
+        & g++ -std=c++17 -O1 -DENABLE_INSTRUCTION_RESPONSE=1 $trainingFlag -Itest/host_stubs -Iinclude test/instruction_response/test_export.cpp src/game/InstructionResponse.cpp src/game/TrainingCourse.cpp @runtimeSources -o .pio/instruction_export_host.exe
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         & ./.pio/instruction_export_host.exe (Join-Path $FixtureRoot 'runtime.bin') $FixtureKind
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -36,8 +38,12 @@ try {
         if (-not $FixtureRoot) { throw 'UnusedFixtureRoot requires an enabled FixtureRoot for mismatch proof.' }
         & g++ -std=c++17 -O1 -DENABLE_INSTRUCTION_RESPONSE=0 -Itest/host_stubs -Iinclude test/instruction_response/test_unused.cpp @runtimeSources -o .pio/instruction_unused_host.exe
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $UnusedFixtureRoot = Get-DeviceFixture $UnusedFixtureRoot
         & ./.pio/instruction_unused_host.exe (Join-Path $UnusedFixtureRoot 'runtime.bin') (Join-Path $FixtureRoot 'runtime.bin')
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
     exit 0
-} finally { Pop-Location }
+} finally {
+    Clear-DeviceFixtures
+    Pop-Location
+}

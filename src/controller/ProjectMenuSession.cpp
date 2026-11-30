@@ -2,22 +2,6 @@
 
 #if ENABLE_PROJECT_MENUS
 #include "display/Renderer.h"
-#include "resources/AssetResources.h"
-#include "resources/detail/RuntimeTableFile.h"
-
-using namespace RuntimeTableInternal;
-
-namespace
-{
-constexpr uint8_t rowHeight = 16;
-constexpr uint8_t rowsPerPage = 10;
-
-bool readDefinition(const RuntimeTable &table, uint16_t menu, uint8_t (&record)[4])
-{
-    const Section *definitions = table.find(MenuDefinitions);
-    return definitions && readRecord(table.source, *definitions, menu, record);
-}
-}
 
 ProjectMenuSession::ProjectMenuSession(Renderer &rendererRef, AssetResources &resourcesRef,
                                        const AssetData::RuntimeManifest &manifestRef)
@@ -28,13 +12,13 @@ ProjectMenuSession::ProjectMenuSession(Renderer &rendererRef, AssetResources &re
 void ProjectMenuSession::close()
 {
     depth = 0;
-    card = kNone16;
+    card = 0xffffU;
 }
 
 bool ProjectMenuSession::pop()
 {
-    if (card != kNone16)
-        card = kNone16;
+    if (card != 0xffffU)
+        card = 0xffffU;
     else
         --depth;
     return active();
@@ -54,50 +38,36 @@ bool ProjectMenuSession::open(uint8_t menu)
 
 bool ProjectMenuSession::move(bool forward)
 {
-    if (card != kNone16) return true;
-    RuntimeTableFile file;
-    if (!file.open(resources.sdCard(), manifest)) return false;
+    return card != 0xffffU || paint(forward ? ScenePaint::Right : ScenePaint::Left);
+}
+
+bool ProjectMenuSession::paint(ScenePaint phase)
+{
     Cursor &cursor = stack[depth - 1];
-    uint8_t definition[4];
-    if (!readDefinition(file.table(), cursor.menu, definition)) return false;
-    const uint16_t count = readU16(definition + 2);
-    if (count == 0) return false;
-    cursor.position = forward ? (cursor.position + 1) % count :
-        (cursor.position == 0 ? count - 1 : cursor.position - 1);
-    return redraw(file.table());
+    current.position = cursor.position;
+    const bool ok = current.draw(renderer, resources, manifest, cursor.menu + 1, phase);
+    cursor.position = current.position;
+    return ok;
 }
 
 bool ProjectMenuSession::confirm(Entry &entry)
 {
-    RuntimeTableFile file;
-    if (!file.open(resources.sdCard(), manifest)) return false;
-    const RuntimeTable &table = file.table();
-    if (card != kNone16)
-    {
-        pop();
-        return redraw(table);
-    }
-    const Cursor &cursor = stack[depth - 1];
-    uint8_t definition[4];
-    const Section *entries = table.find(MenuEntries);
-    uint8_t row[8];
-    if (!entries || !readDefinition(table, cursor.menu, definition) ||
-        !readRecord(table.source, *entries, readU16(definition) + cursor.position, row))
-        return false;
-
-    const Kind kind = static_cast<Kind>(row[0]);
-    const uint16_t target = readU16(row + 2);
+    if (card != 0xffffU) return back();
+    if (!paint(ScenePaint::Inspect)) return false;
+    const Kind kind = static_cast<Kind>(current.action);
+    const uint16_t target = current.target;
     switch (kind)
     {
     case Kind::Back:
-        return !pop() || redraw(table);
+        return back();
     case Kind::Menu:
-        if (depth == sizeof(stack) / sizeof(stack[0])) return false;
-        stack[depth++] = {target, 0};
-        return redraw(table);
+        if (target >= 16 || depth == sizeof(stack) / sizeof(stack[0])) return false;
+        stack[depth++] = {static_cast<uint8_t>(target), 0};
+        return redraw();
     case Kind::TextCard:
+        if (!target || target > AssetData::kMaxRuntimeAnimationId) return false;
         card = target;
-        return redraw(table);
+        return redraw();
     case Kind::UserAction:
     case Kind::SystemCommand:
         entry = {kind, target};
@@ -110,40 +80,7 @@ bool ProjectMenuSession::confirm(Entry &entry)
 
 bool ProjectMenuSession::redraw()
 {
-    RuntimeTableFile file;
-    return file.open(resources.sdCard(), manifest) && redraw(file.table());
-}
-
-bool ProjectMenuSession::redraw(const RuntimeTable &table)
-{
-    if (card != kNone16) return show(table, card, 0, 0, 160);
-    const Cursor &cursor = stack[depth - 1];
-    uint8_t definition[4];
-    const Section *entries = table.find(MenuEntries);
-    if (!entries || !readDefinition(table, cursor.menu, definition)) return false;
-    const uint16_t first = readU16(definition);
-    const uint16_t count = readU16(definition + 2);
-    const uint16_t page = cursor.position - cursor.position % rowsPerPage;
-    uint8_t y = 0;
-    for (uint16_t position = page; position < count && position < page + rowsPerPage; ++position)
-    {
-        uint8_t row[8];
-        if (!readRecord(table.source, *entries, first + position, row) ||
-            !show(table, readU16(row + 4), readU16(row + 6) + (position == cursor.position),
-                  y, rowHeight))
-            return false;
-        y += rowHeight;
-    }
-    if (y < 160) renderer.clearMenuBelow(y);
-    return true;
-}
-
-bool ProjectMenuSession::show(const RuntimeTable &table, uint16_t asset, uint16_t frame,
-                              uint8_t y, uint8_t height)
-{
-    const Section *assets = table.find(AssetRefs);
-    AssetData::AnimationRef animation;
-    return assets && resolveAssetReference(table.source, *assets, asset, animation) &&
-        renderer.ShowAnimationFrame(animation, 0, frame + 1, 0, y, 12, 128, height);
+    if (card == 0xffffU) return paint(ScenePaint::Full);
+    return renderer.ShowDataFrame({0, 0, card, 0, 0}, 0, 0, 12, 128, 160);
 }
 #endif

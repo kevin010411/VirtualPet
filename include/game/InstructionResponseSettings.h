@@ -9,7 +9,7 @@ struct InstructionResponseSettings
     uint16_t answerMs = 2000;
     uint16_t feedbackMs = 500;
     uint16_t targetWeights[3] = {1, 1, 1};
-    bool hard = false;
-    bool noGoEnabled = false;
+    uint8_t hard = 0;
+    uint8_t noGoEnabled = 0;
     uint16_t typeWeights[2] = {1, 1};
 };

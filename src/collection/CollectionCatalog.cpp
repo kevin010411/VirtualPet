@@ -10,44 +10,41 @@
 
 using namespace RuntimeTableInternal;
 
+struct CollectionItemRecord
+{
+    uint8_t id, activation, firstCondition[2], conditionCount[2];
+    uint8_t icons[2][2][4], details[2][4];
+    uint8_t targetOutfit, targetSpecies, pageCounts[2][2];
+
+    __attribute__((noinline)) bool read(const RuntimeTable &table, uint16_t index)
+    {
+        const Section *items = table.find(CollectionItems);
+        return items && readRecord(table.source, *items, index, reinterpret_cast<uint8_t *>(this));
+    }
+};
+static_assert(sizeof(CollectionItemRecord) == 36, "Collection item wire size");
+
 namespace
 {
 // These shared SD/render seams are used by progress and navigation. Keep one
 // copy rather than expanding them at every call site.
 __attribute__((noinline)) bool product(const RuntimeTable &table, const uint8_t *pair,
-             AssetData::AnimationRef &ref, uint16_t &frame)
+             AssetData::AnimationRef &ref)
 {
     const Section *assets = table.find(AssetRefs);
-    frame = readU16(pair + 2);
     return assets != nullptr &&
         resolveAssetReference(table.source, *assets, readU16(pair), ref);
 }
 
 __attribute__((noinline)) bool show(Renderer &renderer, const RuntimeTable &table, const uint8_t *pair,
-          uint8_t x, uint8_t y, uint16_t width, uint16_t height, const DisplayRect *crop = nullptr)
+          uint8_t x, uint8_t y, uint16_t width, uint16_t height, const DisplayRect *crop = nullptr,
+          uint16_t frameOffset = 0)
 {
     AssetData::AnimationRef ref = {};
-    uint16_t frame = 0;
-    return product(table, pair, ref, frame) &&
-        renderer.ShowDataFrame({ref.speciesSlot, ref.outfitSlot, ref.animationId, 0, frame},
+    const uint16_t frame = static_cast<uint16_t>(readU16(pair + 2) + frameOffset);
+    return product(table, pair, ref) &&
+        renderer.ShowDataFrame(ref.frameAddress(0, frame),
                                x, y, 12, width, height, crop);
-}
-
-__attribute__((noinline)) void activationTarget(const uint8_t *item,
-                      uint8_t &speciesSlot, uint8_t &outfitSlot)
-{
-    // Export resolves both appearance modes to their final Species/Outfit pair.
-    const uint16_t target = readU16(item + 30);
-    speciesSlot = target >> 8;
-    outfitSlot = target & 255;
-}
-
-__attribute__((noinline)) bool readItem(const RuntimeTable &table, uint16_t index, uint8_t *item)
-{
-    // Record buffers are consumed only after a complete successful read; avoid
-    // emitting an unnecessary zero-fill before each streamed SD record.
-    const Section *items = table.find(CollectionItems);
-    return items != nullptr && readRecord(table.source, *items, index, item);
 }
 
 __attribute__((noinline)) bool applyGrants(const RuntimeTable &table, Pet &pet)
@@ -57,11 +54,9 @@ __attribute__((noinline)) bool applyGrants(const RuntimeTable &table, Pet &pet)
     for (uint16_t index = 0; index < items->count; ++index)
     {
         if (!pet.isCollectionOwned(index)) continue;
-        uint8_t item[36], species = 0, outfit = 0;
-        if (!readItem(table, index, item)) return false;
-        if (item[1] == 0) continue;
-        activationTarget(item, species, outfit);
-        if (species == pet.speciesSlot()) pet.unlockOutfit(outfit);
+        CollectionItemRecord item;
+        if (!item.read(table, index)) return false;
+        if (item.activation && item.targetSpecies == pet.speciesSlot()) pet.unlockOutfit(item.targetOutfit);
     }
     return true;
 }
@@ -148,7 +143,7 @@ __attribute__((noinline)) bool updateCollectionCatalog(SdFat *sd, const RuntimeT
     const Section *order = table.find(CollectionUnlockOrder);
     // Catalog loading already bounds item count to the 64 ownership slots.
     uint8_t orderedSlots[64];
-    if (order && !table.source.readAt(table.source.context, order->offset, orderedSlots, items->count))
+    if (order && !table.source.read(order->offset, orderedSlots, items->count))
         return false;
     bool acquired;
     do
@@ -165,13 +160,13 @@ __attribute__((noinline)) bool updateCollectionCatalog(SdFat *sd, const RuntimeT
 #if ENABLE_COLLECTION_GAME_EVENTS
             if (config.collection.captureOnlyMask & (uint64_t(1) << index)) continue;
 #endif
-            uint8_t item[36];
-            if (!readItem(table, index, item)) return false;
+            CollectionItemRecord item;
+            if (!item.read(table, index)) return false;
             bool matches = true;
-            for (uint16_t clause = 0; clause < readU16(item + 4); ++clause)
+            for (uint16_t clause = 0; clause < readU16(item.conditionCount); ++clause)
             {
                 uint8_t condition[18];
-                if (!readRecord(table.source, *conditions, readU16(item + 2) + clause, condition)) return false;
+                if (!readRecord(table.source, *conditions, readU16(item.firstCondition) + clause, condition)) return false;
                 const uint8_t source = condition[0];
 #if ENABLE_COLLECTION_GAME_EVENTS
                 if (source == 22)
@@ -342,211 +337,70 @@ bool CollectionCatalog::start()
     if (!file.open(resources.sdCard(), config.assetManifest) || !header(file.table(), cfg)) return false;
     AssetData::AnimationRef ref = {};
     AssetData::AnimationRecord chrome = {};
-    uint16_t frame = 0;
-    if (!product(file.table(), cfg + 4, ref, frame) || !resources.resolveAnimation(ref, 0, chrome))
+    if (!product(file.table(), cfg + 4, ref) || !resources.resolveAnimation(ref, 0, chrome))
         return false;
-    backgroundBands = chrome.frameCount > 3;
-    count = static_cast<uint8_t>(readU16(cfg + 16));
-    cards = file.table().find(CollectionCards) != nullptr;
+    cursor.position = file.table().find(CollectionCards) ? 1 : 0;
     opened = true;
     targetSpecies = targetOutfit = 0;
     detail = false;
     detailPage = 0;
-    focus = cards ? 1 : 0;
-    page = 0;
     return redraw();
 }
 
-uint8_t CollectionCatalog::lastCell() const
+bool CollectionCatalog::drawDetail(const RuntimeTable &table, const CollectionItemRecord &item)
 {
-    const uint8_t remaining = count - page * 15;
-    return remaining < 15 ? remaining : 15;
-}
-
-__attribute__((noinline)) bool CollectionCatalog::drawCell(const RuntimeTable &table, uint8_t cell,
-                                                           bool selected, const DisplayRect *crop)
-{
-    const uint8_t x = (cell % 4) * 32;
-    const uint8_t y = (cell / 4) * 32;
-    if (cell == 0)
-    {
-        uint8_t cfg[24];
-        return header(table, cfg) && show(renderer, table, cfg + (selected ? 12 : 8), x, y, 32, 32);
-    }
-    const uint8_t slot = page * 15 + cell - 1;
-    if (slot >= count) return true;
-    uint8_t item[36];
-    return readItem(table, slot, item) &&
-        show(renderer, table, item + 6 + (pet.isCollectionOwned(slot) ? 8 : 0) +
-             (selected ? 4 : 0), x, y, 32, 32, crop);
-}
-
-bool CollectionCatalog::drawDetail(const RuntimeTable &table, uint8_t *item)
-{
-    const uint8_t slot = page * 15 + focus - 1;
-    uint8_t *pair = item + (pet.isCollectionOwned(slot) ? 26 : 22);
-    const uint16_t frame = readU16(pair + 2) + detailPage;
-    pair[2] = frame & 255;
-    pair[3] = frame >> 8;
-    return show(renderer, table, pair, 0, 112, 128, 48);
-}
-
-bool CollectionCatalog::restoreBackground(const RuntimeTable &table, const uint8_t *cfg, DisplayRect rect)
-{
-    if (!backgroundBands) return show(renderer, table, cfg + 4, 0, 0, 128, 160, &rect);
-
-    const bool detailBand = rect.y >= 112;
-    const uint8_t top = detailBand ? 112 : (rect.y / 32) * 32;
-    const uint8_t height = detailBand ? 48 : 32;
-    const uint8_t pair[] = {cfg[4], cfg[5], static_cast<uint8_t>(detailBand ? 7 : 3 + top / 32), 0};
-    rect.y -= top;
-    const bool wholeBand = rect.w == 128 && rect.h == height;
-    return show(renderer, table, pair, 0, top, 128, height, wholeBand ? nullptr : &rect);
-}
-
-bool CollectionCatalog::restoreDetail(const RuntimeTable &table)
-{
-    if (cards)
-    {
-        uint8_t item[36];
-        const DisplayRect band{0, 112, 128, 48};
-        return readItem(table, focus - 1, item) &&
-            show(renderer, table, item + 14, 0, 0, 128, 160, &band);
-    }
-    uint8_t cfg[24];
-    if (!header(table, cfg)) return false;
-    const uint8_t last = lastCell();
-    if (last < 12) return restoreBackground(table, cfg, {0, 112, 128, 48});
-
-    const DisplayRect lowerHalf{0, 16, 32, 16};
-    for (uint8_t cell = 12; cell <= last; ++cell)
-        if (!drawCell(table, cell, cell == focus, &lowerHalf)) return false;
-    const uint8_t usedWidth = (last - 11) * 32;
-    if (usedWidth < 128 && !restoreBackground(table, cfg,
-        {usedWidth, 112, static_cast<uint8_t>(128 - usedWidth), 16})) return false;
-    return restoreBackground(table, cfg, {0, 128, 128, 32});
+    return show(renderer, table, item.details[pet.isCollectionOwned(cursor.target)], 0, 112, 128, 48, nullptr, detailPage);
 }
 
 bool CollectionCatalog::redraw()
 {
     if (!opened) return true;
+    if (!cursor.draw(renderer, resources, config.assetManifest, 0, ScenePaint::Full, &pet)) return false;
+    if (!detail) return true;
     RuntimeTableFile file;
-    uint8_t cfg[24];
-    if (!file.open(resources.sdCard(), config.assetManifest) || !header(file.table(), cfg)) return false;
-    if (cards)
-    {
-        if (focus == 0)
-        {
-            const uint8_t back[] = {cfg[4], cfg[5], 8, 0};
-            return show(renderer, file.table(), back, 0, 0, 128, 160);
-        }
-        const uint8_t slot = focus - 1;
-        uint8_t item[36];
-        return readItem(file.table(), slot, item) &&
-            show(renderer, file.table(), item + (pet.isCollectionOwned(slot) ? 14 : 6), 0, 0, 128, 160) &&
-            (!detail || drawDetail(file.table(), item));
-    }
-    if (!show(renderer, file.table(), cfg + 4, 0, 0, 128, 160)) return false;
-    for (uint8_t cell = 0; cell <= lastCell(); ++cell)
-        if (!drawCell(file.table(), cell, cell == focus)) return false;
-    if (detail)
-    {
-        uint8_t item[36];
-        const uint8_t slot = page * 15 + focus - 1;
-        return readItem(file.table(), slot, item) && drawDetail(file.table(), item);
-    }
-    return true;
+    CollectionItemRecord item;
+    return file.open(resources.sdCard(), config.assetManifest) &&
+           item.read(file.table(), cursor.target) && drawDetail(file.table(), item);
 }
 
 bool CollectionCatalog::move(bool right)
 {
-    if (detail) return true;
-    if (cards)
-    {
-        if (right) focus = focus == count ? 0 : focus + 1;
-        else focus = focus == 0 ? count : focus - 1;
-        return redraw();
-    }
-    const uint8_t previous = focus;
-    const uint8_t previousPage = page;
-    const uint8_t last = lastCell();
-    if (right && focus == last)
-    {
-        page = (page + 1) % ((count + 14) / 15);
-        focus = 0;
-    }
-    else if (!right && focus == 0)
-    {
-        page = page == 0 ? (count - 1) / 15 : page - 1;
-        focus = lastCell();
-    }
-    else focus = right ? focus + 1 : focus - 1;
-    RuntimeTableFile file;
-    if (!file.open(resources.sdCard(), config.assetManifest)) return false;
-    const auto &table = file.table();
-    if (page == previousPage)
-        return drawCell(table, previous, false) && drawCell(table, focus, true);
-
-    if ((previous == 0) != (focus == 0) && !drawCell(table, 0, focus == 0)) return false;
-    const uint8_t currentLast = lastCell();
-    for (uint8_t cell = 1; cell <= currentLast; ++cell)
-        if (!drawCell(table, cell, cell == focus)) return false;
-    if (currentLast >= last) return true;
-
-    uint8_t cfg[24];
-    if (!header(table, cfg)) return false;
-    // Clear only cells vacated on the shorter page, one strip per grid row.
-    for (uint8_t cell = currentLast + 1; cell <= last;)
-    {
-        const uint8_t x = (cell % 4) * 32;
-        uint8_t cells = 4 - cell % 4;
-        if (cells > last - cell + 1) cells = last - cell + 1;
-        if (!restoreBackground(table, cfg, {x, static_cast<uint8_t>(cell / 4 * 32),
-                                            static_cast<uint8_t>(cells * 32), 32})) return false;
-        cell += cells;
-    }
-    return true;
+    return detail || cursor.draw(renderer, resources, config.assetManifest, 0, right ? ScenePaint::Right : ScenePaint::Left, &pet);
 }
 
 bool CollectionCatalog::confirm()
 {
+    if (!detail && cursor.target == 255) { exit(); return true; }
+    const uint8_t slot = cursor.target;
+    RuntimeTableFile file;
+    CollectionItemRecord item;
+    if (!file.open(resources.sdCard(), config.assetManifest) || !item.read(file.table(), slot)) return false;
+    const RuntimeTable &table = file.table();
+    const bool owned = pet.isCollectionOwned(slot);
+    const uint16_t pages = readU16(item.pageCounts[owned]);
     if (detail)
     {
-        RuntimeTableFile file;
-        uint8_t item[36];
-        if (!file.open(resources.sdCard(), config.assetManifest) ||
-            !readItem(file.table(), page * 15 + focus - 1, item)) return false;
-        const uint16_t pages = readU16(item + (pet.isCollectionOwned(page * 15 + focus - 1) ? 34 : 32));
-        if (++detailPage < pages) return drawDetail(file.table(), item);
-        detail = false; detailPage = 0;
-        const uint8_t slot = page * 15 + focus - 1;
-        if (pet.isCollectionOwned(slot))
+        if (++detailPage < pages) return drawDetail(table, item);
+        detail = false;
+        detailPage = 0;
+        if (owned)
         {
-            if (!selectReplay(file.table(), slot)) return false;
+            if (!selectReplay(table, slot)) return false;
             if (replayAnimation.valid()) return true;
         }
-        return restoreDetail(file.table());
+        return cursor.draw(renderer, resources, config.assetManifest, 0, ScenePaint::Restore, &pet);
     }
-    if (focus == 0) { exit(); return true; }
-    const uint8_t slot = page * 15 + focus - 1;
-    RuntimeTableFile file;
-    uint8_t item[36];
-    if (!file.open(resources.sdCard(), config.assetManifest) ||
-        !readItem(file.table(), slot, item)) return false;
-    if (pet.isCollectionOwned(slot))
+    if (owned && item.activation)
     {
-        if (item[1] != 0)
-        {
-            activationTarget(item, targetSpecies, targetOutfit);
-            exit();
-            return true;
-        }
+        targetSpecies = item.targetSpecies;
+        targetOutfit = item.targetOutfit;
+        exit();
+        return true;
     }
-    if (readU16(item + (pet.isCollectionOwned(slot) ? 34 : 32)) == 0)
-        return !pet.isCollectionOwned(slot) || selectReplay(file.table(), slot);
+    if (!pages) return !owned || selectReplay(table, slot);
     detailPage = 0;
     detail = true;
-    return drawDetail(file.table(), item);
+    return drawDetail(table, item);
 }
 
 bool CollectionCatalog::selectReplay(const RuntimeTable &table, uint8_t slot)

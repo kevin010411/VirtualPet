@@ -1,7 +1,6 @@
 #include "pet/Pet.h"
 
 #include <string.h>
-#include "common/CanonicalDecimal.h"
 
 namespace
 {
@@ -16,28 +15,22 @@ constexpr uint32_t kStatEventMask = 0x1ffUL << kStatEventShift;
 
 uint8_t parseAppearanceSlot(const char *text)
 {
-    uint32_t value = 0;
-    if (!CanonicalDecimal::parseUnsigned(text, UINT8_MAX, value, false))
-        return 0;
-    return static_cast<uint8_t>(value);
+    if (*text == '0') return 0;
+    uint16_t value = 0;
+    for (; *text >= '0' && *text <= '9'; ++text)
+    {
+        value = value * 10 + (*text - '0');
+        if (value > UINT8_MAX) return 0;
+    }
+    return *text == '\0' ? static_cast<uint8_t>(value) : 0;
 }
 
-bool writeAppearanceSlot(char *destination, size_t destinationSize, uint8_t slot)
+template <typename Progress>
+bool resetProgressFor(uint32_t fingerprint, uint32_t &savedFingerprint, Progress &progress)
 {
-    if (destination == nullptr || slot == 0)
-        return false;
-    char reversed[3] = {};
-    size_t digitCount = 0;
-    do
-    {
-        reversed[digitCount++] = static_cast<char>('0' + (slot % 10U));
-        slot = static_cast<uint8_t>(slot / 10U);
-    } while (slot != 0);
-    if (digitCount >= destinationSize)
-        return false;
-    for (size_t index = 0; index < digitCount; ++index)
-        destination[index] = reversed[digitCount - index - 1U];
-    destination[digitCount] = '\0';
+    if (fingerprint == savedFingerprint) return false;
+    savedFingerprint = fingerprint;
+    memset(&progress, 0, sizeof(progress));
     return true;
 }
 } // namespace
@@ -77,11 +70,7 @@ void Pet::retainCollectionFrom(const PersistedPetState &previous)
 bool Pet::recordFirstCapture(uint32_t fingerprint, uint8_t slot)
 {
     if (fingerprint == 0) return false;
-    if (st.captureTargetFingerprint != fingerprint)
-    {
-        st.captureTargetFingerprint = fingerprint;
-        st.captureSeenMask = 0;
-    }
+    resetProgressFor(fingerprint, st.captureTargetFingerprint, st.captureSeenMask);
     const uint64_t bit = 1ULL << slot;
     if ((st.captureSeenMask & bit) != 0) return false;
     st.captureSeenMask |= bit;
@@ -105,10 +94,7 @@ bool Pet::evaluateDeath()
 
 bool Pet::configureTrackedActions(uint32_t fingerprint)
 {
-    if (st.trackedActionFingerprint == fingerprint) return false;
-    st.trackedActionFingerprint = fingerprint;
-    resetActionCounts();
-    return true;
+    return resetProgressFor(fingerprint, st.trackedActionFingerprint, st.actionCounts);
 }
 
 void Pet::resetActionCounts() { memset(st.actionCounts, 0, sizeof(st.actionCounts)); }
@@ -120,11 +106,7 @@ void Pet::incrementActionCount(uint8_t slot)
 
 bool Pet::configureCollection(uint32_t fingerprint)
 {
-    if (st.collectionFingerprint == fingerprint)
-        return false;
-    st.collectionFingerprint = fingerprint;
-    st.collectionMask = 0;
-    return true;
+    return resetProgressFor(fingerprint, st.collectionFingerprint, st.collectionMask);
 }
 
 bool Pet::isCollectionOwned(uint8_t slot) const
@@ -140,10 +122,7 @@ void Pet::acquireCollection(uint8_t slot)
 #if ENABLE_COLLECTION_GAME_EVENTS
 bool Pet::configureCollectionProgress(uint32_t fingerprint)
 {
-    if (st.collectionProgressFingerprint == fingerprint) return false;
-    st.collectionProgressFingerprint = fingerprint;
-    memset(st.collectionProgress, 0, sizeof(st.collectionProgress));
-    return true;
+    return resetProgressFor(fingerprint, st.collectionProgressFingerprint, st.collectionProgress);
 }
 
 uint32_t Pet::collectionProgress(uint8_t slot) const
@@ -159,48 +138,36 @@ void Pet::setCollectionProgress(uint8_t slot, uint32_t value)
 
 bool Pet::commitPetDay(const uint32_t *customStats, size_t customStatCount, uint32_t days)
 {
-    if (isDead()) return false;
-    if (customStats == nullptr || customStatCount == 0 || customStatCount > kPetCustomStatCount)
+    if (isDead() || !customStats || !customStatCount || customStatCount > kPetCustomStatCount)
         return false;
-
     const uint32_t remaining = st.stage_days < kStageDaysMax ? kStageDaysMax - st.stage_days : 0;
-    const uint32_t nextStageDays = days >= remaining ? kStageDaysMax : st.stage_days + days;
-    st.stage_days = nextStageDays;
-    return commitPetStats(customStats, customStatCount);
-}
-
-bool Pet::commitPetStats(const uint32_t *customStats, size_t customStatCount)
-{
-    if (isDead()) return false;
-    if (customStats == nullptr || customStatCount == 0 || customStatCount > kPetCustomStatCount)
-        return false;
-
+    st.stage_days = days >= remaining ? kStageDaysMax : st.stage_days + days;
     for (size_t index = 0; index < customStatCount; ++index)
         st.customStats[index] = customStats[index];
     evaluateDeath();
     return true;
 }
 
-void Pet::setDefaultState()
+bool Pet::commitStatSnapshot(const PetStatSnapshot &snapshot, size_t count)
+{
+    if (count && !commitPetStats(snapshot.customStats, count)) return false;
+    setStageDays(snapshot.stage_days);
+    return true;
+}
+
+bool Pet::commitPetStats(const uint32_t *customStats, size_t customStatCount)
+{
+    return commitPetDay(customStats, customStatCount, 0);
+}
+
+void Pet::setDefaultState(uint32_t fingerprint)
 {
     st = {};
     st.magic = kPetStateMagic;
     st.version = kPetStateVersion;
-    st.sequence = 0;
-    st.schemaFingerprint = 0;
+    st.schemaFingerprint = fingerprint;
     strcpy(st.speciesSlotText, "1");
     strcpy(st.outfitSlotText, "1");
-    st.stage_days = 0;
-    for (size_t i = 0; i < PetStatSnapshot::kCustomStatCount; ++i)
-        st.customStats[i] = 0;
-    st.flowFlags = 0;
-    st.outfitUnlockMask = 0;
-    st.crc32 = 0;
-}
-
-void Pet::setSchemaFingerprint(uint32_t fingerprint)
-{
-    st.schemaFingerprint = fingerprint;
 }
 
 const PersistedPetState &Pet::persistentState() const
@@ -251,8 +218,7 @@ PetStatSnapshot Pet::statSnapshot() const
     snapshot.stage_days = st.stage_days;
     snapshot.speciesSlot = speciesSlot();
     snapshot.outfitSlot = outfitSlot();
-    for (size_t i = 0; i < PetStatSnapshot::kCustomStatCount; ++i)
-        snapshot.customStats[i] = st.customStats[i];
+    memcpy(snapshot.customStats, st.customStats, sizeof(snapshot.customStats));
     return snapshot;
 }
 
@@ -275,15 +241,27 @@ bool Pet::setCustomStat(uint8_t index, uint32_t value)
     return true;
 }
 
+bool Pet::updateAppearanceSlot(char *text, uint8_t slot)
+{
+    char digits[4];
+    char *first = digits + sizeof(digits) - 1;
+    *first = '\0';
+    do
+    {
+        *--first = static_cast<char>('0' + slot % 10);
+        slot /= 10;
+    } while (slot);
+    if (strcmp(text, first) == 0) return false;
+    strcpy(text, first);
+    resetActionCounts();
+    return true;
+}
+
 bool Pet::setSpeciesSlot(uint8_t slot)
 {
-    char text[sizeof(st.speciesSlotText)] = {};
-    if (!writeAppearanceSlot(text, sizeof(text), slot))
-        return false;
-    if (strcmp(st.speciesSlotText, text) != 0)
+    if (!slot) return false;
+    if (updateAppearanceSlot(st.speciesSlotText, slot))
     {
-        strcpy(st.speciesSlotText, text);
-        resetActionCounts();
         st.stage_days = 0;
         st.outfitUnlockMask = 0;
     }
@@ -292,11 +270,8 @@ bool Pet::setSpeciesSlot(uint8_t slot)
 
 bool Pet::setOutfitSlot(uint8_t slot)
 {
-    char text[sizeof(st.outfitSlotText)] = {};
-    if (!writeAppearanceSlot(text, sizeof(text), slot))
-        return false;
-    if (strcmp(st.outfitSlotText, text) != 0) resetActionCounts();
-    strcpy(st.outfitSlotText, text);
+    if (!slot) return false;
+    updateAppearanceSlot(st.outfitSlotText, slot);
     return true;
 }
 
@@ -366,8 +341,6 @@ bool Pet::restoreState(const PersistedPetState &state)
         return false;
 
     st = state;
-    st.version = kPetStateVersion;
-    if (st.stage_days > kStageDaysMax)
-        st.stage_days = kStageDaysMax;
+    setStageDays(state.stage_days);
     return true;
 }

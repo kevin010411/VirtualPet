@@ -2,6 +2,7 @@
 #define CAPTURE_ASSETS_H
 
 #include <stdint.h>
+#include <stddef.h>
 #include <SdFat.h>
 
 class CaptureAssets
@@ -55,7 +56,7 @@ public:
         uint8_t startY;
         uint8_t depth;
         uint8_t timerX, timerY;
-        bool pauseReading;
+        uint8_t pauseReading;
     };
 
     struct Card
@@ -70,15 +71,15 @@ public:
         int16_t points;
         uint8_t x, y, width, height;
         uint8_t speed, hitWidth, hitHeight;
-        bool facesLeft;
+        uint8_t facesLeft;
         uint8_t slot, group, collection;
     };
 
     ~CaptureAssets();
     bool open(SdFat *sd, uint8_t artworkSpeciesSlot = 0);
     void close();
-    const Scene &scene() const { return scene_; }
-    uint32_t targetFingerprint() const { return targetFingerprint_; }
+    const Scene &scene() const { return data_.scene; }
+    uint32_t targetFingerprint() const { return data_.targetFingerprint; }
     bool pickTarget(Target &target, uint8_t excludedSlot);
     bool readGroup(uint8_t slot, Group &group);
     bool readEffect(uint16_t index, Effect &effect);
@@ -89,19 +90,21 @@ public:
 
 private:
     static constexpr uint8_t maxTargets = 64;
+    static constexpr uint8_t prefixBytes = 24;
+    bool readScene();
     bool read(uint32_t offset, void *destination, size_t size);
     SdBaseFile file_;
-    Scene scene_ = {};
-    uint32_t backgroundOffset_ = 0;
-    uint32_t groupsOffset_ = 0;
-    uint32_t effectsOffset_ = 0;
-    uint32_t cardDirectory_ = 0;
-    uint32_t targetFingerprint_ = 0;
-    uint8_t headerSize_ = 0;
-    uint8_t targetSize_ = 0;
-    uint8_t weights_[maxTargets] = {};
-    uint8_t targetCount_ = 0;
-    uint16_t totalWeight_ = 0;
+    struct Directory
+    {
+        Scene scene;
+        uint32_t groups, effects, background, cards, targetFingerprint;
+        uint16_t totalWeight;
+        uint8_t targetCount, weights[maxTargets], groupCount;
+        uint16_t effectCount;
+    } data_ = {};
+    static_assert(sizeof(Directory) == 128 && offsetof(Directory, groups) == 36 &&
+                  offsetof(Directory, weights) == 59 && offsetof(Directory, effectCount) == 124,
+                  "Capture directory layout differs from the SD contract.");
 };
 
 #endif

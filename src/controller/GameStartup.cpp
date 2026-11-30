@@ -4,7 +4,6 @@
 #include "animation/AnimationController.h"
 #include "controller/CommandController.h"
 #include "display/LayoutRenderer.h"
-#include "controller/MinigameController.h"
 #if ENABLE_APPEARANCE_SELECTION
 #include "appearance/AppearanceSelectionController.h"
 #endif
@@ -28,8 +27,7 @@ bool Game::prepare_game()
         return false;
     initialized = false;
     cheatEvolutionPending = false;
-    if (runtimeLoadState == RuntimeLoadState::Failed ||
-        !petSession.prepare())
+    if (!petSession.prepare(runtime, *petBehaviorRuntime))
     {
         enterFatalState();
         return false;
@@ -91,12 +89,7 @@ bool Game::finish_setup_game()
     }
 
     layout->setCommandsVisible(!pet.isDead());
-    if (!layout->syncPlayback(pet.statSnapshot()))
-    {
-        enterRuntimeFatal();
-        return false;
-    }
-    if (resources.firstAssetDataError() != AssetData::BundleError::None)
+    if (!layout->syncPlayback(pet.statSnapshot()) || resources.firstAssetDataError() != AssetData::BundleError::None)
     {
         enterRuntimeFatal();
         return false;
@@ -119,7 +112,7 @@ bool Game::finish_setup_game()
 
 bool Game::resetPet()
 {
-    if (runtimeLoadState != RuntimeLoadState::Ready || flow.is(AppStage::FatalError))
+    if (petSession.state() != PetSession::State::Ready || flow.is(AppStage::FatalError))
         return false;
     const bool wasDead = pet.isDead();
     initialized = false;
@@ -128,10 +121,10 @@ bool Game::resetPet()
     if (flow.is(AppStage::Collection)) enterCommand();
 #endif
     cheatEvolutionPending = false;
-    evolution->cancel();
-    flow.endEvolution();
+    evolutionPhase = EvolutionPhase::Idle;
+    flow.resume(AppOverlay::Evolution);
     pendingFirstStartCompletion = false;
-    const AppearanceChangeResult resetResult = petSession.reset();
+    const AppearanceChangeResult resetResult = petSession.reset(runtime, *petBehaviorRuntime);
     if (resetResult != AppearanceChangeResult::Applied)
     {
         if (resetResult == AppearanceChangeResult::ConfigurationFailed ||

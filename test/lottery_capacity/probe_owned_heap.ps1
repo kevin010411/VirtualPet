@@ -22,30 +22,27 @@ $rendererState = [regex]::Match($rendererSource, '(?ms)^struct Renderer::Animati
 if (-not $rendererState) { throw 'Renderer state definition was not found.' }
 $gameHeader = Get-Content -LiteralPath "$sourcePath/include/controller/Game.h" -Raw
 $controllerMembers = @{
-    heap_animation='animations'; heap_evolution='evolution'; heap_behavior='petBehaviorRuntime'
-    heap_executor='commandExecutor'; heap_commands='commands'; heap_layout='layout'
-    heap_catalog='collectionCatalog'; heap_appearance='appearanceSelection'; heap_minigame='minigame'
+    heap_animation='animations'; heap_behavior='petBehaviorRuntime'
+    heap_commands='commands'; heap_layout='layout'
+    heap_catalog='collectionCatalog'; heap_appearance='appearanceSelection'; heap_minigame='games'
 }
 @"
 #include "display/Renderer.h"
 #include "display/FrameDecoder.h"
 #include <stddef.h>
 #include "animation/AnimationController.h"
-#include "appearance/EvolutionController.h"
 #include "pet/PetBehaviorRuntime.h"
-#include "controller/CommandExecutor.h"
+#include "controller/CommandController.h"
 #include "display/LayoutRenderer.h"
 #include "collection/CollectionCatalog.h"
 #include "appearance/AppearanceSelectionController.h"
-#include "controller/MinigameController.h"
+#include "game/Minigames.h"
 $rendererState
 char layout_renderer_alignment[alignof(Renderer::AnimationState)];
 char layout_line_buffer_offset[offsetof(Renderer::AnimationState, lineBuffer)];
 char heap_renderer[sizeof(Renderer::AnimationState)];
 char heap_animation[sizeof(AnimationController)];
-char heap_evolution[sizeof(EvolutionController)];
 char heap_behavior[sizeof(PetBehaviorRuntime)];
-char heap_executor[sizeof(CommandExecutor)];
 char heap_commands[sizeof(CommandController)];
 char heap_layout[sizeof(LayoutRenderer)];
 #if ENABLE_COLLECTION_CATALOG
@@ -54,8 +51,8 @@ char heap_catalog[sizeof(CollectionCatalog)];
 #if ENABLE_APPEARANCE_SELECTION
 char heap_appearance[sizeof(AppearanceSelectionController)];
 #endif
-#if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE
-char heap_minigame[sizeof(MinigameController)];
+#if ENABLE_GUESS_GAME || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
+char heap_minigame[sizeof(Minigames)];
 #endif
 "@ | Set-Content -LiteralPath $probe -Encoding utf8
 foreach ($measurement in $measurements) {

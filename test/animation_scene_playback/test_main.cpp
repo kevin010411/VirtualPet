@@ -10,8 +10,7 @@
 #include "controller/CommandController.h"
 #include "pet/PetBehaviorTypes.h"
 #include "pet/Pet.h"
-#include "pet/Pet.h"
-#include "resources/RuntimeTableBehavior.h"
+#include "../host_runtime_contract.h"
 #include "display/Renderer.h"
 #include "display/LayoutRenderer.h"
 
@@ -136,24 +135,19 @@ bool sameBundleId(const BundleId &left, const BundleId &right)
     return true;
 }
 
-bool animationReferenceExists(BundleReader &, const AnimationRef &, uint8_t)
+bool animationReferenceExists(BundleReader &, const AnimationRef &, uint8_t, AnimationRecord *record)
 {
+    if (record) { record->frameCount = 1; record->frameMs = 600; }
     return true;
 }
 } // namespace AssetData
 
-BundleReader::BundleReader(SdFat *sd, uint8_t *scratch, size_t scratchSize)
-    : sd_(sd), scratch_(scratch), scratchSize_(scratchSize)
-{
-}
-
 AssetResources::AssetResources(SdFat *sd)
-    : sd_(sd), reader_(sd, readBuffer_, AssetData::kIoScratchBytes) {}
+    : sd_(sd), reader_(sd) {}
 
 Renderer::Renderer(Adafruit_ST7735 *display, AssetResources &resourceRef, SPIClass *pixelSpi)
     : tft(display), resources(resourceRef), pixelSpi(pixelSpi), state(nullptr) {}
 Renderer::~Renderer() = default;
-void Renderer::initAnimations() {}
 void Renderer::setAnimationArea(uint8_t, uint8_t, uint8_t, uint8_t) {}
 void AssetResources::recordAssetDataErrorResource(const char *) {}
 bool Renderer::setAnimation(
@@ -416,16 +410,21 @@ int main(int argc, char **argv)
     }
     assert(argc == 3);
     const std::vector<uint8_t> runtimeFixture = readFixture(argv[1]);
-    const std::vector<uint8_t> packFixture = readFixture(argv[2]);
+    SdFat sd(argv[2]);
     RuntimeContract config = {};
-    assert(parseRuntimeTableBehavior(runtimeFixture.data(), runtimeFixture.size(),
-                                     fixtureManifest(runtimeFixture), 1, 1, config));
+
+    BundleReader reader(&sd);
+    const auto manifest = fixtureManifest(runtimeFixture);
+    assert(reader.configureBundle(manifest.bundleId));
+    assert(loadFixtureRecords(sd, manifest, 1, 1, config));
     assert(config.layout.layoutUnselected.shared() && config.layout.layoutUnselected.valid());
     assert(config.layout.layoutSelected.shared() && config.layout.layoutSelected.valid());
-    assert(packFixture.size() >= 112);
-    assert(packFixture[12] == AssetData::kPackKindSpecies);
-    fixtureLayoutIds[0] = packFixture[92];
-    fixtureLayoutIds[1] = packFixture[108];
+    for (uint8_t version = 0; version < 2; ++version)
+    {
+        AssetData::AnimationRecord record;
+        assert(reader.resolveAnimation({1, 1, 1, version, 0}, record));
+        fixtureLayoutIds[version] = record.layoutId;
+    }
     assert(fixtureLayoutIds[0] == 0 && fixtureLayoutIds[1] == 1);
     config.buttons.buttons[1] = config.buttons.buttons[0];
 

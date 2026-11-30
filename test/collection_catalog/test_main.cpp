@@ -9,9 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "controller/Game.h"
-#if ENABLE_PROJECT_MENUS
 #include "controller/CommandController.h"
-#endif
 #include "appearance/SdAppearanceLoader.h"
 #include "display/Renderer.h"
 #include "pet/Pet.h"
@@ -23,7 +21,6 @@
 #include "resources/detail/RuntimeTableFile.h"
 #include "common/FirmwareRandom.h"
 #include "collection/CollectionCatalog.h"
-#include "appearance/RuntimeTableAppearance.h"
 
 unsigned long hostMillis = 0;
 
@@ -58,7 +55,7 @@ static void verifyRuntimeDirectoryCache(SdFat &sd)
     RuntimeTableFile first;
     assert(first.open(&sd, manifest));
     const auto start = sd.readsAt(path, firstEntry);
-    const auto *stats = first.table().find(PetStats);
+    const auto *stats = first.table().find(DevicePetStats);
     assert(stats && stats->count);
     const auto headerReads = sd.readsAt(path, 0);
     RuntimeTableFile cached;
@@ -78,13 +75,16 @@ static void verifyRuntimeDirectoryCache(SdFat &sd)
 
     // A different directory on the same card, with a same-size envelope.
     sd.corrupt(path, 28); // Bundle identity
+    sd.corrupt(path, 12); // Different first-start capability in the new header.
     RuntimeTableFile replaced;
     assert(!replaced.open(&sd, manifest));
     AssetData::RuntimeManifest replacement = {};
     assert(loadRuntimeManifest(&sd, replacement));
     RuntimeTableFile switched;
     assert(switched.open(&sd, replacement) && sd.readsAt(path, firstEntry) == start + 3);
-    assert(AssetData::sameBundleId(first.table().bundleId, manifest.bundleId));
+    assert(!replacement.matches(manifest));
+    assert((first.table().featureFlags ^ switched.table().featureFlags) == 0x80);
+    sd.corrupt(path, 12);
     sd.corrupt(path, 28);
     RuntimeTableFile restored;
     assert(restored.open(&sd, manifest) && sd.readsAt(path, firstEntry) == start + 4);
@@ -148,7 +148,7 @@ static void verifyTransactions()
     {
         SdFat sd;
         Pet pet;
-        pet.setSchemaFingerprint(123);
+        pet.setDefaultState(123);
         pet.setCustomStat(0, 17); pet.setStageDays(9);
         pet.configureCollection(456); pet.acquireCollection(63);
         pet.configureTrackedActions(789); pet.incrementActionCount(7);
@@ -169,7 +169,7 @@ static void verifyTransactions()
         assert(memcmp(&committed, &recovered.persistentState(), sizeof(committed)) == 0);
     }
     SdFat sd;
-    Pet pet; pet.setSchemaFingerprint(123); pet.configureCollection(456);
+    Pet pet; pet.setDefaultState(123); pet.configureCollection(456);
     pet.configureTrackedActions(789); pet.acquireCollection(0);
     pet.setCustomStat(0, 17); pet.incrementActionCount(0);
     PetStorage storage(&sd); assert(storage.save(pet));
@@ -184,6 +184,44 @@ static void verifyTransactions()
     Pet rejected; PetStorage noValidSlot(&sd); assert(!noValidSlot.load(rejected, 123));
     assert(!sd.exists("/state_a.bin") && !sd.exists("/state_b.bin"));
     printf("[PASS] Production A/B writer: all %zu truncation boundaries, failed sync, CRC fallback and both-corrupt discard recover whole snapshots\n", sizeof(PersistedPetState) + 1);
+}
+
+static void verifySceneReadFailures(SdFat &sd, Renderer &renderer, AssetResources &resources, const Pet &pet)
+{
+    using namespace RuntimeTableInternal;
+    constexpr char path[] = "/scenes.data";
+    auto input = sd.open(path, FILE_READ);
+    std::vector<uint8_t> image(input.fileSize());
+    assert(input.read(image.data(), image.size()) == static_cast<int>(image.size()));
+    AssetData::RuntimeManifest manifest;
+    assert(loadRuntimeManifest(&sd, manifest));
+    SceneCursor cursor;
+    const auto draw = [&] { return cursor.draw(renderer, resources, manifest, 0, ScenePaint::Full, &pet); };
+    assert(draw());
+    const uint32_t roots = readU32(image.data() + 20), nodes = readU32(image.data() + 24);
+    const uint32_t plans = readU32(image.data() + 28), refs = readU32(image.data() + 32);
+    const uint32_t brushes = readU32(image.data() + 36);
+    const uint32_t node = nodes + 11 * readU16(image.data() + roots);
+    const uint32_t plan = plans + 3 * readU16(image.data() + node);
+    const uint32_t first = refs + 2 * readU16(image.data() + plan);
+    const uint32_t brush = brushes + 18 * readU16(image.data() + first);
+    for (uint32_t offset : {0U, 20U, roots, node, plan, first, brush})
+    {
+        sd.failReadAt(path, offset);
+        assert(!draw());
+        sd.failReadAt(path, static_cast<size_t>(-1));
+        assert(draw());
+    }
+    sd.corrupt(path, 4);
+    assert(!draw());
+    sd.corrupt(path, 4);
+    auto damaged = image;
+    damaged[brush + 14] = 255;
+    sd.seedReadOnly(path, damaged);
+    assert(!draw());
+    sd.seedReadOnly(path, image);
+    assert(draw());
+    puts("[PASS] Scene navigation rejects torn reads, mismatched media and invalid crops, then recovers");
 }
 
 static void verify64Grid(Game &game, Pet &pet, Adafruit_ST7735 &display, bool twoPages = false)
@@ -320,18 +358,20 @@ static void verifyCatchUpCollectionWindow(const std::filesystem::path &root)
     config.behavior.stats[1] = {true, 0, 0, 100, 0};
     config.behavior.petStateCount = 0;
     config.behavior.deathEnabled = false;
-    PetBehaviorStatValues state = {};
-    state.values[0] = 100;
+    PetStatSnapshot state = {};
+    state.customStats[0] = 100;
     PetBehaviorDailyChangePauses pauses = {};
     Pet pet;
+    SdAppearanceLoader loader(&sd);
+    loader.configureRuntimeContract(config.table.assetManifest, config.behavior);
     uint32_t remaining = 100, batches = 0;
     while (remaining)
     {
         uint32_t days = 0;
-        assert(runtimeTableCatchUpDays(&sd, config.table.assetManifest, config.behavior, state, pauses, remaining, days));
+        assert(loader.catchUpDays(config.behavior, state, pauses, remaining, days));
         if (batches == 0) assert(days == 5);
         applyPetBehaviorDailyChanges(config.behavior, state, pauses, days);
-        assert(pet.commitPetDay(state.values, kPetBehaviorSlotCount, days));
+        assert(pet.commitPetDay(state.customStats, kPetBehaviorSlotCount, days));
         bool changed = false;
         assert(evaluateCollectionCatalog(&sd, config.table, pet, changed));
         if (batches == 0) assert(pet.isCollectionOwned(0) && pet.customStat(0) == 95);
@@ -514,7 +554,18 @@ int main(int argc, char **argv)
         assert(pet.customStat(2) == 0 && storage.lastSaveSequence() == exhaustedSequence);
         tick(game, 100000);
         assert(pet.stageDays() == 0);
-        for (int i = 0; i < 4; ++i) game.OnRightKey();
+        RuntimeContract config = {};
+        assert(loadRuntimeContract(&sd, pet.speciesSlot(), pet.outfitSlot(), config));
+        CommandController buttons;
+        buttons.configure(config.buttons, config.layout);
+        buttons.resetSelection();
+        for (int step = 0; step < buttons.commandCount() &&
+             buttons.selectedCommand().kind != CommandResultKind::AdvanceDay; ++step)
+        {
+            buttons.next();
+            game.OnRightKey();
+        }
+        assert(buttons.selectedCommand().kind == CommandResultKind::AdvanceDay);
         sd.limitWrite(12, 0, 0);
         game.OnConfirmKey();
         assert(pet.stageDays() == 0 && pet.customStat(2) == 0);
@@ -539,7 +590,7 @@ int main(int argc, char **argv)
         game.OnRightKey();
         FirmwareRandom::seed(1); // First item-side sample is Right.
         game.OnConfirmKey();
-        tick(game, 51); // The real MinigameController enters WaitingInput.
+        tick(game, 51); // The guess game enters WaitingInput.
         const uint32_t before = storage.lastSaveSequence();
         game.OnRightKey(); // Round=10, then final=20 in the same dispatch.
         assert(pet.customStat(0) == 20);
@@ -792,6 +843,7 @@ int main(int argc, char **argv)
     }
     if (argc == 3 && (strcmp(argv[2], "grid64") == 0 || strcmp(argv[2], "pages64") == 0))
     {
+        verifySceneReadFailures(sd, renderer, resources, pet);
         verify64Grid(game, pet, display, strcmp(argv[2], "pages64") == 0);
         return 0;
     }

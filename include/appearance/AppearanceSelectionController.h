@@ -5,19 +5,17 @@
 #include "appearance/AppearanceLoader.h"
 
 class Renderer;
-class AssetResources;
 class LayoutRenderer;
 
 class AppearanceSelectionController
 {
 public:
-    AppearanceSelectionController(Renderer &renderer, AssetResources &resources, AppearanceLoader &appearanceLoader,
+    AppearanceSelectionController(Renderer &renderer, AppearanceLoader &appearanceLoader,
                                   LayoutRenderer &layout);
 
     bool start(uint8_t speciesSlot, uint8_t currentOutfitSlot, uint8_t unlockMask);
     bool isActive() const;
-    void onLeft();
-    void onRight();
+    void move(bool forward);
     bool onConfirm(uint8_t &selectedOutfitSlot, bool &requiresUnlock);
     void exit();
     void requestFullRedraw();
@@ -25,10 +23,8 @@ public:
 
 private:
     static constexpr size_t maxOutfitOptions = 8;
-    static constexpr unsigned long frameIntervalSlow = 600;
 
     Renderer &renderer;
-    AssetResources &resources;
     AppearanceLoader &appearanceLoader;
     LayoutRenderer &layout;
     bool selectingOutfit = false;
@@ -38,15 +34,11 @@ private:
     size_t outfitOptionCount = 0;
     size_t selectedOutfitIndex = 0;
     OutfitPreview selectedOutfitPreview = {};
-    bool hasSelectedOutfitPreview = false;
     uint16_t outfitPreviewFrame = 1;
-    unsigned long outfitPreviewInterval = frameIntervalSlow;
     unsigned long lastOutfitPreviewFrameTime = 0;
-    bool dirtyOutfitPreview = false;
 
-    bool loadSelectedOutfitPreview();
+    void loadSelectedOutfitPreview();
     bool preparePreviewLayout();
-    void changeSelection(int delta);
 };
 
 #endif // APPEARANCE_SELECTION_CONTROLLER_H

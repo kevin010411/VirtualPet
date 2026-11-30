@@ -7,9 +7,10 @@
 // Binary contracts use SdFat's base file type directly.  The Arduino File
 // facade inherits Stream and retains String/numeric conversion helpers even
 // though the firmware only needs exact binary reads.
-inline int readSdBinary(SdBaseFile &file, void *destination, size_t size)
+inline bool readSdAt(SdBaseFile &file, uint32_t offset, void *destination, size_t size)
 {
-    return file.read(destination, size);
+    return destination != nullptr && file.seekSet(offset) &&
+           file.read(destination, size) == static_cast<int>(size);
 }
 
 #endif // SD_BINARY_READ_H

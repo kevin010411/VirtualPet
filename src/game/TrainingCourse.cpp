@@ -1,50 +1,48 @@
-#include "game/TrainingCourse.h"
+#include "game/InstructionResponse.h"
 
 #if ENABLE_TRAINING_COURSES
-void TrainingCourse::start(const TrainingCourseSettings &configuration, RandomBelow source)
+void InstructionResponse::startCourse(const TrainingCourseSettings &configuration, RandomBelow source)
 {
-    settings = configuration;
-    random = source;
-    completed = score = shown = 0;
+    courseSettings = configuration;
+    begin(source);
+    score = shown = 0;
     recentChoices = 0;
-    lastCorrect = exiting = armed = inputPending = false;
-    heldButtons = 7;
+    armed = false;
     remainingTools = 0;
-    results = 0;
-    if (settings.mode == TrainingMode::OrderedMemory)
+    if (courseSettings.mode == TrainingMode::OrderedMemory)
     {
-        for (uint8_t index = 0; index < settings.rounds; ++index)
-            sequence[index] = index < 3 && settings.rounds >= 3 ? index : random(3);
-        for (uint8_t length = settings.rounds; length > 1; --length)
+        for (uint8_t index = 0; index < courseSettings.rounds; ++index)
+            sequence[index] = index < 3 && courseSettings.rounds >= 3 ? index : random(3);
+        for (uint8_t length = courseSettings.rounds; length > 1; --length)
         {
             const auto index = random(length);
             const auto flag = sequence[index];
             sequence[index] = sequence[length - 1];
             sequence[length - 1] = flag;
         }
-        enter(Phase::Prompt, sequence[0], settings.cueMs);
+        enter(Phase::Prompt, sequence[0], courseSettings.cueMs);
         return;
     }
     beginQuestion();
 }
 
-void TrainingCourse::enter(Phase next, uint8_t nextFrame, uint16_t duration)
+void InstructionResponse::enter(Phase next, uint8_t nextFrame, uint16_t duration)
 {
-    phase = next;
+    state = next;
     frame = nextFrame;
     interval = duration;
     redraw = true;
 }
 
-void TrainingCourse::beginQuestion()
+void InstructionResponse::beginQuestion()
 {
-    if (settings.mode == TrainingMode::Timing)
+    if (courseSettings.mode == TrainingMode::Timing)
     {
         frame = 0;
-        enter(Phase::Prompt, frame, inCue() ? settings.cueMs : settings.frameMs + random(260));
+        enter(Phase::Prompt, frame, inCue() ? courseSettings.cueMs : courseSettings.frameMs + random(260));
         return;
     }
-    const uint8_t toolCount = settings.frameCount / 3;
+    const uint8_t toolCount = courseSettings.frameCount / 3;
     if (!remainingTools) remainingTools = (1U << toolCount) - 1;
     uint8_t count = 0;
     for (uint8_t tool = 0; tool < toolCount; ++tool)
@@ -58,34 +56,15 @@ void TrainingCourse::beginQuestion()
     enter(Phase::Answer, tool * 3 + targetPosition);
 }
 
-void TrainingCourse::ready(uint32_t now)
+void InstructionResponse::courseInput(uint8_t pressed, uint32_t now)
 {
-    redraw = false;
-    began = now;
-}
-
-void TrainingCourse::input(uint8_t held, uint8_t pressed, uint32_t now)
-{
-    heldButtons = held;
-    if ((held & 5) == 5)
-    {
-        if (!exiting) exitBegan = now;
-        exiting = true;
-        return;
-    }
-    if (exiting)
-    {
-        if (now - exitBegan >= 1000) cancel();
-        exiting = false;
-        return;
-    }
     if (redraw || !armed) return;
-    if (settings.mode == TrainingMode::Timing && phase == Phase::Prompt && pressed == 2)
+    if (courseSettings.mode == TrainingMode::Timing && state == Phase::Prompt && pressed == 2)
         answer(inCue() && !expired(now));
-    else if (phase == Phase::Answer && (pressed == 1 || pressed == 2 || pressed == 4))
+    else if (state == Phase::Answer && (pressed == 1 || pressed == 2 || pressed == 4))
     {
         const uint8_t choice = pressed == 4 ? 2 : pressed >> 1;
-        if (settings.mode == TrainingMode::Matching)
+        if (courseSettings.mode == TrainingMode::Matching)
             answer(choice == targetPosition);
         else
         {
@@ -95,77 +74,56 @@ void TrainingCourse::input(uint8_t held, uint8_t pressed, uint32_t now)
     }
 }
 
-void TrainingCourse::answer(bool hit)
+void InstructionResponse::answer(bool correct)
 {
-    lastCorrect = hit;
-    if (hit)
-    {
-        results |= 1UL << completed;
-        ++score;
-    }
-    ++completed;
+    recordAnswer(correct);
+    if (correct) ++score;
     enter(Phase::Feedback, frame, 280);
 }
 
-void TrainingCourse::update(uint32_t now)
+void InstructionResponse::updateCourse(uint32_t now)
 {
-    if (!active()) return;
-    if (exiting)
-    {
-        if (now - exitBegan >= 1000 &&
-            !(inputPending && (pendingRaw & 5) != 5 && pendingAt - exitBegan < 1000))
-            cancel();
-        return;
-    }
     if (!armed && !heldButtons && !inputPending)
     {
         armed = true;
         began = now;
     }
     if (redraw || !armed || !expired(now) || inputPending) return;
-    switch (phase)
+    switch (state)
     {
     case Phase::Prompt:
-        if (settings.mode == TrainingMode::Timing)
+        if (courseSettings.mode == TrainingMode::Timing)
         {
-            if (frame + 1 == settings.frameCount)
+            if (frame + 1 == courseSettings.frameCount)
                 answer(false);
             else
             {
                 ++frame;
-                enter(Phase::Prompt, frame, inCue() ? settings.cueMs : settings.frameMs);
+                enter(Phase::Prompt, frame, inCue() ? courseSettings.cueMs : courseSettings.frameMs);
             }
         }
         else if (frame != 4)
-            enter(Phase::Prompt, 4, settings.frameMs);
-        else if (++shown == settings.rounds)
+            enter(Phase::Prompt, 4, courseSettings.frameMs);
+        else if (++shown == courseSettings.rounds)
             enter(Phase::Answer, 3);
         else
-            enter(Phase::Prompt, sequence[shown], settings.cueMs);
+            enter(Phase::Prompt, sequence[shown], courseSettings.cueMs);
         break;
     case Phase::Feedback:
         if (heldButtons) break;
-        if (completed == settings.rounds)
+        if (completed == courseSettings.rounds)
             enter(Phase::Result, frame, 1400);
-        else if (settings.mode == TrainingMode::OrderedMemory)
+        else if (courseSettings.mode == TrainingMode::OrderedMemory)
             enter(Phase::Answer, 3);
         else
             beginQuestion();
         break;
     case Phase::Result:
-        phase = Phase::Finished;
+        state = Phase::Finished;
         break;
     default:
         break;
     }
 }
 
-bool TrainingCourse::consumeCompletion(uint32_t &mask, uint8_t &count)
-{
-    if (phase != Phase::Finished) return false;
-    mask = results;
-    count = completed;
-    phase = Phase::Cancelled;
-    return true;
-}
 #endif

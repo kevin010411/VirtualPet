@@ -3,9 +3,7 @@
 
 #include "animation/AnimationController.h"
 #include "controller/CommandController.h"
-#include "controller/CommandExecutor.h"
 #include "display/LayoutRenderer.h"
-#include "controller/MinigameController.h"
 #if ENABLE_APPEARANCE_SELECTION
 #include "appearance/AppearanceSelectionController.h"
 #endif
@@ -17,11 +15,6 @@
 #endif
 
 #if ENABLE_SHOP
-void Game::redrawShop()
-{
-    if (!shop.redraw()) enterRuntimeFatal();
-}
-
 void Game::finishShopPlayback(bool restoreDisplay)
 {
     if (shopEvolutionPending)
@@ -38,14 +31,31 @@ void Game::finishShopPlayback(bool restoreDisplay)
         flow.enter(AppStage::Shop);
         restoreDisplay |= result == EvolutionResult::Failed;
     }
-    if (restoreDisplay) redrawShop();
+    if (restoreDisplay && !shop.redraw()) enterRuntimeFatal();
 }
 #endif
 
-#if ENABLE_PROJECT_MENUS
-void Game::redrawProjectMenu()
+#if ENABLE_SHOP || ENABLE_COLLECTION_CATALOG
+bool Game::startForegroundPlayback(AssetData::AnimationRef reference, uint8_t version)
 {
-    if (!projectMenu.redraw()) enterRuntimeFatal();
+    Animation animation = Animation::complete(reference);
+    animation.versionIndex = version;
+    if (animations->replace(AnimationSequence(&animation, 1)) == PlaybackResult::Accepted) return true;
+    enterRuntimeFatal();
+    return false;
+}
+
+bool Game::tickForegroundPlayback()
+{
+    if (tickPlayback(millis()).result == PlaybackResult::PlaybackFailed)
+    {
+        enterRuntimeFatal();
+        return false;
+    }
+    if (animations->hasFinitePlayback()) return false;
+    foregroundPlayback = false;
+    animations->cancelAll();
+    return true;
 }
 #endif
 
@@ -54,49 +64,23 @@ bool Game::updateExclusiveForeground()
 #if ENABLE_STAT_EVENTS
     if (presentStatEvents(millis())) return true;
 #endif
-#if ENABLE_SHOP
-    if (flow.is(AppStage::Shop))
+    if (!flow.holdsPetClock()) return false;
+#if ENABLE_SHOP || ENABLE_COLLECTION_CATALOG
+    if (foregroundPlayback)
     {
-        if (shopPlayback)
-        {
-            const PlaybackTickResult playback = tickPlayback(millis());
-            if (playback.result == PlaybackResult::PlaybackFailed)
-                enterRuntimeFatal();
-            else if (!animations->hasFinitePlayback())
-            {
-                shopPlayback = false;
-                animations->cancelAll();
-                finishShopPlayback(true);
-            }
-        }
-        else if (shopEvolutionPending)
-            finishShopPlayback();
-        return true;
-    }
+        if (!tickForegroundPlayback()) return true;
+#if ENABLE_SHOP
+        if (flow.is(AppStage::Shop)) { finishShopPlayback(true); return true; }
 #endif
 #if ENABLE_COLLECTION_CATALOG
-    if (flow.is(AppStage::Collection))
-    {
-        if (collectionReplayPlaying)
-        {
-            if (tickPlayback(millis()).result == PlaybackResult::PlaybackFailed)
-            { enterRuntimeFatal(); return true; }
-            if (!animations->hasFinitePlayback())
-            {
-                collectionReplayPlaying = false;
-                animations->cancelAll();
-                if (!collectionCatalog->redraw()) enterRuntimeFatal();
-            }
-        }
-        return true;
+        if (!collectionCatalog->redraw()) enterRuntimeFatal();
+#endif
     }
+#if ENABLE_SHOP
+    else if (flow.is(AppStage::Shop) && shopEvolutionPending) finishShopPlayback();
 #endif
-#if ENABLE_PROJECT_MENUS
-    if (flow.is(AppStage::Menu)) return true;
 #endif
-
-
-    return false;
+    return true;
 }
 
 void Game::requestFullRedraw()
@@ -116,7 +100,7 @@ void Game::redrawForeground(RedrawMode mode)
 #if ENABLE_CAPTURE_GAME
     if (isCaptureActive())
     {
-        minigame->redrawCapture();
+        games->capture.redraw();
         return;
     }
 #endif
@@ -125,15 +109,23 @@ void Game::redrawForeground(RedrawMode mode)
 #endif
     if (mode == RedrawMode::Deferred) dirtySelect = true;
 #if ENABLE_PROJECT_MENUS
-    if (flow.is(AppStage::Menu)) { redrawProjectMenu(); return; }
+    if (flow.is(AppStage::Menu))
+    {
+        if (!projectMenu.redraw()) enterRuntimeFatal();
+        return;
+    }
 #endif
 #if ENABLE_SHOP
-    if (flow.is(AppStage::Shop) && !shopPlayback) { redrawShop(); return; }
+    if (flow.is(AppStage::Shop) && !foregroundPlayback)
+    {
+        if (!shop.redraw()) enterRuntimeFatal();
+        return;
+    }
 #endif
 #if ENABLE_COLLECTION_CATALOG
     if (flow.is(AppStage::Collection))
     {
-        if (collectionReplayPlaying) animations->requestFullRedraw();
+        if (foregroundPlayback) animations->requestFullRedraw();
         else if (!collectionCatalog->redraw()) enterRuntimeFatal();
         return;
     }
@@ -147,37 +139,36 @@ void Game::redrawForeground(RedrawMode mode)
         return;
     }
 
-    const unsigned long now = millis();
+    renderActiveFrame(millis(), true);
+}
+
+void Game::renderActiveFrame(unsigned long now, bool wake)
+{
 #if ENABLE_APPEARANCE_SELECTION
     if (flow.is(AppStage::Appearance))
     {
-        // A STOP wake redraw of the chooser must not resume base music behind it.
+        // A STOP wake must not resume base music behind the appearance chooser.
         layout->updateValues(pet.statSnapshot());
-        appearanceSelection->requestFullRedraw();
+        if (wake) appearanceSelection->requestFullRedraw();
         appearanceSelection->render(now);
-        dirtySelect = false;
-        return;
+        if (wake) { dirtySelect = false; return; }
     }
+    else
 #endif
-
-    // Repaint the entire animation area even when an animation frame was already
-    // considered current before STOP mode.
-    animations->requestFullRedraw();
-    const PlaybackTickResult playbackResult = tickPlayback(now);
-    if (!completePlaybackTick(playbackResult))
-        return;
-
-#if ENABLE_APPEARANCE_SELECTION
-    if (flow.is(AppStage::Appearance))
     {
-        appearanceSelection->requestFullRedraw();
-        appearanceSelection->render(now);
-    }
+        if (wake) animations->requestFullRedraw();
+        if (!completePlaybackTick(tickPlayback(now))) return;
+#if ENABLE_APPEARANCE_SELECTION
+        if (wake && flow.is(AppStage::Appearance))
+        {
+            appearanceSelection->requestFullRedraw();
+            appearanceSelection->render(now);
+        }
 #endif
-
-    layout->updateValues(pet.statSnapshot());
+        layout->updateValues(pet.statSnapshot());
+    }
+    if (!wake && dirtySelect) layout->drawSelection();
     dirtySelect = false;
-
 #if ENABLE_DEBUG
     renderer.renderDebugOverlay();
 #endif
@@ -185,20 +176,16 @@ void Game::redrawForeground(RedrawMode mode)
 
 bool Game::hasTransientAnimation() const
 {
-#if ENABLE_STAT_EVENTS
-    if (statEventPageCount || committedEvolution.speciesSlot) return true;
-#endif
+    if (hasQueuedStatEvents()) return true;
     return animations->isBusy();
 }
 
 bool Game::preventsIdleSleep() const
 {
 #if ENABLE_CAPTURE_GAME
-    if (isCaptureActive() && minigame->captureClockRunning()) return true;
+    if (isCaptureActive() && games->capture.clockRunning()) return true;
 #endif
-#if ENABLE_STAT_EVENTS
-    if (statEventPageCount || committedEvolution.speciesSlot) return true;
-#endif
+    if (hasQueuedStatEvents()) return true;
 #if ENABLE_INSTRUCTION_RESPONSE
     if (capturesInstructionInput()) return true;
 #endif
@@ -208,12 +195,12 @@ bool Game::preventsIdleSleep() const
 #if ENABLE_CAPTURE_GAME
 bool Game::isCaptureActive() const
 {
-    return flow.is(AppStage::Minigame) && minigame->capturesScreen();
+    return flow.is(AppStage::Capture) && games->capture.active();
 }
 
 void Game::OnCaptureCancel()
 {
-    if (isCaptureActive()) minigame->reset();
+    if (isCaptureActive()) resetMinigames();
 }
 #endif
 
@@ -230,18 +217,18 @@ void Game::startBatteryAnimation()
 #if ENABLE_INSTRUCTION_RESPONSE
     if (capturesInstructionInput())
     {
-        minigame->reset();
+        resetMinigames();
         enterCommand();
         layout->begin();
         synchronizePlaybackClock();
     }
 #endif
 #if ENABLE_SHOP
-    if (flow.is(AppStage::Shop)) shopPlayback = false;
+    if (flow.is(AppStage::Shop)) foregroundPlayback = false;
 #endif
-    evolution->cancel();
-    flow.endEvolution();
-    flow.enterBattery();
+    evolutionPhase = EvolutionPhase::Idle;
+    flow.resume(AppOverlay::Evolution);
+    flow.suspend(AppOverlay::Battery);
     animations->startBatteryAnimation();
     handlePlaybackResult(tickPlayback(millis()).result);
 }
@@ -250,7 +237,7 @@ void Game::endBatteryAnimation()
 {
     if (!initialized)
         return;
-    flow.leaveBattery();
+    flow.resume(AppOverlay::Battery);
     requestFullRedraw();
 }
 
@@ -264,113 +251,44 @@ void Game::updateBatteryAnimation(unsigned long now)
 #endif
 }
 
-void Game::OnLeftKey()
+void Game::handleKey(ForegroundKey key)
 {
-    routeDirectionKey(KeyDirection::Left);
-}
-
-void Game::OnRightKey()
-{
-    routeDirectionKey(KeyDirection::Right);
-}
-
-void Game::routeDirectionKey(KeyDirection direction)
-{
+    if (!initialized) return;
+    const bool confirm = key == ForegroundKey::Confirm;
+    const bool forward = key == ForegroundKey::Next;
 #if ENABLE_STAT_EVENTS
-    if (isRoundComplete() || statEventPageCount || committedEvolution.speciesSlot) return;
-#endif
-    if (initialized && pet.isDead()) { OnDeathKey(); return; }
-    if (pet.pendingActionOutcome() != UINT8_MAX) return;
-    // Menu selection does not mutate pet values. Keep it responsive while
-    // historical days settle; minigame decisions still wait for catch-up.
-    if (!initialized || (hasPendingTime() && !flow.allowsMenuNavigation()))
+    if (hasQueuedStatEvents()) return;
+    if (isRoundComplete())
+    {
+        if (confirm) resetPet();
         return;
+    }
+#endif
+    if (pet.isDead()) { OnDeathKey(); return; }
+    if (pet.pendingActionOutcome() != UINT8_MAX) return;
+    if (hasPendingTime())
+    {
+        // Navigation stays responsive during catch-up. Confirm may only replace command playback.
+        if (confirm && !(flow.is(AppStage::Command) && animations->isBusy())) return;
+        if (!confirm && !flow.allowsMenuNavigation()) return;
+    }
     switch (flow.stage())
     {
 #if ENABLE_PROJECT_MENUS
     case AppStage::Menu:
-    {
-        if (!projectMenu.move(direction == KeyDirection::Right)) enterRuntimeFatal();
+        if (confirm) confirmProjectMenu();
+        else if (!projectMenu.move(forward)) enterRuntimeFatal();
         return;
-    }
 #endif
 #if ENABLE_SHOP
     case AppStage::Shop:
     {
-        if (!shopPlayback && !shopEvolutionPending && !shop.move(direction == KeyDirection::Right)) enterRuntimeFatal();
-        return;
-    }
-#endif
-#if ENABLE_COLLECTION_CATALOG
-    case AppStage::Collection:
-    {
-        if (collectionReplayPlaying) return;
-        if (!collectionCatalog->move(direction == KeyDirection::Right)) enterRuntimeFatal();
-        return;
-    }
-#endif
-#if ENABLE_APPEARANCE_SELECTION
-    case AppStage::Appearance:
-    {
-        if (direction == KeyDirection::Left)
-            appearanceSelection->onLeft();
-        else
-            appearanceSelection->onRight();
-        return;
-    }
-#endif
-
-#if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
-    case AppStage::Minigame:
-    {
-        if (direction == KeyDirection::Left)
-            minigame->onLeft();
-        else
-            minigame->onRight();
-        return;
-    }
-#endif
-
-    case AppStage::Command:
-    {
-        if (direction == KeyDirection::Left)
-            commands->prev();
-        else
-            commands->next();
-        dirtySelect = true;
-        return;
-    }
-    default:
-        return;
-    }
-}
-
-void Game::OnConfirmKey()
-{
-#if ENABLE_STAT_EVENTS
-    if (statEventPageCount || committedEvolution.speciesSlot) return;
-    if (initialized && isRoundComplete()) { resetPet(); return; }
-#endif
-    if (initialized && pet.isDead()) { OnDeathKey(); return; }
-    if (pet.pendingActionOutcome() != UINT8_MAX) return;
-    // Command playback itself postpones day boundaries. Keep replacement
-    // responsive while it plays; idle RTC catch-up still precedes new actions.
-    if (!initialized || (hasPendingTime() &&
-        !(flow.is(AppStage::Command) && animations->isBusy())))
-        return;
-    switch (flow.stage())
-    {
-#if ENABLE_PROJECT_MENUS
-    case AppStage::Menu:
-    {
-        confirmProjectMenu();
-        return;
-    }
-#endif
-#if ENABLE_SHOP
-    case AppStage::Shop:
-    {
-        if (shopPlayback || shopEvolutionPending) return;
+        if (foregroundPlayback || shopEvolutionPending) return;
+        if (!confirm)
+        {
+            if (!shop.move(forward)) enterRuntimeFatal();
+            return;
+        }
         const uint32_t previousDays = pet.stageDays();
         AssetData::AnimationRef animation = {};
         if (!shop.confirm(animation)) { enterRuntimeFatal(); return; }
@@ -378,20 +296,12 @@ void Game::OnConfirmKey()
         shopEvolutionPending = pet.stageDays() != previousDays;
         if (!shop.active())
         {
-            leaveStaticForeground();
-            refreshBaseAnimation();
-            requestFullRedraw();
+            leaveStaticForeground(true);
         }
         else if (animation.valid())
         {
-            const Animation use = Animation::complete(animation);
-            if (animations->replace(AnimationSequence(&use, 1)) != PlaybackResult::Accepted)
-                enterRuntimeFatal();
-            else
-            {
-                animations->requestFullRedraw();
-                shopPlayback = true;
-            }
+            foregroundPlayback = startForegroundPlayback(animation);
+            if (foregroundPlayback) animations->requestFullRedraw();
         }
         else if (shopEvolutionPending)
             finishShopPlayback();
@@ -401,9 +311,14 @@ void Game::OnConfirmKey()
 #if ENABLE_COLLECTION_CATALOG
     case AppStage::Collection:
     {
-        if (collectionReplayPlaying)
+        if (!confirm)
         {
-            collectionReplayPlaying = false;
+            if (!foregroundPlayback && !collectionCatalog->move(forward)) enterRuntimeFatal();
+            return;
+        }
+        if (foregroundPlayback)
+        {
+            foregroundPlayback = false;
             animations->cancelAll();
             if (!collectionCatalog->redraw()) enterRuntimeFatal();
             return;
@@ -413,11 +328,7 @@ void Game::OnConfirmKey()
         uint8_t version = 0;
         if (collectionCatalog->takeReplay(replay, version))
         {
-            Animation animation = Animation::complete(replay);
-            animation.versionIndex = version;
-            if (animations->replace(AnimationSequence(&animation, 1)) != PlaybackResult::Accepted)
-            { enterRuntimeFatal(); return; }
-            collectionReplayPlaying = true;
+            foregroundPlayback = startForegroundPlayback(replay, version);
             return;
         }
         if (!collectionCatalog->active())
@@ -425,7 +336,7 @@ void Game::OnConfirmKey()
             uint8_t species = 0, outfit = 0;
             if (collectionCatalog->takeActivation(species, outfit))
             {
-                const AppearanceChangeResult result = appearanceChanges.applyCollectionTarget(species, outfit);
+                const AppearanceChangeResult result = petSession.changeSpecies(species, outfit, PetSession::SpeciesChange::Collection);
                 if (enterDeathIfNeeded()) return;
                 if (result == AppearanceChangeResult::ConfigurationFailed ||
                     result == AppearanceChangeResult::UnlockFailed ||
@@ -439,12 +350,11 @@ void Game::OnConfirmKey()
             if (projectMenu.active())
             {
                 flow.enter(AppStage::Menu);
-                redrawProjectMenu();
+                if (!projectMenu.redraw()) enterRuntimeFatal();
                 return;
             }
 #endif
-            leaveStaticForeground();
-            requestFullRedraw();
+            leaveStaticForeground(false);
         }
         return;
     }
@@ -452,6 +362,7 @@ void Game::OnConfirmKey()
 #if ENABLE_APPEARANCE_SELECTION
     case AppStage::Appearance:
     {
+        if (!confirm) { appearanceSelection->move(forward); return; }
         uint8_t selectedOutfit = 0;
         bool requiresUnlock = false;
         const bool confirmed = appearanceSelection->onConfirm(selectedOutfit, requiresUnlock);
@@ -459,7 +370,7 @@ void Game::OnConfirmKey()
         if (confirmed)
         {
             const AppearanceChangeResult result =
-                appearanceChanges.applyOutfit(selectedOutfit, requiresUnlock);
+                petSession.applyOutfit(selectedOutfit, requiresUnlock);
             if (enterDeathIfNeeded()) return;
             if (result == AppearanceChangeResult::Applied)
             {
@@ -478,11 +389,25 @@ void Game::OnConfirmKey()
     }
 #endif
 
-#if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
-    case AppStage::Minigame:
+#if ENABLE_GUESS_GAME
+    case AppStage::Guess:
     {
+        if (!confirm) chooseGuess(forward);
+        else if (games->guess.phase != GuessPhase::Finished)
+        {
+            animations->cancelAll();
+            games->guess.phase = GuessPhase::Cancel;
+            games->guess.began = millis();
+        }
+        return;
+    }
+#endif
+#if ENABLE_CAPTURE_GAME
+    case AppStage::Capture:
+    {
+        if (!confirm) { games->capture.move(forward ? 1 : -1); return; }
         const uint32_t previousDays = pet.stageDays();
-        minigame->onConfirm();
+        games->capture.confirm();
         cheatEvolutionPending |= pet.stageDays() != previousDays;
         return;
     }
@@ -490,12 +415,13 @@ void Game::OnConfirmKey()
 
     case AppStage::Command:
     {
-        const uint32_t previousDays = pet.stageDays();
-        const CommandResult result = commandExecutor->execute(*commands);
-        if (result.kind == CommandResultKind::UserAction)
-            cheatEvolutionPending |= pet.stageDays() != previousDays;
-        handleCommandResult(result);
-        synchronizePlaybackClock();
+        if (!confirm)
+        {
+            commands->move(forward);
+            dirtySelect = true;
+            return;
+        }
+        executeCommand(commands->selectedCommand());
         return;
     }
     default:
@@ -514,30 +440,16 @@ void Game::confirmProjectMenu()
     }
     if (!projectMenu.active())
     {
-        finishProjectMenu();
+        leaveStaticForeground(true);
         return;
     }
-    CommandResult result;
-    const uint32_t previousDays = pet.stageDays();
     if (entry.kind == ProjectMenuSession::Kind::UserAction)
-        result = commandExecutor->executeUserAction(static_cast<uint8_t>(entry.target));
+        executeCommand({CommandResultKind::UserAction, static_cast<uint8_t>(entry.target)});
     else if (entry.kind == ProjectMenuSession::Kind::SystemCommand)
-        result = commandExecutor->executeSystemCommand(static_cast<RuntimeSystemCommandId>(entry.target));
-    else
-        return;
-    if (result.kind == CommandResultKind::UserAction)
-        cheatEvolutionPending |= pet.stageDays() != previousDays;
-
-    if (result.kind == CommandResultKind::Collection || result.kind == CommandResultKind::None)
     {
-        handleCommandResult(result);
-        return;
+        const auto *command = findCompiledSystemCommand(static_cast<RuntimeSystemCommandId>(entry.target));
+        executeCommand(command ? *command : CommandBinding{});
     }
-    projectMenu.close();
-    enterCommand();
-    handleCommandResult(result);
-    requestFullRedraw();
-    synchronizePlaybackClock();
 }
 
 void Game::OnProjectMenuBack()
@@ -546,15 +458,9 @@ void Game::OnProjectMenuBack()
     if (!projectMenu.back())
         enterRuntimeFatal();
     else if (!projectMenu.active())
-        finishProjectMenu();
+        leaveStaticForeground(true);
 }
 
-void Game::finishProjectMenu()
-{
-    leaveStaticForeground();
-    refreshBaseAnimation();
-    requestFullRedraw();
-}
 #endif
 
 bool Game::foregroundHoldsPetClock() const
@@ -567,28 +473,21 @@ bool Game::foregroundHoldsPetClock() const
 
 void Game::synchronizePlaybackClock()
 {
-    if (pet.pendingActionOutcome() != UINT8_MAX)
-    {
-        petClock.pause(latestRtcSeconds);
-        return;
-    }
+    if (pet.pendingActionOutcome() != UINT8_MAX
 #if ENABLE_CAPTURE_GAME
-    if (isCaptureActive())
-    {
-        petClock.pause(latestRtcSeconds);
-        return;
-    }
+        || isCaptureActive()
 #endif
 #if ENABLE_STAT_EVENTS
-    if (isRoundComplete() || statEventPageCount || committedEvolution.speciesSlot)
+        || isRoundComplete() || hasQueuedStatEvents()
+#endif
+    )
     {
         petClock.pause(latestRtcSeconds);
         return;
     }
-#endif
     if (!(flow.is(AppStage::Command) || flow.is(AppStage::Appearance) || flow.is(AppStage::Evolution))
 #if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
-        && !(flow.is(AppStage::Minigame) && minigame->pausesPetTime())
+        && !flow.is(AppStage::Predict) && !flow.is(AppStage::Instruction)
 #endif
     ) return;
 #if ENABLE_INSTRUCTION_RESPONSE
@@ -609,40 +508,42 @@ void Game::prepareStaticForeground()
     animations->cancelAll();
 }
 
-void Game::leaveStaticForeground()
+void Game::leaveStaticForeground(bool restoreBase)
 {
     enterCommand();
     petClock.resume(latestRtcSeconds);
+    if (restoreBase) refreshBaseAnimation();
+    requestFullRedraw();
 }
 #endif
 
-void Game::handleSystemCommandRequest(const CommandResult &result)
+void Game::enterCommandForeground(CommandBinding command)
 {
 #if ENABLE_PROJECT_MENUS
-    if (result.kind == CommandResultKind::Menu)
+    if (command.kind == CommandResultKind::Menu)
     {
         prepareStaticForeground();
         flow.enter(AppStage::Menu);
-        if (!projectMenu.open(result.menuSlot)) enterRuntimeFatal();
+        if (!projectMenu.open(command.parameter)) enterRuntimeFatal();
         return;
     }
 #endif
-    if (result.kind == CommandResultKind::AdvanceDay)
+    if (command.kind == CommandResultKind::AdvanceDay)
     {
-        if (runtime.behavior.manualDays) settlePetDays(1);
+        settlePetDays(1);
         return;
     }
 #if ENABLE_SHOP
-    if (result.kind == CommandResultKind::Shop || result.kind == CommandResultKind::Inventory)
+    if (command.kind == CommandResultKind::Shop || command.kind == CommandResultKind::Inventory)
     {
         prepareStaticForeground();
-        if (!shop.start(result.kind == CommandResultKind::Inventory)) enterRuntimeFatal();
+        if (!shop.start(command.kind == CommandResultKind::Inventory)) enterRuntimeFatal();
         else flow.enter(AppStage::Shop);
         return;
     }
 #endif
 #if ENABLE_COLLECTION_CATALOG
-    if (result.kind == CommandResultKind::Collection)
+    if (command.kind == CommandResultKind::Collection)
     {
         prepareStaticForeground();
         if (!collectionCatalog->start()) enterRuntimeFatal();
@@ -652,7 +553,7 @@ void Game::handleSystemCommandRequest(const CommandResult &result)
 #endif
 
 #if ENABLE_COMMAND_OUTFIT
-    if (result.kind == CommandResultKind::Outfit)
+    if (command.kind == CommandResultKind::Outfit)
     {
         if (appearanceSelection->start(pet.speciesSlot(), pet.outfitSlot(),
                                        pet.outfitUnlockMask()))
@@ -665,16 +566,17 @@ void Game::handleSystemCommandRequest(const CommandResult &result)
     }
 #endif
 
-#if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
 #if ENABLE_CAPTURE_GAME
-    if (result.kind == CommandResultKind::CaptureGame)
+    if (command.kind == CommandResultKind::CaptureGame)
     {
-        if (minigame->startCapture(renderer, resources, *this, runtime.captureArtworkSpeciesSlot))
+        resetMinigames();
+        animations->cancelAll();
+        if (games->capture.start(renderer, resources, *this, runtime.captureArtworkSpeciesSlot))
         {
             capturePet.restoreState(pet.persistentState());
             captureChanged = false;
             petClock.pause(latestRtcSeconds);
-            flow.enter(AppStage::Minigame);
+            flow.enter(AppStage::Capture);
         }
         else
         {
@@ -684,51 +586,69 @@ void Game::handleSystemCommandRequest(const CommandResult &result)
         return;
     }
 #endif
-    if (result.kind == CommandResultKind::Instruction || result.kind == CommandResultKind::InstructionGame ||
-        result.kind == CommandResultKind::Predict || result.kind == CommandResultKind::Guess)
-    {
 #if ENABLE_INSTRUCTION_RESPONSE
-        if (result.kind == CommandResultKind::Instruction || result.kind == CommandResultKind::InstructionGame)
-        {
-            const TrainingRuntimeCourse *training = nullptr;
+    if (command.kind == CommandResultKind::Instruction || command.kind == CommandResultKind::InstructionGame)
+    {
+        const TrainingRuntimeCourse *training = nullptr;
 #if ENABLE_TRAINING_COURSES
-            if (result.kind == CommandResultKind::Instruction)
+        if (command.kind == CommandResultKind::Instruction)
+        {
+            training = runtime.instruction.trainingCourse(static_cast<TrainingMode>(command.parameter));
+            if (training != nullptr)
             {
-                training = runtime.instruction.trainingCourse(result.trainingMode);
-                if (training != nullptr)
-                {
-                    const auto &settings = training->settings;
-                    if (settings.gateSlot != UINT8_MAX && pet.customStat(settings.gateSlot) != settings.gateValue)
-                        return;
-                }
-                else if (result.trainingMode != TrainingMode::None)
+                const auto &settings = training->settings;
+                if (settings.gateSlot != UINT8_MAX && pet.customStat(settings.gateSlot) != settings.gateValue)
                     return;
             }
+            else if (static_cast<TrainingMode>(command.parameter) != TrainingMode::None)
+                return;
+        }
 #endif
 #if !ENABLE_LEGACY_INSTRUCTION_RESPONSE
-            if (training == nullptr) return;
+        if (training == nullptr) return;
 #endif
-            petClock.pause(latestRtcSeconds);
-            minigame->startInstruction(renderer, resources, runtime.instruction, runtime.playback, training);
-            flow.enter(AppStage::Minigame);
-            return;
-        }
-#endif
-#if ENABLE_COMMAND_PREDICT
-        if (result.kind == CommandResultKind::Predict)
-        {
-            if (minigame->startPredict()) flow.enter(AppStage::Minigame);
-            return;
-        }
-#endif
-#if ENABLE_GUESS_GAME
-        minigame->startGuessItem();
-        flow.enter(AppStage::Minigame);
-#endif
+        petClock.pause(latestRtcSeconds);
+        resetMinigames();
+        animations->cancelAll();
+        games->instruction.startScreen(runtime.instruction, training);
+        flow.enter(AppStage::Instruction);
         return;
     }
 #endif
+#if ENABLE_COMMAND_PREDICT
+    if (command.kind == CommandResultKind::Predict)
+    {
+        resetMinigames();
+        if (startPrediction()) flow.enter(AppStage::Predict);
+        return;
+    }
+#endif
+#if ENABLE_GUESS_GAME
+    if (command.kind == CommandResultKind::Guess)
+    {
+        resetMinigames();
+        startGuess();
+        flow.enter(AppStage::Guess);
+    }
+#endif
 }
+
+#if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
+void Game::resetMinigames()
+{
+#if ENABLE_CAPTURE_GAME
+    games->capture.cancel();
+#endif
+#if ENABLE_INSTRUCTION_RESPONSE
+    games->instruction.cancel();
+#endif
+#if ENABLE_GUESS_GAME
+    games->guess = {};
+#endif
+    // The next game tick restores the command layout after a cancel or terminal event.
+    if (flow.isMinigame()) flow.enter(AppStage::MinigameExit);
+}
+#endif
 
 void Game::cancelForeground()
 {
@@ -740,20 +660,21 @@ void Game::cancelForeground()
 #endif
 #if ENABLE_SHOP
     shop.close();
-    shopPlayback = false;
     shopEvolutionPending = false;
 #endif
+#if ENABLE_SHOP || ENABLE_COLLECTION_CATALOG
+    foregroundPlayback = false;
+#endif
     animations->cancelAll();
-    evolution->cancel();
+    evolutionPhase = EvolutionPhase::Idle;
 #if ENABLE_COLLECTION_CATALOG
     collectionCatalog->exit();
-    collectionReplayPlaying = false;
 #endif
 #if ENABLE_APPEARANCE_SELECTION
     appearanceSelection->exit();
 #endif
 #if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
-    minigame->reset();
+    resetMinigames();
 #endif
     enterCommand();
 }
@@ -765,13 +686,13 @@ void Game::enterCommand()
 }
 
 #if ENABLE_INSTRUCTION_RESPONSE
-bool Game::capturesInstructionInput() const { return flow.is(AppStage::Minigame) && minigame->capturesInstructionInput(); }
+bool Game::capturesInstructionInput() const { return flow.is(AppStage::Instruction) && games->instruction.active(); }
 void Game::instructionInput(uint8_t held, uint8_t pressed, uint32_t timestamp)
 {
-    if (capturesInstructionInput()) minigame->instructionInput(held, pressed, timestamp);
+    if (capturesInstructionInput()) games->instruction.input(held, pressed, timestamp);
 }
 void Game::instructionPending(bool pending, uint32_t at, uint8_t raw)
 {
-    if (capturesInstructionInput()) minigame->instructionPending(pending, at, raw);
+    if (capturesInstructionInput()) games->instruction.pendingInput(pending, at, raw);
 }
 #endif

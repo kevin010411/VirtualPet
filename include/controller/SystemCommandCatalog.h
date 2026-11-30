@@ -4,11 +4,29 @@
 #include <stdint.h>
 #include "common/AppProfile.h"
 
-enum class SystemCommandHandler : uint8_t
+enum class CommandResultKind : uint8_t
 {
-#define SYSTEM_COMMAND(handler, runtimeId, slot) handler,
-#include "controller/SystemCommandCatalog.def"
-#undef SYSTEM_COMMAND
+    None,
+    UserAction,
+    Playback,
+    Outfit,
+    Collection,
+    Guess,
+    Predict,
+    Instruction,
+    Shop,
+    Inventory,
+    AdvanceDay,
+    Menu,
+    CaptureGame,
+    InstructionGame,
+    Status,
+};
+
+struct CommandBinding
+{
+    CommandResultKind kind;
+    uint8_t parameter;
 };
 
 enum class RuntimeSystemCommandId : uint16_t
@@ -30,13 +48,7 @@ enum class RuntimeSystemCommandId : uint16_t
     TrainingMatching = 14,
 };
 
-struct CompiledSystemCommand
-{
-    SystemCommandHandler handler;
-    RuntimeSystemCommandId runtimeId;
-};
-
-// Returns null when the runtime ID has no compiled handler.
-const CompiledSystemCommand *findCompiledSystemCommand(RuntimeSystemCommandId id);
+// Returns the configured intent, or null for an unsupported runtime command.
+const CommandBinding *findCompiledSystemCommand(RuntimeSystemCommandId id);
 
 #endif // SYSTEM_COMMAND_CATALOG_H

@@ -6,8 +6,6 @@
 #include "resources/AssetRuntimeContract.h"
 #include "pet/RuntimeValueResolver.h"
 
-struct ActivePetState;
-
 constexpr uint8_t kMaxStatusSets = 5;
 constexpr uint8_t kMaxStatusConditions = 3;
 
@@ -39,29 +37,15 @@ struct StatusSetsConfig
 {
     StatusSetConfig sets[kMaxStatusSets];
     uint8_t count;
-};
-
-using StatusValueSource = bool (*)(const StatusSetCondition &condition,
-                                  const void *context,
-                                  int64_t &value);
-
-struct StatusSetResolution
-{
-    AssetData::AnimationRef animation;
-    uint8_t versionIndex;
-    uint16_t requiredVersions;
-    bool playOnce;
+    const StatusSetConfig *select(uint8_t &next) const;
 };
 
 bool resolvePetStateStatusLevel(
     const StatusSetCondition &condition,
-    const ActivePetState &activePetState,
+    uint8_t state,
     int64_t &level);
 
-bool resolveStatusSet(
-    const StatusSetConfig &set,
-    StatusValueSource valueSource,
-    const void *valueContext,
-    StatusSetResolution &resolution);
+bool statusVersion(const StatusSetConfig &set, const RuntimeValueContext &values,
+                   uint8_t state, uint8_t &version);
 
 #endif // STATUS_SET_CONTRACT_H

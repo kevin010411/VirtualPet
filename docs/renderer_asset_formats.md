@@ -8,24 +8,20 @@
 | --- | --- |
 | `/runtime.bin` | 執行契約。韌體從標頭讀取版本及 bundle ID。 |
 | `/asset_manifest.txt` | Web 匯出與檢查工具使用的素材包清單。 |
-| `/assets/shared.data` | 跨物種共用的畫面與動畫。 |
-| `/assets/species_<slot>.data` | 個別物種的造型、畫面與動畫。 |
+| `/assets/frames0.data` | 所有動畫的索引，包含共用畫面、各物種造型與第一批影像。 |
+| `/assets/frames1.data` 等 | 超過分卷容量時匯出的其餘影像。每張影格的資料都位於同一檔案。 |
+| `/scenes.data` | 啟用專案選單或圖鑑時匯出的顯示清單。裝置會核對它與 `runtime.bin` 的 bundle ID。 |
 | `/audio.data` | 匯出的序列音訊。 |
 | `/shop.data` | 啟用商店時匯出的商店資料。 |
-| `/capture.data` | 啟用抓取遊戲時匯出的資料。 |
+| `/capture.data`、`/capture_NNN.data` | 抓取遊戲的 VPCG3 場景、目標權重、群組及像素。NNN 是有專屬素材的物種槽位。 |
 
-從舊 `/index/` TXT、獨立 RLE 或 BMP 格式升級時，透過 Web 重新匯出完整 SD ZIP。
+從較舊的韌體升級時，以相同的 Web 專案及功能組態重新匯出完整 SD ZIP，並搭配該組態的韌體。相同的邏輯專案維持原有存檔 schema fingerprint。Web 的離線工具可檢視歷史素材與執行表。
 
-新版 `shop.data` 的 `SBD2` 尾標記啟用自訂列表欄數、反白影格及全螢幕結算影格。韌體也保留 `SBD1` 分帶素材及更早的商店繪製路徑。商店更新應使用同一份匯出的 `shop.data`、`assets/shared.data` 和執行契約。
+`shop.data` 使用 `SBD2` 的自訂列表欄數、反白影格與結算影格，並使用 `SCF2` 的確認畫面。執行表、商店和影像分卷須來自同一份匯出。
 
 ## 格式版本
 
-Web 匯出器按專案使用的功能選擇 `/runtime.bin` v28 至 v32。
-選版條件與圖鑑解鎖順序見[跨端規格](README.md#跨端規格)。
-韌體必須支援該版本並啟用專案使用的功能。
-
-影像素材包使用 `.data` v2。含全螢幕動畫的匯出使用 `.data` v3。
-兩版都支援 `PAL8_RUN_LITERAL` 與 `RGB565_RUN_LITERAL`。
+目前 Web 匯出 `runtime.bin` v44 與 Asset Data v4。韌體讀取各影像分卷時核對 bundle ID。動畫的鈕組、畫面尺寸、間隔與全螢幕設定由匯出的記錄決定。影格使用 `PAL8_RUN_LITERAL` 或 `RGB565_RUN_LITERAL`。[跨端規格](README.md#跨端規格)
 
 ## 影格讀取
 

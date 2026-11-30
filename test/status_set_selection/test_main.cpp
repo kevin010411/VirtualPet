@@ -1,41 +1,26 @@
 #include <assert.h>
-#include <stdint.h>
-
-#include "controller/StatusSetSelection.h"
-
-namespace
-{
-uint8_t requestedSetCount = 0;
-uint8_t deterministicIndex = 0;
-
-uint8_t deterministicStatusSetIndex(uint8_t setCount)
-{
-    requestedSetCount = setCount;
-    return deterministicIndex;
-}
-
-void assertSelectedIndex(uint8_t setCount, uint8_t randomIndex, uint8_t expectedIndex)
-{
-    requestedSetCount = 0;
-    deterministicIndex = randomIndex;
-    uint8_t selectedIndex = 255;
-
-    assert(selectStatusSetIndex(setCount, deterministicStatusSetIndex, selectedIndex));
-    assert(requestedSetCount == setCount);
-    assert(selectedIndex == expectedIndex);
-}
-} // namespace
+#include "common/FirmwareRandom.h"
+#include "controller/StatusSetContract.h"
 
 int main()
 {
-    assertSelectedIndex(1, 0, 0);
-
-    assertSelectedIndex(2, 0, 0);
-    assertSelectedIndex(2, 1, 1);
-
-    assertSelectedIndex(3, 0, 0);
-    assertSelectedIndex(3, 1, 1);
-    assertSelectedIndex(3, 2, 2);
-
-    return 0;
+    StatusSetsConfig statuses = {};
+    uint8_t next = 0;
+    assert(!statuses.select(next));
+    for (uint8_t count = 1; count <= kMaxStatusSets; ++count)
+    {
+        statuses.count = count;
+        uint16_t seen = 0;
+        FirmwareRandom::seed(31);
+        for (int i = 0; i < count * 60; ++i)
+        {
+            const auto *set = statuses.select(next);
+            assert(set >= statuses.sets && set < statuses.sets + count);
+#if ENABLE_SEQUENTIAL_STATUS_SET_SELECTION
+            assert(set == &statuses.sets[i % count]);
+#endif
+            seen |= 1U << (set - statuses.sets);
+        }
+        assert(seen == (1U << count) - 1);
+    }
 }

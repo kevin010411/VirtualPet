@@ -68,8 +68,8 @@ void verify(const std::string &root, ScreenBlockKind fixtureKind = ScreenBlockKi
     CustomLayoutHost::opens = CustomLayoutHost::reads = CustomLayoutHost::bytesRead = 0;
     const auto frames = readFrames(root);
     SdFat sd;
-    uint8_t scratch[AssetData::kIoScratchBytes] = {};
-    BundleReader reader(&sd, scratch, sizeof(scratch));
+
+    BundleReader reader(&sd);
     AssetData::RuntimeManifest manifest;
     assert(loadRuntimeManifest(&sd, manifest));
     assert(reader.configureBundle(manifest.bundleId));

@@ -23,20 +23,15 @@ bool applyEffect(const PetBehaviorConfig &config,
                  uint8_t statSlot,
                  PetBehaviorEffectOperation operation,
                  int64_t value,
-                 PetBehaviorStatValues &state,
+                 PetStatSnapshot &state,
                  bool *affectedSlots)
 {
-    if (statSlot == kStageDaysEffectSlot)
-    {
-        if (affectedSlots[kPetBehaviorSlotCount]) return false;
-        affectedSlots[kPetBehaviorSlotCount] = true;
-        state.stageDays = applyStageDaysEffect(state.stageDays, operation, value);
-        return true;
-    }
-    if (statSlot >= kPetBehaviorSlotCount || !config.stats[statSlot].active || affectedSlots[statSlot])
+    const uint8_t mark = statSlot == kStageDaysEffectSlot ? kPetBehaviorSlotCount : statSlot;
+    if (statSlot != kStageDaysEffectSlot && (statSlot >= kPetBehaviorSlotCount || !config.stats[statSlot].active))
         return false;
-    affectedSlots[statSlot] = true;
-    state.values[statSlot] = applyPetBehaviorStatEffect(config.stats[statSlot], state.values[statSlot], operation, value);
+    if (affectedSlots[mark]) return false;
+    affectedSlots[mark] = true;
+    applyPetBehaviorEffect(config, state, {statSlot, operation, value});
     return true;
 }
 
@@ -81,7 +76,7 @@ const PetBehaviorActionOutcomeConfig *selectOutcome(
 bool selectPlayback(const PetBehaviorConfig &config,
                     const PetBehaviorActionConfig &action,
                     const PetBehaviorActionOutcomeConfig &outcome,
-                    const PetBehaviorStatValues &state,
+                    const PetStatSnapshot &state,
                     PetBehaviorActionPlayback &playback)
 {
     if (action.mode == PetBehaviorActionMode::Standard ||
@@ -96,8 +91,8 @@ bool selectPlayback(const PetBehaviorConfig &config,
                     config.actionConditionCount, kMaxPetBehaviorActionConditions))
         return false;
 
-    const auto context = makeRuntimeValueContext(state.values,
-        activePetBehaviorStatMask(config), state.stageDays, state.speciesSlot);
+    const auto context = makeRuntimeValueContext(state.customStats,
+        activePetBehaviorStatMask(config), state.stage_days, state.speciesSlot);
     const PetBehaviorActionConditionConfig *selected = nullptr;
     for (uint8_t index = 0; index < action.conditionCount; ++index)
     {
@@ -117,7 +112,7 @@ bool selectPlayback(const PetBehaviorConfig &config,
 
 bool applyOutcomeEffects(const PetBehaviorConfig &config,
                          const PetBehaviorActionOutcomeConfig &outcome,
-                         PetBehaviorStatValues &state, bool *affectedSlots,
+                         PetStatSnapshot &state, bool *affectedSlots,
                          PetBehaviorEffectReader reader, void *context)
 {
     if (outcome.effectCount > kPetBehaviorSlotCount ||
@@ -150,24 +145,31 @@ uint32_t applyStageDaysEffect(uint32_t current, PetBehaviorEffectOperation opera
                          value, 0, Pet::kStageDaysMax);
 }
 
-uint32_t applyPetBehaviorStatEffect(const PetBehaviorStatConfig &stat, uint32_t current,
-                                   PetBehaviorEffectOperation operation, int64_t value)
+void applyPetBehaviorEffect(const PetBehaviorConfig &config, PetStatSnapshot &state,
+                            const PetBehaviorActionEffectConfig &effect)
 {
-    return clampedChange(operation == PetBehaviorEffectOperation::Set ? 0 : current,
-                         value, stat.minValue, stat.maxValue);
+    if (effect.statSlot == kStageDaysEffectSlot)
+        state.stage_days = applyStageDaysEffect(state.stage_days, effect.operation, effect.value);
+    else
+    {
+        const auto &stat = config.stats[effect.statSlot];
+        uint32_t &value = state.customStats[effect.statSlot];
+        value = clampedChange(effect.operation == PetBehaviorEffectOperation::Set ? 0 : value,
+                              effect.value, stat.minValue, stat.maxValue);
+    }
 }
 
-void initializePetBehaviorStats(const PetBehaviorConfig &config, PetBehaviorStatValues &state)
+void initializePetBehaviorStats(const PetBehaviorConfig &config, PetStatSnapshot &state)
 {
     for (uint8_t slot = 0; slot < kPetBehaviorSlotCount; ++slot)
     {
         if (config.stats[slot].active)
-            state.values[slot] = config.stats[slot].initialValue;
+            state.customStats[slot] = config.stats[slot].initialValue;
     }
 }
 
 void applyPetBehaviorDailyChanges(const PetBehaviorConfig &config,
-                                  PetBehaviorStatValues &state,
+                                  PetStatSnapshot &state,
                                   PetBehaviorDailyChangePauses &pauses, uint32_t days)
 {
     for (uint8_t slot = 0; slot < kPetBehaviorSlotCount; ++slot)
@@ -180,26 +182,26 @@ void applyPetBehaviorDailyChanges(const PetBehaviorConfig &config,
         uint32_t activeDays = days - paused;
         const int64_t delta = stat.dailyChange;
         if (delta == 0 || activeDays == 0) continue;
-        const int64_t value = state.values[slot];
+        const int64_t value = state.customStats[slot];
         const int64_t gap = delta > 0 ? stat.maxValue - value : value - stat.minValue;
         const uint32_t magnitude = delta > 0 ? delta : -delta;
         const int64_t untilClamp = (gap + magnitude - 1) / magnitude;
         if (activeDays > untilClamp) activeDays = untilClamp;
         const int64_t next = value + delta * static_cast<int64_t>(activeDays);
-        state.values[slot] = next < stat.minValue ? stat.minValue :
+        state.customStats[slot] = next < stat.minValue ? stat.minValue :
                             next > stat.maxValue ? stat.maxValue : static_cast<uint32_t>(next);
     }
 }
 
 uint32_t petBehaviorRangeChangeDays(const PetBehaviorConfig &config,
-                                   const PetBehaviorStatValues &state,
+                                   const PetStatSnapshot &state,
                                    const PetBehaviorDailyChangePauses &pauses,
                                    const RuntimeRangePredicate &predicate, uint32_t limit)
 {
     int64_t value, delta, low, high;
     if (predicate.valueId == kRuntimeValueStageDays)
     {
-        value = state.stageDays;
+        value = state.stage_days;
         delta = 1;
         low = 0;
         high = Pet::kStageDaysMax;
@@ -210,7 +212,7 @@ uint32_t petBehaviorRangeChangeDays(const PetBehaviorConfig &config,
         if (slot >= kPetBehaviorSlotCount || !config.stats[slot].active || pauses.remainingDays[slot])
             return limit;
         const auto &stat = config.stats[slot];
-        value = state.values[slot];
+        value = state.customStats[slot];
         delta = stat.dailyChange;
         low = stat.minValue;
         high = stat.maxValue;
@@ -238,7 +240,7 @@ uint32_t petBehaviorRangeChangeDays(const PetBehaviorConfig &config,
 }
 
 uint32_t petBehaviorCatchUpDays(const PetBehaviorConfig &config,
-                              const PetBehaviorStatValues &state,
+                              const PetStatSnapshot &state,
                               const PetBehaviorDailyChangePauses &pauses, uint32_t limit)
 {
     for (uint8_t slot = 0; slot < kPetBehaviorSlotCount; ++slot)
@@ -259,7 +261,7 @@ uint32_t petBehaviorCatchUpDays(const PetBehaviorConfig &config,
 
 bool applyPetBehaviorAction(const PetBehaviorConfig &config,
                             uint8_t actionSlot,
-                            PetBehaviorStatValues &state,
+                            PetStatSnapshot &state,
                             PetBehaviorDailyChangePauses &pauses,
                             PetBehaviorActionPlayback &playback,
                             PetBehaviorRandomBoundedSource randomSource,
@@ -277,7 +279,7 @@ bool applyPetBehaviorAction(const PetBehaviorConfig &config,
 
     // Resolve conditions against the original values, then apply the selected
     // Outcome to a temporary state. Publish values and pauses only on success.
-    PetBehaviorStatValues next = state;
+    PetStatSnapshot next = state;
     bool affectedSlots[kPetBehaviorSlotCount + 1] = {};
     if (!applyOutcomeEffects(config, *outcome, next, affectedSlots, effectReader, effectContext))
         return false;
@@ -296,21 +298,29 @@ bool applyPetBehaviorAction(const PetBehaviorConfig &config,
     return true;
 }
 
-#if ENABLE_GUESS_GAME
-bool applyPetBehaviorGuessOutcome(const PetBehaviorConfig &config,
-                                  PetBehaviorGuessOutcome outcome,
-                                  PetBehaviorStatValues &state)
+#if ENABLE_GUESS_GAME || ENABLE_LEGACY_INSTRUCTION_RESPONSE
+static bool applyEffectGroup(const PetBehaviorConfig &config, const GroupedPetEffect *effects,
+                             uint8_t count, uint8_t group, PetStatSnapshot &next)
 {
-    PetBehaviorStatValues next = state;
     bool affectedSlots[kPetBehaviorSlotCount + 1] = {};
-    for (uint8_t index = 0; index < config.guessEffectCount; ++index)
+    for (uint8_t index = 0; index < count; ++index)
     {
-        const PetBehaviorGuessEffectConfig &effect = config.guessEffects[index];
-        if (!effect.active || effect.outcome != outcome)
-            continue;
-        if (!applyEffect(config, effect.statSlot, effect.operation, effect.value, next, affectedSlots))
+        const auto &effect = effects[index];
+        if (effect.group == group &&
+            !applyEffect(config, effect.statSlot, effect.operation, effect.value, next, affectedSlots))
             return false;
     }
+    return true;
+}
+#endif
+
+#if ENABLE_GUESS_GAME
+bool applyPetBehaviorGuessOutcome(const PetBehaviorConfig &config, PetBehaviorGuessOutcome outcome,
+                                  PetStatSnapshot &state)
+{
+    auto next = state;
+    if (!applyEffectGroup(config, config.guessEffects, config.guessEffectCount,
+                          static_cast<uint8_t>(outcome), next)) return false;
     state = next;
     return true;
 }
@@ -320,9 +330,9 @@ bool applyPetBehaviorGuessOutcome(const PetBehaviorConfig &config,
 bool applyPetBehaviorInstructionResults(const PetBehaviorConfig &config,
                                         const InstructionRuntimeSettings &settings,
                                         uint32_t correctMask, uint8_t count, TrainingMode trainingMode,
-                                        PetBehaviorStatValues &state)
+                                        PetStatSnapshot &state)
 {
-    PetBehaviorStatValues next = state;
+    PetStatSnapshot next = state;
 #if ENABLE_TRAINING_COURSES
     if (trainingMode != TrainingMode::None)
     {
@@ -347,14 +357,8 @@ bool applyPetBehaviorInstructionResults(const PetBehaviorConfig &config,
     for (uint8_t round = 0; round < count; ++round)
     {
         const uint8_t group = (correctMask & (1UL << round)) ? 0 : 1;
-        bool affectedSlots[kPetBehaviorSlotCount + 1] = {};
-        for (uint8_t index = 0; index < settings.instructionEffectCount; ++index)
-        {
-            const auto &effect = settings.instructionEffects[index];
-            if (effect.group != group) continue;
-            if (!applyEffect(config, effect.statSlot, effect.operation, effect.value, next, affectedSlots))
-                return false;
-        }
+        if (!applyEffectGroup(config, settings.instructionEffects, settings.instructionEffectCount,
+                              group, next)) return false;
     }
     state = next;
     return true;
@@ -363,3 +367,12 @@ bool applyPetBehaviorInstructionResults(const PetBehaviorConfig &config,
 #endif
 }
 #endif
+
+uint8_t PetBehaviorConfig::stateFor(const PetStatSnapshot &snapshot) const
+{
+    const auto context = makeRuntimeValueContext(snapshot.customStats, activePetBehaviorStatMask(*this),
+                                                 snapshot.stage_days, snapshot.speciesSlot, snapshot.outfitSlot);
+    for (uint8_t slot = 0; slot < petStateCount; ++slot)
+        if (matchesRuntimeRange(petStates[slot].predicate, context)) return slot + 1;
+    return 0;
+}

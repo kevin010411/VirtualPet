@@ -1,17 +1,8 @@
 #include "resources/AssetResources.h"
 #include "common/CopyResourceName.h"
 
-namespace
-{
-AssetData::AssetFrameAddress frameAddress(const AssetData::AnimationRef &animation,
-                                          uint8_t version, uint16_t frame)
-{
-    return {animation.speciesSlot, animation.outfitSlot, animation.animationId, version, frame};
-}
-}
-
 AssetResources::AssetResources(SdFat *sd)
-    : sd_(sd), reader_(sd, readBuffer_, AssetData::kIoScratchBytes)
+    : sd_(sd), reader_(sd)
 {
 }
 
@@ -23,7 +14,7 @@ bool AssetResources::configureBundle(const AssetData::BundleId &bundleId)
 bool AssetResources::resolveAnimation(const AssetData::AnimationRef &animation,
                                        uint8_t versionIndex, AssetData::AnimationRecord &record)
 {
-    return animation.valid() && reader_.resolveAnimation(frameAddress(animation, versionIndex, 0), record);
+    return animation.valid() && reader_.resolveAnimation(animation.frameAddress(versionIndex), record);
 }
 
 uint16_t AssetResources::frameCountFor(const AssetData::AnimationRef &animation,
@@ -31,14 +22,14 @@ uint16_t AssetResources::frameCountFor(const AssetData::AnimationRef &animation,
 {
     AssetData::AnimationRecord record = {};
     return animation.valid() &&
-                   reader_.tryResolveAnimation(frameAddress(animation, versionIndex, 0), record)
+                   reader_.tryResolveAnimation(animation.frameAddress(versionIndex), record)
                ? record.frameCount
                : 0;
 }
 
 uint16_t AssetResources::versionCountFor(const AssetData::AnimationRef &animation)
 {
-    return animation.valid() ? reader_.animationVersionCount(frameAddress(animation, 0, 0)) : 0;
+    return animation.valid() ? reader_.animationVersionCount(animation.frameAddress()) : 0;
 }
 
 unsigned long AssetResources::frameIntervalFor(const AssetData::AnimationRef &animation,
@@ -47,7 +38,7 @@ unsigned long AssetResources::frameIntervalFor(const AssetData::AnimationRef &an
 {
     AssetData::AnimationRecord record = {};
     if (!animation.valid() ||
-        !reader_.tryResolveAnimation(frameAddress(animation, versionIndex, 0), record) ||
+        !reader_.tryResolveAnimation(animation.frameAddress(versionIndex), record) ||
         record.frameMs == 0)
         return defaultIntervalMs;
     return static_cast<unsigned long>(record.frameMs);

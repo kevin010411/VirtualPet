@@ -19,7 +19,6 @@ public:
     Renderer(Adafruit_ST7735 *ref_tft, AssetResources &resources, SPIClass *pixelSpi = nullptr);
     ~Renderer();
 
-    void initAnimations();
     void setAnimationArea(uint8_t x, uint8_t y, uint8_t width = 128, uint8_t height = 96);
     bool ShowDataFrame(const AssetData::AssetFrameAddress &address,
                        int xmin = -1,
