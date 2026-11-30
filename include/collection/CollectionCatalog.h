@@ -9,6 +9,7 @@
 class Pet;
 class Renderer;
 class AssetResources;
+struct CollectionItemRecord;
 
 // Runtime records stay on SD. Only the active page/focus and a bounded record
 // buffer live in RAM; no framebuffer or array of 64 resolved image references.
@@ -51,7 +52,7 @@ private:
     uint8_t lastCell() const;
     bool drawCell(const RuntimeTableInternal::RuntimeTable &table, uint8_t cell, bool selected,
                   const DisplayRect *crop = nullptr);
-    bool drawDetail(const RuntimeTableInternal::RuntimeTable &table, uint8_t *item);
+    bool drawDetail(const RuntimeTableInternal::RuntimeTable &table, const CollectionItemRecord &item);
     bool restoreDetail(const RuntimeTableInternal::RuntimeTable &table);
     bool restoreBackground(const RuntimeTableInternal::RuntimeTable &table, const uint8_t *cfg,
                            DisplayRect rect);
