@@ -84,9 +84,9 @@ public:
     void instructionInput(uint8_t held, uint8_t pressed, uint32_t timestamp);
     void instructionPending(bool pending, uint32_t at, uint8_t raw);
 #endif
-    void OnLeftKey();
-    void OnRightKey();
-    void OnConfirmKey();
+    void OnLeftKey() { handleKey(ForegroundKey::Previous); }
+    void OnRightKey() { handleKey(ForegroundKey::Next); }
+    void OnConfirmKey() { handleKey(ForegroundKey::Confirm); }
 #if ENABLE_CAPTURE_GAME
     bool isCaptureActive() const;
     void OnCaptureCancel();
@@ -107,6 +107,7 @@ private:
     bool captureChanged = false;
 #endif
 
+    enum class ForegroundKey : uint8_t { Previous, Next, Confirm };
     enum class RedrawMode : uint8_t { Deferred, Wake };
 
     enum class RuntimeLoadState : uint8_t
@@ -137,8 +138,6 @@ private:
 #if ENABLE_PROJECT_MENUS
     ProjectMenuSession projectMenu;
     void confirmProjectMenu();
-    void redrawProjectMenu();
-    void finishProjectMenu();
 #endif
 #if ENABLE_COLLECTION_CATALOG
     std::unique_ptr<CollectionCatalog> collectionCatalog;
@@ -157,7 +156,6 @@ private:
     bool shopPlayback = false;
     bool shopEvolutionPending = false;
     bool prepareShopProgress(bool &changed) override { return shop.arrive(changed); }
-    void redrawShop();
     void finishShopPlayback(bool restoreDisplay = false);
 #endif
     PetClock petClock;
@@ -208,9 +206,13 @@ private:
     bool foregroundHoldsPetClock() const;
 #if ENABLE_PROJECT_MENUS || ENABLE_SHOP || ENABLE_COLLECTION_CATALOG
     void prepareStaticForeground();
-    void leaveStaticForeground();
+    void leaveStaticForeground(bool restoreBase);
 #endif
-    void routeDirectionKey(bool forward);
+#if ENABLE_SHOP || ENABLE_COLLECTION_CATALOG
+    bool tickForegroundPlayback(bool &playing);
+    bool startForegroundPlayback(AssetData::AnimationRef reference, uint8_t version = 0);
+#endif
+    void handleKey(ForegroundKey key);
     void handleCommandResult(const CommandResult &result);
     enum class Settlement : uint8_t { GuessOutcome, InstructionCompletion, DailyProgress };
     EvolutionResult settleMutation(Settlement source);
