@@ -38,11 +38,10 @@ private:
     static void handleWakeInterrupt();
     static volatile uint32_t wakeCount;
     uint8_t readMask() const;
-    CheatButtonEvent handleStableInput(unsigned long now, ButtonCallback onPrevious,
-                                       ButtonCallback onNext, ButtonCallback onConfirm,
-                                       ButtonCallback onAnyPress);
+    CheatButtonEvent handleStableInput(unsigned long now, ButtonCallback singleKey, ButtonCallback onAnyPress);
 
 #if ENABLE_INSTRUCTION_RESPONSE
+    uint8_t oldestPendingKey(uint32_t now) const;
     uint8_t instructionObserved = 255, instructionStable = 7;
     uint32_t instructionChangedAt[3] = {};
 #endif

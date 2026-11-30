@@ -112,6 +112,15 @@ CheatButtonEvent ButtonInput::update(ButtonCallback onPrevious,
         }
     }
 #endif
+    const auto singleKey = [&](uint8_t mask) -> ButtonCallback {
+        switch (mask)
+        {
+        case kPrevious: return onPrevious;
+        case kNext: return onNext;
+        case kConfirm: return onConfirm;
+        default: return nullptr;
+        }
+    };
     // Normal single buttons dispatch on the first observed down edge, without
     // debounce or release delay. Wake presses and cheat holds stay consumed.
     if (previousMask == 0 && stableMask != 0 && !waitForRelease && !cheatMode)
@@ -126,10 +135,7 @@ CheatButtonEvent ButtonInput::update(ButtonCallback onPrevious,
             return CheatButtonEvent::None;
         }
 #endif
-        const ButtonCallback callback = shortAllowed
-            ? stableMask == kPrevious ? onPrevious : stableMask == kNext ? onNext :
-              stableMask == kConfirm ? onConfirm : nullptr
-            : nullptr;
+        const ButtonCallback callback = shortAllowed ? singleKey(stableMask) : nullptr;
         if (callback != nullptr)
         {
             lastShortPressAt = now;
@@ -137,13 +143,11 @@ CheatButtonEvent ButtonInput::update(ButtonCallback onPrevious,
             callback();
         }
     }
-    return handleStableInput(now, onPrevious, onNext, onConfirm, onAnyPress);
+    return handleStableInput(now, singleKey(gestureMask), onAnyPress);
 }
 
 CheatButtonEvent ButtonInput::handleStableInput(unsigned long now,
-                                                ButtonCallback onPrevious,
-                                                ButtonCallback onNext,
-                                                ButtonCallback onConfirm,
+                                                ButtonCallback singleKey,
                                                 ButtonCallback onAnyPress)
 {
     if (waitForRelease)
@@ -193,27 +197,15 @@ CheatButtonEvent ButtonInput::handleStableInput(unsigned long now,
     }
     // Cheat-mode single keys wait for release to distinguish their long-hold
     // commands. Normal keys have already dispatched on press, never on release.
-    if (cheatMode && gestureMask != 0 && now - gestureStartedAt < kLongPressMs &&
+    if (cheatMode && singleKey && now - gestureStartedAt < kLongPressMs &&
         (lastShortPressAt == 0 || now - lastShortPressAt >= cooldownMs))
     {
-        ButtonCallback callback = nullptr;
-        if (gestureMask == kPrevious)
-            callback = onPrevious;
-        else if (gestureMask == kNext)
-            callback = onNext;
-        else if (gestureMask == kConfirm)
-            callback = onConfirm;
-        if (callback != nullptr)
-        {
-            const bool leavingCheatMode = cheatMode;
-            cheatMode = false;
-            if (onAnyPress != nullptr)
-                onAnyPress();
-            callback();
-            lastShortPressAt = now;
-            gestureMask = 0;
-            return leavingCheatMode ? CheatButtonEvent::Exited : CheatButtonEvent::None;
-        }
+        cheatMode = false;
+        if (onAnyPress) onAnyPress();
+        singleKey();
+        lastShortPressAt = now;
+        gestureMask = 0;
+        return CheatButtonEvent::Exited;
     }
     gestureMask = 0;
     return CheatButtonEvent::None;
@@ -237,19 +229,8 @@ void ButtonInput::instructionSample(uint8_t &held, uint8_t &pressed, uint32_t &t
             instructionChangedAt[position] = timestamp;
     }
     instructionObserved = positions;
-    uint8_t candidate = 3;
-    uint32_t longest = 0;
-    for (uint8_t position = 0; position < 3; ++position)
-    {
-        const uint32_t age = static_cast<uint32_t>(timestamp - instructionChangedAt[position]);
-        if (((positions ^ instructionStable) & (1 << position)) && age >= 20 &&
-            (candidate == 3 || age > longest))
-        {
-            candidate = position;
-            longest = age;
-        }
-    }
-    if (candidate != 3)
+    const uint8_t candidate = oldestPendingKey(timestamp);
+    if (candidate != 3 && timestamp - instructionChangedAt[candidate] >= 20)
     {
         const uint8_t bit = 1 << candidate;
         const uint8_t previous = instructionStable;
@@ -260,16 +241,20 @@ void ButtonInput::instructionSample(uint8_t &held, uint8_t &pressed, uint32_t &t
     held = instructionStable;
 }
 
+uint8_t ButtonInput::oldestPendingKey(uint32_t now) const
+{
+    uint8_t oldest = 3;
+    for (uint8_t key = 0; key < 3; ++key)
+        if (((instructionObserved ^ instructionStable) & (1 << key)) &&
+            (oldest == 3 || now - instructionChangedAt[key] > now - instructionChangedAt[oldest]))
+            oldest = key;
+    return oldest;
+}
+
 uint32_t ButtonInput::instructionPendingAt() const
 {
     const uint32_t now = millis();
-    uint32_t longest = 0;
-    for (uint8_t position = 0; position < 3; ++position)
-        if ((instructionObserved ^ instructionStable) & (1 << position))
-        {
-            const uint32_t age = static_cast<uint32_t>(now - instructionChangedAt[position]);
-            if (age > longest) longest = age;
-        }
-    return now - longest;
+    const uint8_t key = oldestPendingKey(now);
+    return key == 3 ? now : instructionChangedAt[key];
 }
 #endif
