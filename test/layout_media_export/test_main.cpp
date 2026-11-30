@@ -19,6 +19,14 @@ std::vector<uint8_t> readFile(const std::string &path)
 
 void verifyFixture(const std::string &root)
 {
+    SdFat sd(root.c_str());
+    uint8_t scratch[AssetData::kIoScratchBytes] = {};
+    BundleReader reader(&sd, scratch, sizeof(scratch));
+    const auto runtime = readFile(root + "/runtime.bin");
+    assert(runtime.size() >= 64);
+    AssetData::BundleId bundleId;
+    memcpy(bundleId.bytes, runtime.data() + 28, sizeof(bundleId.bytes));
+    assert(reader.configureBundle(bundleId));
     std::ifstream records(root + "/frames.tsv");
     assert(records.good());
     std::string packPath, expectedPath;
@@ -28,15 +36,7 @@ void verifyFixture(const std::string &root)
     bool checkedAnimation = false, checkedButton = false;
     while (records >> packPath >> expectedPath >> species >> outfit >> animation >> version >> frameIndex >> width >> height >> x >> y)
     {
-        const auto pack = readFile(root + "/" + packPath);
         const auto expected = readFile(root + "/" + expectedPath);
-        assert(pack.size() >= AssetData::kHeaderSize);
-        AssetData::BundleId bundleId;
-        memcpy(bundleId.bytes, pack.data() + 16, sizeof(bundleId.bytes));
-        SdFat sd(pack.data(), pack.size());
-        uint8_t scratch[AssetData::kIoScratchBytes] = {};
-        BundleReader reader(&sd, scratch, sizeof(scratch));
-        assert(reader.configureBundle(bundleId));
         AssetData::AssetFrameAddress address{
             static_cast<uint8_t>(species), static_cast<uint8_t>(outfit),
             static_cast<uint16_t>(animation), static_cast<uint8_t>(version),

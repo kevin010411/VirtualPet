@@ -23,95 +23,46 @@ void writeU32(std::vector<uint8_t> &bytes, size_t offset, uint32_t value)
         bytes[offset + index] = static_cast<uint8_t>(value >> (index * 8));
 }
 
-void writeAnimation(std::vector<uint8_t> &bytes,
-                    size_t offset,
-                    uint16_t animationId,
-                    uint32_t firstFrame)
-{
-    writeU16(bytes, offset, animationId);
-    bytes[offset + 2] = 0;
-    bytes[offset + 3] = 0;
-    writeU32(bytes, offset + 4, firstFrame);
-    writeU16(bytes, offset + 8, 1);
-    writeU16(bytes, offset + 10, 167);
-}
-
-std::vector<uint8_t> packWithInvalidUnselectedRows(const AssetData::BundleId &bundleId)
-{
-    constexpr uint32_t kAnimationOffset = 80;
-    constexpr uint32_t kFrameOffset = kAnimationOffset + 3 * 16;
-    constexpr uint32_t kPayloadOffset = kFrameOffset + 2 * 24;
-    std::vector<uint8_t> bytes(kPayloadOffset + 2, 0);
-    const uint8_t magic[8] = {'V', 'P', 'A', 'D', 'A', 'T', 'A', 0};
-    memcpy(bytes.data(), magic, sizeof(magic));
-    writeU16(bytes, 8, AssetData::kVersion);
-    writeU16(bytes, 10, 80);
-    bytes[12] = AssetData::kPackKindShared;
-    memcpy(bytes.data() + 16, bundleId.bytes, sizeof(bundleId.bytes));
-    writeU32(bytes, 32, static_cast<uint32_t>(bytes.size()));
-    writeU32(bytes, 36, 3);
-    writeU32(bytes, 40, 2);
-    writeU32(bytes, 44, kAnimationOffset);
-    writeU32(bytes, 48, kFrameOffset);
-    writeU32(bytes, 52, kPayloadOffset);
-    writeU16(bytes, 56, 16);
-    writeU16(bytes, 58, 24);
-    writeU32(bytes, 64, 0xDEADBEEFUL); // Deliberately not the Pack CRC.
-
-    writeAnimation(bytes, kAnimationOffset, 1, 1); // Selects invalid descriptor 1.
-    writeAnimation(bytes, kAnimationOffset + 16, 2, 0); // Valid selected row.
-    writeAnimation(bytes, kAnimationOffset + 32, 0, 0); // Invalid, never selected.
-
-    bytes[kFrameOffset] = AssetData::kCodecRgb565RunLiteral;
-    writeU16(bytes, kFrameOffset + 2, 32);
-    writeU16(bytes, kFrameOffset + 4, 32);
-    writeU32(bytes, kFrameOffset + 8, kPayloadOffset);
-    writeU32(bytes, kFrameOffset + 12, 2);
-    writeU32(bytes, kFrameOffset + 16, 32 * 32 * 2);
-    bytes[kFrameOffset + 24] = 99; // Invalid, never selected by animation 2.
-    bytes[kPayloadOffset] = 0x80;
-    bytes[kPayloadOffset + 1] = 0;
-    return bytes;
-}
-
 std::vector<uint8_t> packForPayload(const AssetData::BundleId &bundleId,
-                                    uint8_t codec,
-                                    const std::vector<uint8_t> &payload,
-                                    uint16_t width,
-                                    uint16_t height,
-                                    uint16_t versionCount = 1)
+                                    uint8_t codec, const std::vector<uint8_t> &payload,
+                                    uint16_t width, uint16_t height, uint16_t versionCount = 1,
+                                    bool invalidNeighbors = false)
 {
-    constexpr uint32_t kAnimationOffset = 80;
-    const uint32_t kFrameOffset = kAnimationOffset + versionCount * 16;
-    const uint32_t kPayloadOffset = kFrameOffset + 24;
-    std::vector<uint8_t> bytes(kPayloadOffset + payload.size(), 0);
-    const uint8_t magic[8] = {'V', 'P', 'A', 'D', 'A', 'T', 'A', 0};
-    memcpy(bytes.data(), magic, sizeof(magic));
-    writeU16(bytes, 8, AssetData::kVersion);
-    writeU16(bytes, 10, 80);
-    bytes[12] = AssetData::kPackKindShared;
-    memcpy(bytes.data() + 16, bundleId.bytes, sizeof(bundleId.bytes));
-    writeU32(bytes, 32, static_cast<uint32_t>(bytes.size()));
-    writeU32(bytes, 36, versionCount);
-    writeU32(bytes, 40, 1);
-    writeU32(bytes, 44, kAnimationOffset);
-    writeU32(bytes, 48, kFrameOffset);
-    writeU32(bytes, 52, kPayloadOffset);
-    writeU16(bytes, 56, 16);
-    writeU16(bytes, 58, 24);
-    for (uint16_t version = 0; version < versionCount; ++version)
+    const uint16_t groups = invalidNeighbors ? 3 : 1;
+    constexpr uint32_t scope = AssetData::kFrameVolumeHeaderSize;
+    constexpr uint32_t groupBase = scope + 8;
+    const uint32_t versionBase = groupBase + groups * 6;
+    const uint32_t descriptorBase = versionBase + groups * versionCount * 12;
+    const uint32_t pixelBase = descriptorBase + groups * 12;
+    std::vector<uint8_t> bytes(pixelBase + payload.size(), 0);
+    memcpy(bytes.data(), "VPFRAME4", 8);
+    memcpy(bytes.data() + 8, bundleId.bytes, sizeof(bundleId.bytes));
+    writeU32(bytes, 24, bytes.size());
+    writeU16(bytes, 30, 1);
+    writeU32(bytes, 32, pixelBase);
+    writeU32(bytes, 36, 0xDEADBEEF); // Runtime reads the selected frame without a whole-volume CRC scan.
+    writeU32(bytes, scope, groupBase);
+    writeU16(bytes, scope + 4, 1);
+    writeU16(bytes, scope + 6, groups);
+    for (uint16_t group = 0; group < groups; ++group)
     {
-        const uint32_t offset = kAnimationOffset + version * 16;
-        writeAnimation(bytes, offset, 1, 0);
-        bytes[offset + 3] = static_cast<uint8_t>(version);
+        const uint32_t version = versionBase + group * versionCount * 12;
+        writeU32(bytes, groupBase + group * 6, version);
+        writeU16(bytes, groupBase + group * 6 + 4, versionCount);
+        const uint32_t descriptor = descriptorBase + group * 12;
+        for (uint16_t i = 0; i < versionCount; ++i)
+        {
+            writeU32(bytes, version + i * 12, descriptor);
+            writeU16(bytes, version + i * 12 + 4, 1);
+            writeU16(bytes, version + i * 12 + 6, invalidNeighbors && group == 2 ? 0 : 167);
+        }
+        writeU32(bytes, descriptor, pixelBase);
+        bytes[descriptor + 6] = width;
+        bytes[descriptor + 7] = height;
+        writeU16(bytes, descriptor + 8, payload.size());
+        writeU16(bytes, descriptor + 10, invalidNeighbors && group == 0 ? 99 : codec);
     }
-    bytes[kFrameOffset] = codec;
-    writeU16(bytes, kFrameOffset + 2, width);
-    writeU16(bytes, kFrameOffset + 4, height);
-    writeU32(bytes, kFrameOffset + 8, kPayloadOffset);
-    writeU32(bytes, kFrameOffset + 12, static_cast<uint32_t>(payload.size()));
-    writeU32(bytes, kFrameOffset + 16, static_cast<uint32_t>(width) * height * 2);
-    memcpy(bytes.data() + kPayloadOffset, payload.data(), payload.size());
+    memcpy(bytes.data() + pixelBase, payload.data(), payload.size());
     return bytes;
 }
 
@@ -148,8 +99,9 @@ void assertVersionCount(AssetResources &resources, const AssetData::AnimationRef
     BundleReaderHostSd::readCalls = 0;
     assert(resources.versionCountFor(ref) == expected);
     assert(BundleReaderHostSd::openCalls == 1);
-    // One header and at most 13 probes for the largest legal animation table.
-    assert(BundleReaderHostSd::readCalls <= 14);
+    // Root header, scope and group. A missing scope can return after the first read.
+    assert(BundleReaderHostSd::readCalls <= 3);
+    assert(BundleReaderHostSd::liveHandles == 0);
 }
 
 void testMaximumVersion(const AssetData::BundleId &bundleId, const std::vector<uint8_t> &payload)
@@ -166,19 +118,63 @@ void testMaximumVersion(const AssetData::BundleId &bundleId, const std::vector<u
     assert(resources.firstAssetDataError() == AssetData::BundleError::None);
 }
 
+void testPixelVolume(const AssetData::BundleId &id, const std::vector<uint8_t> &payload)
+{
+    auto index = packForPayload(id, AssetData::kCodecRgb565RunLiteral, payload, 32, 32);
+    const size_t pixels = index.size() - payload.size();
+    const size_t descriptor = pixels - 12;
+    index.resize(pixels);
+    writeU32(index, 24, pixels);
+    writeU32(index, descriptor, AssetData::kFrameVolumeHeaderSize);
+    writeU16(index, descriptor + 4, 1);
+    auto shard = std::vector<uint8_t>(index.begin(), index.begin() + AssetData::kFrameVolumeHeaderSize);
+    shard.insert(shard.end(), payload.begin(), payload.end());
+    writeU32(shard, 24, shard.size());
+    writeU16(shard, 28, 1);
+    writeU16(shard, 30, 0);
+    writeU32(shard, 32, AssetData::kFrameVolumeHeaderSize);
+    const AssetData::AssetFrameAddress address{0, 0, 1, 0, 0};
+    for (int scenario = 0; scenario < 4; ++scenario)
+    {
+        SdFat sd(index.data(), index.size());
+        auto mounted = shard;
+        if (scenario == 2) mounted[8] ^= 1;
+        if (scenario == 3) mounted.pop_back();
+        if (scenario != 1) {
+            BundleReaderHostSd::shardData = mounted.data();
+            BundleReaderHostSd::shardSize = mounted.size();
+        }
+        uint8_t scratch[AssetData::kIoScratchBytes];
+        BundleReader reader(&sd, scratch, sizeof(scratch));
+        assert(reader.configureBundle(id));
+        AssetData::OpenFrame frame;
+        assert(reader.openFrame(address, frame) == (scenario == 0));
+        if (scenario == 0) {
+            std::vector<uint8_t> actual(payload.size());
+            assert(frame.volumeIndex == 1 && frame.file.read(actual.data(), actual.size()) == int(actual.size()));
+            assert(actual == payload);
+            frame.file.close();
+        } else {
+            assert(reader.firstError() == (scenario == 1 ? AssetData::BundleError::MissingPack : AssetData::BundleError::InvalidPack));
+            assert(strcmp(reader.firstErrorResource(), "frames1.data") == 0);
+        }
+        assert(BundleReaderHostSd::liveHandles == 0);
+    }
+}
+
 void testWebFixture(const std::string &root)
 {
-    std::ifstream pack(root + "/assets/species_1.data", std::ios::binary);
+    std::ifstream pack(root + "/assets/frames0.data", std::ios::binary);
     assert(pack.good());
     const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(pack),
                                      std::istreambuf_iterator<char>()};
-    assert(bytes.size() >= AssetData::kHeaderSize);
+    assert(bytes.size() >= AssetData::kFrameVolumeHeaderSize);
     std::ifstream metadata(root + "/animation-id.txt");
     unsigned animationId;
     assert(metadata >> animationId);
     assert(animationId < AssetData::kMaxRuntimeAnimationId);
     AssetData::BundleId bundleId;
-    memcpy(bundleId.bytes, bytes.data() + 16, sizeof(bundleId.bytes));
+    memcpy(bundleId.bytes, bytes.data() + 8, sizeof(bundleId.bytes));
     SdFat sd(bytes.data(), bytes.size());
     AssetResources resources(&sd);
     assert(resources.configureBundle(bundleId));
@@ -233,7 +229,8 @@ int main(int argc, char **argv)
     AssetData::BundleId bundleId;
     for (size_t index = 0; index < sizeof(bundleId.bytes); ++index)
         bundleId.bytes[index] = static_cast<uint8_t>(index + 1);
-    const std::vector<uint8_t> bytes = packWithInvalidUnselectedRows(bundleId);
+    const std::vector<uint8_t> bytes = packForPayload(bundleId, AssetData::kCodecRgb565RunLiteral,
+                                                    {0x80, 0}, 32, 32, 1, true);
     uint8_t scratch[AssetData::kIoScratchBytes] = {};
     SdFat sd(bytes.data(), bytes.size());
 
@@ -269,6 +266,7 @@ int main(int argc, char **argv)
     }
     assert(decodePayload(bundleId, AssetData::kCodecRgb565RunLiteral, validPayload));
     testMaximumVersion(bundleId, validPayload);
+    testPixelVolume(bundleId, validPayload);
 #if defined(STM32F103xB)
     std::vector<uint8_t> fullScreenPayload;
     for (int row = 0; row < 160; ++row)

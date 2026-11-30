@@ -19,7 +19,7 @@ constexpr uint16_t expectedTrackedActionCount = ENABLE_COLLECTION_CATALOG ? 1 : 
 namespace
 {
 std::vector<uint8_t> pcm;
-std::vector<uint8_t> speciesPack, sharedPack;
+std::string cardRoot;
 AssetData::BundleId bundleId;
 bool outputRunning = false, amplifier = false, prepared = false;
 bool failRead = false;
@@ -53,10 +53,7 @@ void tick(AnimationController &controller, uint32_t time)
 }
 AssetData::AnimationRecord metadata(const AssetData::AnimationRef &ref, uint8_t version)
 {
-    const auto &pack = ref.shared() ? sharedPack : speciesPack;
-    HostSd::mountedData = pack.data();
-    HostSd::mountedSize = pack.size();
-    SdFat sd;
+    SdFat sd(cardRoot.c_str());
     uint8_t scratch[512] = {};
     BundleReader reader(&sd, scratch, sizeof(scratch));
     assert(reader.configureBundle(bundleId));
@@ -143,9 +140,7 @@ int main(int argc, char **argv)
     const bool animationFixture = argc == 4 && strcmp(argv[3], "--animation") == 0;
     const bool silentFixture = argc == 4 && !animationFixture;
     if (!silentFixture) pcm = readBytes(argv[2]);
-    const auto root = std::filesystem::path(argv[1]).parent_path();
-    speciesPack = readBytes((root / "assets/species_1.data").string().c_str());
-    sharedPack = readBytes((root / "assets/shared.data").string().c_str());
+    cardRoot = std::filesystem::path(argv[1]).parent_path().string();
     bundleId = manifest(bytes).bundleId;
     RuntimeContract config = {};
     assert(parseRuntimeTableBehavior(bytes.data(), bytes.size(), manifest(bytes), 1, 1, config));

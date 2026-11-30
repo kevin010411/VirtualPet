@@ -125,7 +125,7 @@ int verifyShop(const std::filesystem::path &root)
         assert(display.windows.size() == windows && display.filledRects.size() == fills);
     };
     size_t beforeMove = display.windows.size();
-    constexpr char sharedPath[] = "/assets/shared.data";
+    std::string faultPath;
     if (banded && !list)
     {
         // The destination's full image remains available for a later redraw.
@@ -133,11 +133,12 @@ int verifyShop(const std::filesystem::path &root)
         AssetData::OpenFrame target;
         assert(resources.frameReader().openFrame({0, 0, art, 0, static_cast<uint16_t>(16 + 2 * (items + products))}, target));
         assert(target.descriptor.height == 160);
-        sd.failReadAt(sharedPath, target.descriptor.payloadOffset);
+        faultPath = "/assets/frames" + std::to_string(target.volumeIndex) + ".data";
+        sd.failReadAt(faultPath.c_str(), target.descriptor.payloadOffset);
         target.file.close();
     }
     game.OnRightKey(); // Product to inventory entry, with both rows in view in list mode.
-    sd.failReadAt(sharedPath, static_cast<size_t>(-1));
+    if (!faultPath.empty()) sd.failReadAt(faultPath.c_str(), static_cast<size_t>(-1));
     if (list)
     {
         assert(display.windows.size() == beforeMove + 2);

@@ -121,7 +121,7 @@ bool rejectDataFrame(BundleReader &bundleReader,
                      AssetData::OpenFrame &frame)
 {
     frame.file.close();
-    bundleReader.rejectDecodedFrame(address);
+    bundleReader.rejectDecodedFrame(address, frame.volumeIndex);
     return false;
 }
 } // namespace
@@ -323,7 +323,7 @@ bool showDataFrame(BundleReader &bundleReader,
         recordFrameTiming(address, descriptor, dma.transferUs(), micros() - frameStarted);
 #endif
     if (!complete)
-        bundleReader.rejectDecodedFrame(address);
+        bundleReader.rejectDecodedFrame(address, frame.volumeIndex);
     return complete;
 }
 } // namespace FrameDecoder

@@ -7,15 +7,7 @@ $ErrorActionPreference = 'Stop'
 
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $fixtureRoot = [IO.Path]::GetFullPath((Join-Path $repoRoot '..\..\web\tests\fixtures\asset_data_v2_layout\coherent-bundle'))
-$validFixture = Join-Path $fixtureRoot 'runtime.bin'
-$invalidFixture = Join-Path $fixtureRoot 'assets\species_1.data'
 $outputPath = Join-Path $repoRoot '.pio\animation_scene_playback_host.exe'
-$fixturePaths = @($validFixture, $invalidFixture)
-foreach ($fixturePath in $(if ($AppearanceRedrawOnly) { @() } else { $fixturePaths })) {
-    if (-not (Test-Path -LiteralPath $fixturePath -PathType Leaf)) {
-        throw "Web exporter fixture is missing: $fixturePath"
-    }
-}
 $sources = @(
     'test/animation_scene_playback/test_main.cpp',
     'src/animation/AnimationController.cpp',
@@ -31,6 +23,8 @@ $sources = @(
     'src/appearance/RuntimeTableAppearance.cpp',
     'src/resources/RuntimeTableReader.cpp',
     'src/resources/RuntimeTableFile.cpp',
+    'src/resources/BundleReader.cpp',
+    'src/common/CopyResourceName.cpp',
     'src/display/LayoutRenderer.cpp'
     'src/common/Crc32.cpp'
     'src/common/FirmwareRandom.cpp'
@@ -41,12 +35,15 @@ try {
     & g++ -std=c++17 -DAPP_MAX_PET_STATS=10 `
         -DENABLE_COMMAND_PREDICT=0 -DENABLE_GUESS_GAME=0 `
         -DENABLE_COMMAND_OUTFIT=0 `
-        -Itest/host_stubs -Itest/animation_scene_playback -Iinclude @sources -o $outputPath
+        -Itest/sd_card_runtime -Itest/host_stubs -Itest/animation_scene_playback -Iinclude @sources -o $outputPath
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }
     if ($AppearanceRedrawOnly) { & $outputPath --appearance-redraw }
-    else { & $outputPath (Get-DeviceFixture $validFixture) $invalidFixture }
+    else {
+        $card = Get-DeviceFixture $fixtureRoot
+        & $outputPath (Join-Path $card 'runtime.bin') $card
+    }
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }

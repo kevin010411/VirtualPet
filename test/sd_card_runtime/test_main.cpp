@@ -24,39 +24,45 @@ uint32_t readU32(const std::vector<uint8_t> &bytes, size_t offset)
            (static_cast<uint32_t>(bytes[offset + 3]) << 24);
 }
 
-bool decodePack(BundleReader &reader, const char *path, uint8_t speciesSlot)
+bool decodeAllFrames(BundleReader &reader, const std::filesystem::path &root)
 {
-    std::ifstream input(path, std::ios::binary);
-    const std::vector<uint8_t> bytes{
-        std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
-    if (bytes.size() < AssetData::kHeaderSize)
-        return false;
-
-    const uint32_t animationCount = readU32(bytes, 36);
-    const uint32_t animationOffset = readU32(bytes, 44);
+    std::ifstream input(root / "assets/frames0.data", std::ios::binary);
+    const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    if (bytes.size() < AssetData::kFrameVolumeHeaderSize) return false;
+    const uint16_t scopes = readU16(bytes, 30);
     uint8_t readBuffer[FrameDecoder::kDataReadBufferBytes] = {};
     uint16_t lineBuffer[FrameDecoder::kLineBufferPixels] = {};
     Adafruit_ST7735 display;
-    for (uint32_t index = 0; index < animationCount; ++index)
+    for (uint16_t scope = 0; scope < scopes; ++scope)
     {
-        const size_t offset = animationOffset + index * AssetData::kAnimationRecordSize;
-        const uint16_t animationId = readU16(bytes, offset);
-        const uint8_t outfitSlot = bytes[offset + 2];
-        const uint8_t versionIndex = bytes[offset + 3];
-        const uint16_t frameCount = readU16(bytes, offset + 8);
-        for (uint16_t frameIndex = 0; frameIndex < frameCount; ++frameIndex)
+        const size_t entry = AssetData::kFrameVolumeHeaderSize + size_t(scope) * 8;
+        if (entry + 8 > bytes.size()) return false;
+        const uint32_t groups = readU32(bytes, entry);
+        if (!groups) continue;
+        const uint16_t first = readU16(bytes, entry + 4), last = readU16(bytes, entry + 6);
+        if (!first || last < first || last > AssetData::kMaxRuntimeAnimationId) return false;
+        const uint8_t species = scope ? (scope - 1) / 8 + 1 : 0;
+        const uint8_t outfit = scope ? (scope - 1) % 8 + 1 : 0;
+        for (uint16_t id = first; id <= last; ++id)
         {
-            const AssetData::AssetFrameAddress address{
-                speciesSlot, outfitSlot, animationId, versionIndex, frameIndex};
-            if (!FrameDecoder::showDataFrame(
-                    reader, address, &display, readBuffer, sizeof(readBuffer),
-                    lineBuffer, FrameDecoder::kLineBufferPixels, 0, 32,
-                    FrameDecoder::kWorkingBatchLines))
+            const size_t group = groups + size_t(id - first) * 6;
+            if (group + 6 > bytes.size()) return false;
+            const uint16_t variants = readU16(bytes, group + 4);
+            AssetData::AssetFrameAddress address{species, outfit, id, 0, 0};
+            if (reader.animationVersionCount(address) != variants) return false;
+            for (uint16_t v = 0; v < variants; ++v)
             {
-                printf("frame decode failed: species=%u outfit=%u animation=%u version=%u frame=%u resource=%s\n",
-                       speciesSlot, outfitSlot, animationId, versionIndex, frameIndex,
-                       reader.firstErrorResource());
-                return false;
+                address.versionIndex = static_cast<uint8_t>(v);
+                AssetData::AnimationRecord record;
+                if (!reader.resolveAnimation(address, record)) return false;
+                for (address.frameIndex = 0; address.frameIndex < record.frameCount; ++address.frameIndex)
+                    if (!FrameDecoder::showDataFrame(reader, address, &display, readBuffer, sizeof(readBuffer),
+                            lineBuffer, FrameDecoder::kLineBufferPixels, 0, 32, FrameDecoder::kWorkingBatchLines))
+                    {
+                        printf("frame decode failed: species=%u outfit=%u animation=%u version=%u frame=%u resource=%s\n",
+                               species, outfit, id, v, address.frameIndex, reader.firstErrorResource());
+                        return false;
+                    }
             }
         }
     }
@@ -173,8 +179,7 @@ int main(int argc, char **argv)
     }
 
     const std::filesystem::path root(argv[1]);
-    if (!decodePack(reader, (root / "assets/shared.data").string().c_str(), 0) ||
-        !decodePack(reader, (root / "assets/species_1.data").string().c_str(), 1))
+    if (!decodeAllFrames(reader, root))
         return 5;
 
     printf("valid: stats=%u actions=%u status=%u initial=%u/%u unlock=%u\n",

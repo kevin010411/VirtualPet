@@ -3,14 +3,11 @@ param([switch]$Gd32Dma, [string]$WebFixture)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../device_fixtures.ps1')
 
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $outputPath = Join-Path $repoRoot '.pio\bundle_reader_on_access_host.exe'
 $defines = @('-DENABLE_DEBUG=1')
-$arguments = @()
-if ($WebFixture) {
-    $arguments += (Resolve-Path -LiteralPath $WebFixture).Path
-}
 if ($Gd32Dma) {
     $outputPath = Join-Path $repoRoot '.pio\bundle_reader_gd32_dma_host.exe'
     $defines = @('-DENABLE_DEBUG=0', '-DSTM32F103xB')
@@ -29,9 +26,11 @@ try {
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }
-    & $outputPath @arguments
+    if ($WebFixture) { & $outputPath (Get-DeviceFixture $WebFixture) }
+    else { & $outputPath }
     exit $LASTEXITCODE
 }
 finally {
+    Clear-DeviceFixtures
     Pop-Location
 }

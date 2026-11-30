@@ -30,7 +30,7 @@ try {
         "-DENABLE_SEQUENCE_AUDIO=$([int](-not $Disabled.IsPresent))" "-DFIRMWARE_MUTE=$([int]$MutedFirmware.IsPresent)" `
         -DENABLE_DEATH=1 -DENABLE_GUESS_GAME=0 -DENABLE_COLLECTION_CATALOG=0 `
         -DENABLE_STARTUP_ANIMATION=0 -DENABLE_COMMAND_PREDICT=0 -DENABLE_COMMAND_OUTFIT=0 `
-        -DENABLE_APPEARANCE_SELECTION=0 -Itest/sequence_audio -Itest/animation_scene_playback -Itest/host_stubs -Iinclude `
+        -DENABLE_APPEARANCE_SELECTION=0 -Itest/sequence_audio -Itest/sd_card_runtime -Itest/animation_scene_playback -Itest/host_stubs -Iinclude `
         @sources -o '.pio/sequence_audio_host.exe'
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     $fixtureCases = if ($Disabled) { @('no_audio', 'animation_music') } else { @('.') }

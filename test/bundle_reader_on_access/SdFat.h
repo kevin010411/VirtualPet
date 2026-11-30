@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 constexpr uint8_t FILE_READ = 0;
 
@@ -12,6 +13,9 @@ inline const uint8_t *mountedData = nullptr;
 inline size_t mountedSize = 0;
 inline size_t openCalls = 0;
 inline size_t readCalls = 0;
+inline size_t liveHandles = 0;
+inline const uint8_t *shardData = nullptr;
+inline size_t shardSize = 0;
 }
 
 class File
@@ -37,16 +41,27 @@ public:
         return true;
     }
     uint32_t fileSize() const { return static_cast<uint32_t>(size_); }
-    bool open(const char *, uint8_t)
+    bool open(const char *path, uint8_t)
     {
         ++BundleReaderHostSd::openCalls;
-        data_ = BundleReaderHostSd::mountedData;
-        size_ = BundleReaderHostSd::mountedSize;
+        close();
+        if (strcmp(path, "/assets/frames0.data") == 0)
+        {
+            data_ = BundleReaderHostSd::mountedData;
+            size_ = BundleReaderHostSd::mountedSize;
+        }
+        else if (strcmp(path, "/assets/frames1.data") == 0)
+        {
+            data_ = BundleReaderHostSd::shardData;
+            size_ = BundleReaderHostSd::shardSize;
+        }
+        if (data_) ++BundleReaderHostSd::liveHandles;
         position_ = 0;
         return data_ != nullptr;
     }
     void close()
     {
+        if (data_) --BundleReaderHostSd::liveHandles;
         data_ = nullptr;
         size_ = 0;
         position_ = 0;
@@ -65,6 +80,8 @@ public:
     {
         BundleReaderHostSd::mountedData = data;
         BundleReaderHostSd::mountedSize = size;
+        BundleReaderHostSd::shardData = nullptr;
+        BundleReaderHostSd::shardSize = 0;
     }
 };
 
