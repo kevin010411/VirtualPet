@@ -75,13 +75,16 @@ static void verifyRuntimeDirectoryCache(SdFat &sd)
 
     // A different directory on the same card, with a same-size envelope.
     sd.corrupt(path, 28); // Bundle identity
+    sd.corrupt(path, 12); // Different first-start capability in the new header.
     RuntimeTableFile replaced;
     assert(!replaced.open(&sd, manifest));
     AssetData::RuntimeManifest replacement = {};
     assert(loadRuntimeManifest(&sd, replacement));
     RuntimeTableFile switched;
     assert(switched.open(&sd, replacement) && sd.readsAt(path, firstEntry) == start + 3);
-    assert(AssetData::sameBundleId(first.table().bundleId, manifest.bundleId));
+    assert(!replacement.matches(manifest));
+    assert((first.table().featureFlags ^ switched.table().featureFlags) == 0x80);
+    sd.corrupt(path, 12);
     sd.corrupt(path, 28);
     RuntimeTableFile restored;
     assert(restored.open(&sd, manifest) && sd.readsAt(path, firstEntry) == start + 4);

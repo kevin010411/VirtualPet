@@ -28,15 +28,22 @@ struct AnimationRef
     bool shared() const { return speciesSlot == 0; }
 };
 
+bool sameBundleId(const BundleId &left, const BundleId &right);
+
 struct RuntimeManifest
 {
     BundleId bundleId = {};
     uint32_t schemaFingerprint = 0;
     uint32_t fileSize = 0;
     uint32_t fileCrc32 = 0;
+
+    bool matches(const RuntimeManifest &other) const
+    {
+        return fileSize == other.fileSize && fileCrc32 == other.fileCrc32 &&
+               schemaFingerprint == other.schemaFingerprint && sameBundleId(bundleId, other.bundleId);
+    }
 };
 
-bool sameBundleId(const BundleId &left, const BundleId &right);
 bool animationReferenceExists(BundleReader &reader,
                               const AnimationRef &reference,
                               uint8_t versionIndex = 0);

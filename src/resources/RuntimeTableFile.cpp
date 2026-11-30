@@ -13,14 +13,6 @@ struct DirectoryCache
     SdFat *card = nullptr;
     AssetData::RuntimeManifest manifest = {};
     RuntimeTableDirectory directory = {};
-
-    bool matches(SdFat *sd, const AssetData::RuntimeManifest &candidate) const
-    {
-        return card == sd && manifest.fileSize == candidate.fileSize &&
-               manifest.fileCrc32 == candidate.fileCrc32 &&
-               manifest.schemaFingerprint == candidate.schemaFingerprint &&
-               AssetData::sameBundleId(manifest.bundleId, candidate.bundleId);
-    }
 };
 
 DirectoryCache cache;
@@ -46,7 +38,7 @@ bool RuntimeTableFile::open(SdFat *sd, const AssetData::RuntimeManifest &manifes
         return false;
     }
     const Source source = {&file_, file_.fileSize()};
-    const RuntimeTableDirectory *directory = cache.matches(sd, manifest) ? &cache.directory : nullptr;
+    const RuntimeTableDirectory *directory = (cache.card == sd && cache.manifest.matches(manifest)) ? &cache.directory : nullptr;
     if (!readRuntimeTable(source, manifest, table_, directory))
     {
         cache.card = nullptr;
@@ -63,13 +55,8 @@ bool loadRuntimeManifest(SdFat *sd, AssetData::RuntimeManifest &manifest)
 {
     using namespace RuntimeTableInternal;
     manifest = {};
-    if (sd == nullptr)
-    {
-        cache.card = nullptr;
-        return false;
-    }
     SdBaseFile file;
-    if (!file.open(kRuntimeTablePath, FILE_READ))
+    if (!sd || !file.open(kRuntimeTablePath, FILE_READ))
     {
         cache.card = nullptr;
         return false;
@@ -77,7 +64,7 @@ bool loadRuntimeManifest(SdFat *sd, AssetData::RuntimeManifest &manifest)
     const Source source = {&file, file.fileSize()};
     const bool decoded = readRuntimeManifest(source, manifest);
     file.close();
-    if (!decoded || !cache.matches(sd, manifest)) cache.card = nullptr;
+    if (!decoded || cache.card != sd || !cache.manifest.matches(manifest)) cache.card = nullptr;
     return decoded;
 }
 

@@ -125,7 +125,7 @@ bool decodeRuntimeConfig(const RuntimeTable &table,
     contract.table.assetManifest = manifest;
     contract.activeSpeciesSlot = speciesSlot;
     contract.activeOutfitSlot = outfitSlot;
-    contract.schemaFingerprint = table.schemaFingerprint;
+    contract.schemaFingerprint = manifest.schemaFingerprint;
     config.manualDays = false;
     config.actionGateCount = 0;
     if (const Section *day = table.find(DayCycle))

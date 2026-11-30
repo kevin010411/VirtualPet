@@ -86,10 +86,7 @@ struct RuntimeTableDirectory
 {
     Section sections[kMaxSections];
     uint16_t sectionCount;
-    uint16_t version;
     uint32_t featureFlags;
-    uint32_t schemaFingerprint;
-    AssetData::BundleId bundleId;
 
     const Section *find(SectionType type) const;
 };
@@ -110,8 +107,7 @@ bool readRecord(const Source &source, const Section &section,
                 uint16_t index, uint8_t *record);
 bool resolveAnimation(const Source &source, const Section &assets,
                       const Section &animations, uint16_t animationRef,
-                      const ActiveAssetScope &scope, AssetData::AnimationRef &resolved,
-                      bool allowMissingForScope = false);
+                      const ActiveAssetScope &scope, AssetData::AnimationRef &resolved);
 bool resolveAssetReference(const Source &source, const Section &assets,
                            uint16_t reference, AssetData::AnimationRef &resolved);
 } // namespace RuntimeTableInternal

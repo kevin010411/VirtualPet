@@ -13,14 +13,6 @@ constexpr uint16_t kHeaderSize = 64;
 constexpr uint16_t kSectionEntrySize = 16;
 constexpr uint32_t kMaxFileSize = 16777216UL;
 
-bool addU32(uint32_t left, uint32_t right, uint32_t &sum)
-{
-    if (left > UINT32_MAX - right)
-        return false;
-    sum = left + right;
-    return true;
-}
-
 uint16_t recordSizeFor(uint16_t type)
 {
     switch (type)
@@ -32,17 +24,8 @@ uint16_t recordSizeFor(uint16_t type)
     }
 }
 
-const Section *findSection(const Section *sections, uint16_t count, uint16_t type)
-{
-    for (uint16_t index = 0; index < count; ++index)
-        if (sections[index].type == type)
-            return &sections[index];
-    return nullptr;
-}
-
-bool readEnvelope(const Source &source, uint16_t &version, uint16_t &sectionCount,
-                  uint32_t &featureFlags, uint32_t &schemaFingerprint,
-                  AssetData::BundleId &bundleId, uint32_t &fileCrc32)
+bool readEnvelope(const Source &source, AssetData::RuntimeManifest &manifest,
+                  uint16_t &sectionCount, uint32_t &featureFlags)
 {
     uint8_t header[kHeaderSize] = {};
     if (source.size < kHeaderSize || source.size > kMaxFileSize ||
@@ -52,8 +35,7 @@ bool readEnvelope(const Source &source, uint16_t &version, uint16_t &sectionCoun
         readU32(header + 8) != 0x01020304UL || readU32(header + 16) != source.size ||
         readU16(header + 26) != kSectionEntrySize)
         return false;
-    version = readU16(header + 4);
-    if (version != kDeviceVersion)
+    if (readU16(header + 4) != kDeviceVersion)
         return false;
 
     featureFlags = readU32(header + 12);
@@ -70,16 +52,12 @@ bool readEnvelope(const Source &source, uint16_t &version, uint16_t &sectionCoun
     if ((featureFlags & kCaptureGameV2Feature) != 0) return false;
 #endif
 
-    bool nonzeroBundle = false;
-    for (uint8_t index = 0; index < sizeof(bundleId.bytes); ++index)
-    {
-        bundleId.bytes[index] = header[28 + index];
-        nonzeroBundle = nonzeroBundle || bundleId.bytes[index] != 0;
-    }
-    if (!nonzeroBundle)
-        return false;
-    schemaFingerprint = readU32(header + 44);
-    fileCrc32 = readU32(header + 48);
+    const AssetData::BundleId empty = {};
+    memcpy(manifest.bundleId.bytes, header + 28, sizeof(manifest.bundleId.bytes));
+    if (AssetData::sameBundleId(manifest.bundleId, empty)) return false;
+    manifest.schemaFingerprint = readU32(header + 44);
+    manifest.fileCrc32 = readU32(header + 48);
+    manifest.fileSize = source.size;
     sectionCount = readU16(header + 24);
     if (sectionCount == 0 || sectionCount > kMaxSections)
         return false;
@@ -105,11 +83,10 @@ bool readDirectory(const Source &source, Section *sections, uint16_t sectionCoun
         const uint16_t expectedRecordSize = recordSizeFor(type);
         const uint32_t expectedLength =
             static_cast<uint32_t>(section.count) * recordSize;
-        uint32_t end = 0;
         if (expectedRecordSize == 0 ||
             recordSize != expectedRecordSize || length != expectedLength ||
             section.offset < directoryEnd ||
-            !addU32(section.offset, length, end) || end > source.size)
+            section.offset > source.size || length > source.size - section.offset)
             return false;
         section.type = static_cast<uint8_t>(type);
         section.recordSize = static_cast<uint8_t>(recordSize);
@@ -121,7 +98,9 @@ bool readDirectory(const Source &source, Section *sections, uint16_t sectionCoun
 
 const Section *RuntimeTableDirectory::find(SectionType type) const
 {
-    return findSection(sections, sectionCount, type);
+    for (uint16_t index = 0; index < sectionCount; ++index)
+        if (sections[index].type == type) return sections + index;
+    return nullptr;
 }
 
 bool readRecord(const Source &source, const Section &section,
@@ -142,15 +121,10 @@ bool readRuntimeTable(const Source &source,
     if (expectedManifest.fileSize == 0)
         return false;
     table.source = source;
-    uint32_t fileCrc32 = 0;
-    if (!readEnvelope(source, table.version, table.sectionCount,
-                       table.featureFlags, table.schemaFingerprint, table.bundleId, fileCrc32) ||
-        !AssetData::sameBundleId(table.bundleId, expectedManifest.bundleId) ||
-        expectedManifest.fileSize != source.size ||
-        expectedManifest.schemaFingerprint != table.schemaFingerprint ||
-        expectedManifest.fileCrc32 != fileCrc32)
+    AssetData::RuntimeManifest actual = {};
+    if (!readEnvelope(source, actual, table.sectionCount, table.featureFlags) || !actual.matches(expectedManifest))
         return false;
-    if (cached != nullptr && cached->version == table.version && cached->sectionCount == table.sectionCount &&
+    if (cached != nullptr && cached->sectionCount == table.sectionCount &&
         cached->featureFlags == table.featureFlags)
     {
         const uint16_t count = table.sectionCount;
@@ -162,21 +136,11 @@ bool readRuntimeTable(const Source &source,
 
 bool readRuntimeManifest(const Source &source, AssetData::RuntimeManifest &manifest)
 {
+    uint16_t sectionCount;
+    uint32_t featureFlags;
+    if (readEnvelope(source, manifest, sectionCount, featureFlags)) return true;
     manifest = {};
-    uint16_t version = 0;
-    uint16_t sectionCount = 0;
-    uint32_t featureFlags = 0;
-    uint32_t schemaFingerprint = 0;
-    uint32_t fileCrc32 = 0;
-    AssetData::BundleId bundleId = {};
-    if (!readEnvelope(source, version, sectionCount, featureFlags,
-                      schemaFingerprint, bundleId, fileCrc32))
-        return false;
-    manifest.bundleId = bundleId;
-    manifest.schemaFingerprint = schemaFingerprint;
-    manifest.fileSize = source.size;
-    manifest.fileCrc32 = fileCrc32;
-    return true;
+    return false;
 }
 
 bool resolveAnimation(const Source &source,
@@ -184,8 +148,7 @@ bool resolveAnimation(const Source &source,
                       const Section &animations,
                       uint16_t animationRef,
                       const ActiveAssetScope &scope,
-                      AssetData::AnimationRef &resolved,
-                      bool allowMissingForScope)
+                      AssetData::AnimationRef &resolved)
 {
     resolved = {};
     if (animationRef == kNone16 || animationRef >= animations.count)
@@ -213,7 +176,7 @@ bool resolveAnimation(const Source &source,
             return resolved.valid();
         }
     }
-    return allowMissingForScope;
+    return false;
 }
 
 bool resolveAssetReference(const Source &source, const Section &assets,
