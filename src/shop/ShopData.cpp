@@ -77,7 +77,12 @@ bool ShopData::configure(bool enabled, const AssetData::BundleId &expectedBundle
     if (file.fileSize() >= boundsEnd + sizeof(signature))
     {
         if (!read(file, boundsEnd, signature, sizeof(signature))) return false;
-        if (memcmp(signature, "SCF1", sizeof(signature)) == 0) confirmationOffset = boundsEnd;
+        if (memcmp(signature, "SCF2", sizeof(signature)) == 0) confirmationOffset = boundsEnd;
+        else if (memcmp(signature, "SCF1", sizeof(signature)) == 0)
+        {
+            recordError();
+            return false;
+        }
     }
     const uint16_t bandBytes = 2 * bandCount * (rowHeight ? 1 : itemCount + productCount + 4);
     if (confirmationOffset && file.fileSize() >= boundsEnd + bandBytes + sizeof(signature))

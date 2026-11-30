@@ -5,8 +5,10 @@
 class Pet;
 class ShopData;
 
-struct ShopPurchase : ShopConfirmationValues
+struct ShopPurchase
 {
+    uint32_t price;
+    uint16_t quantity, owned;
     uint8_t item;
     ShopConfirmationNotice notice;
 };

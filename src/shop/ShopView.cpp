@@ -243,7 +243,7 @@ bool ShopView::paintConfiguredConfirmation(bool buttonsOnly)
         return false;
 
     const uint16_t entry = selection.inventory ? selected : data.itemCount + selected;
-    if (drawShopConfirmation(file, data.confirmationAddress(), entry, selection.cancel, purchase, purchase.notice, renderer,
+    if (drawShopConfirmation(file, data.confirmationAddress(), entry, selection.cancel, purchase.owned, purchase.notice, renderer,
                              {0, 0, data.art, 0, background}, buttonsOnly)) return true;
     data.recordError();
     return false;

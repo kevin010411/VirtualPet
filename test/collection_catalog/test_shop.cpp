@@ -53,7 +53,7 @@ int verifyShop(const std::filesystem::path &root)
     shopData.seekg(confirmationOffset);
     char confirmationTag[4]{};
     shopData.read(confirmationTag, sizeof(confirmationTag));
-    const bool configured = std::string(confirmationTag, sizeof(confirmationTag)) == "SCF1";
+    const bool configured = std::string(confirmationTag, sizeof(confirmationTag)) == "SCF2";
     shopData.clear();
     shopData.seekg(-4, std::ios::end);
     char bandTag[4]{};
