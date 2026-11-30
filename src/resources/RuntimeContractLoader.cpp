@@ -1,6 +1,6 @@
 #include "resources/RuntimeContractLoader.h"
 
-#include "appearance/RuntimeTableAppearance.h"
+#include "appearance/AppearanceLoader.h"
 #include "resources/RuntimeTableBehavior.h"
 #include "common/CopyResourceName.h"
 

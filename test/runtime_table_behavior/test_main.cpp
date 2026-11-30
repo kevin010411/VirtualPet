@@ -9,7 +9,6 @@
 
 #include "controller/StatusSetContract.h"
 #include "controller/SystemCommandCatalog.h"
-#include "appearance/RuntimeTableAppearance.h"
 #include "appearance/SdAppearanceLoader.h"
 #include "pet/PetBehaviorRuntimeRules.h"
 #include "../host_runtime_contract.h"
@@ -238,14 +237,14 @@ void testEvolutionPlaybackRecords(const std::vector<uint8_t> &exported)
         RuntimeContract config = {};
         const auto manifest = releaseFixtureManifest(fixture);
         assert(loadFixtureBytes(fixture, manifest, 1, 1, config));
-        ActivePetBehaviorStatSlots activeSlots(config.behavior);
+        SdAppearanceLoader loader(&sd);
+        loader.configureRuntimeContract(manifest, config.behavior);
         PetStatSnapshot stats = {};
         stats.speciesSlot = 1;
         stats.outfitSlot = 1;
         stats.stage_days = 100;
         AppearanceSelection selection = {};
-        const bool accepted = findRuntimeTableEvolutionTarget(
-            &sd, manifest, reader, activeSlots, stats, selection);
+        const bool accepted = loader.findEvolutionTarget(stats, selection) != EvolutionLookupResult::LoadFailed;
         // Playback-count semantics are exporter-owned; the missing execution
         // feature remains a firmware compatibility failure.
         assert(accepted == (variant != 4));
@@ -517,28 +516,25 @@ void testOutfitSelectionReleaseFixture(const std::vector<uint8_t> &fixture)
 {
     assert(findCompiledSystemCommand(RuntimeSystemCommandId::ChangeSpecies) == nullptr);
     SdFat sd(fixture.data(), fixture.size());
-    uint8_t scratch[AssetData::kIoScratchBytes] = {};
-    BundleReader reader(&sd, scratch, sizeof(scratch));
     const AssetData::RuntimeManifest manifest = releaseFixtureManifest(fixture);
 
     RuntimeContract config = {};
     assert(loadFixtureBytes(fixture, manifest, 1, 1, config));
 
-    ActivePetBehaviorStatSlots activeSlots(config.behavior);
+    SdAppearanceLoader loader(&sd);
+    loader.configureRuntimeContract(manifest, config.behavior);
     PetStatSnapshot stats = {};
     stats.speciesSlot = 1;
     stats.outfitSlot = 7;
     stats.customStats[0] = 50;
 
     uint8_t unlockMask = 0;
-    assert(resolveRuntimeTableOutfitUnlockMask(
-        &sd, manifest, 1, activeSlots, stats, 0, true, unlockMask));
+    assert(loader.resolveOutfitUnlockMask(1, stats, 0, true, unlockMask));
     assert(unlockMask == 0xE3U);
 
     uint8_t outfits[8] = {};
     size_t outfitCount = 0;
-    assert(loadRuntimeTableOutfits(
-        &sd, manifest, 1, unlockMask, outfits, 8, outfitCount));
+    assert(loader.loadOutfits(1, unlockMask, outfits, 8, outfitCount));
     const uint8_t expectedVisible[] = {1, 2, 4, 5, 6, 7, 8};
     assert(outfitCount == sizeof(expectedVisible));
     for (size_t index = 0; index < outfitCount; ++index)
@@ -546,33 +542,28 @@ void testOutfitSelectionReleaseFixture(const std::vector<uint8_t> &fixture)
 
     // Species 2 starts after Species 1's eight records in the exported table.
     outfitCount = 0;
-    assert(loadRuntimeTableOutfits(
-        &sd, manifest, 2, 0x01U, outfits, 8, outfitCount));
+    assert(loader.loadOutfits(2, 0x01U, outfits, 8, outfitCount));
     assert(outfitCount == 1 && outfits[0] == 1);
-    assert(!loadRuntimeTableOutfits(
-        &sd, manifest, 3, 0x01U, outfits, 8, outfitCount));
+    assert(!loader.loadOutfits(3, 0x01U, outfits, 8, outfitCount));
 
     OutfitPreview locked = {};
-    assert(findRuntimeTableOutfitPreview(&sd, manifest, reader, 1, 4, true, locked));
+    assert(loader.findOutfitPreview(1, 4, true, locked));
     assert(locked.speciesSlot == 1 && locked.outfitSlot == 4 && locked.animation.valid());
     OutfitPreview secondSpecies = {};
-    assert(findRuntimeTableOutfitPreview(&sd, manifest, reader, 2, 1, false, secondSpecies));
+    assert(loader.findOutfitPreview(2, 1, false, secondSpecies));
     assert(secondSpecies.speciesSlot == 2 && secondSpecies.outfitSlot == 1);
-    assert(!findRuntimeTableOutfitPreview(&sd, manifest, reader, 2, 2, false, secondSpecies));
+    assert(!loader.findOutfitPreview(2, 2, false, secondSpecies));
 
     stats.stage_days = 10;
-    assert(resolveRuntimeTableOutfitUnlockMask(
-        &sd, manifest, 1, activeSlots, stats, unlockMask, false, unlockMask));
+    assert(loader.resolveOutfitUnlockMask(1, stats, unlockMask, false, unlockMask));
     assert(unlockMask == 0xFBU);
     stats.stage_days = 0;
     stats.customStats[0] = 0;
-    assert(resolveRuntimeTableOutfitUnlockMask(
-        &sd, manifest, 1, activeSlots, stats, unlockMask, false, unlockMask));
+    assert(loader.resolveOutfitUnlockMask(1, stats, unlockMask, false, unlockMask));
     assert(unlockMask == 0xFBU);
 
     uint8_t resetMask = 0;
-    assert(resolveRuntimeTableOutfitUnlockMask(
-        &sd, manifest, 1, activeSlots, stats, 0, true, resetMask));
+    assert(loader.resolveOutfitUnlockMask(1, stats, 0, true, resetMask));
     assert(resetMask == 0xC3U);
 
     std::vector<uint8_t> badRange = fixture;
@@ -582,19 +573,19 @@ void testOutfitSelectionReleaseFixture(const std::vector<uint8_t> &fixture)
     for (uint16_t section = 0; section < sectionCount; ++section)
     {
         const size_t directoryOffset = 64U + static_cast<size_t>(section) * 16U;
-        if (badRange[directoryOffset] != 31 || badRange[directoryOffset + 1] != 0)
+        if (badRange[directoryOffset] != RuntimeTableInternal::AppearanceSpecies || badRange[directoryOffset + 1] != 0)
             continue;
         const size_t speciesOffset = readFixtureU32(badRange, directoryOffset + 4U);
-        badRange[speciesOffset + 8U + 2U] = 9; // Species 2 range now exceeds Outfits.
-        badRange[speciesOffset + 8U + 3U] = 0;
+        badRange[speciesOffset + 11U + 2U] = 9; // Species 2 range now exceeds Outfits.
         changed = true;
         break;
     }
     assert(changed);
     SdFat badSd(badRange.data(), badRange.size());
+    SdAppearanceLoader badLoader(&badSd);
+    badLoader.configureRuntimeContract(releaseFixtureManifest(badRange), config.behavior);
     outfitCount = 0;
-    assert(!loadRuntimeTableOutfits(&badSd, releaseFixtureManifest(badRange),
-                                    2, 0x01U, outfits, 8, outfitCount));
+    assert(!badLoader.loadOutfits(2, 0x01U, outfits, 8, outfitCount));
     assert(outfitCount == 0);
 
     std::vector<uint8_t> consumable = fixture;
@@ -602,10 +593,10 @@ void testOutfitSelectionReleaseFixture(const std::vector<uint8_t> &fixture)
     for (uint16_t section = 0; section < sectionCount; ++section)
     {
         const size_t directoryOffset = 64U + static_cast<size_t>(section) * 16U;
-        if (consumable[directoryOffset] != 35 || consumable[directoryOffset + 1] != 0)
+        if (consumable[directoryOffset] != RuntimeTableInternal::AppearanceOutfits || consumable[directoryOffset + 1] != 0)
             continue;
         const size_t unlockOffset = readFixtureU32(consumable, directoryOffset + 4U);
-        consumable[unlockOffset + 3U * 8U + 2U] = 2; // Outfit 4 consumes stage days.
+        consumable[unlockOffset + 3U * 8U + 7U] = 2; // Outfit 4 consumes stage days.
         changedUnlock = true;
         break;
     }
@@ -616,9 +607,9 @@ void testOutfitSelectionReleaseFixture(const std::vector<uint8_t> &fixture)
     before.outfitSlot = 1;
     before.stage_days = 10;
     PetStatSnapshot after = {};
-    assert(resolveRuntimeTableConsumableOutfitUnlock(
-        &consumeSd, releaseFixtureManifest(consumable),
-        1, 4, activeSlots, before, after));
+    SdAppearanceLoader consumeLoader(&consumeSd);
+    consumeLoader.configureRuntimeContract(releaseFixtureManifest(consumable), config.behavior);
+    assert(consumeLoader.resolveConsumableOutfitUnlock(1, 4, before, after));
     assert(after.stage_days == 2 && after.speciesSlot == 1);
 }
 
@@ -933,6 +924,7 @@ int main(int argc, char **argv)
     testEvolutionPlaybackRecords(startup);
     testEvolutionConditionRanges(startup);
     testSdCatchUpThresholds(startup);
+    testOutfitSelectionReleaseFixture(startup);
     RuntimeContract config = {};
     assert(loadFixtureBytes(valid, releaseFixtureManifest(valid), 1, 1, config));
     assert(config.layout.layoutUnselected.valid() && config.layout.layoutUnselected.shared());

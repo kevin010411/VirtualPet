@@ -19,7 +19,7 @@ try {
         $runtimeSources = @('src/resources/RuntimeTableBehavior.cpp',
             'src/resources/RuntimeTableBehaviorDecoder.cpp', 'src/resources/RuntimeTablePresentationDecoder.cpp',
             'src/resources/RuntimeTableReader.cpp',
-            'src/resources/RuntimeTableFile.cpp', 'src/appearance/RuntimeTableAppearance.cpp',
+            'src/resources/RuntimeTableFile.cpp', 'src/appearance/SdAppearanceLoader.cpp',
             'src/pet/PetBehaviorRuntimeRules.cpp', 'src/pet/RuntimeValueResolver.cpp',
             'src/controller/StatusSetContract.cpp', 'src/controller/SystemCommandCatalog.cpp')
         $hasTraining = $FixtureKind -in ('mixed', 'training-modes')

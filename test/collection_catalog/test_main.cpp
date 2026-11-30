@@ -21,7 +21,6 @@
 #include "resources/detail/RuntimeTableFile.h"
 #include "common/FirmwareRandom.h"
 #include "collection/CollectionCatalog.h"
-#include "appearance/RuntimeTableAppearance.h"
 
 unsigned long hostMillis = 0;
 
@@ -360,11 +359,13 @@ static void verifyCatchUpCollectionWindow(const std::filesystem::path &root)
     state.customStats[0] = 100;
     PetBehaviorDailyChangePauses pauses = {};
     Pet pet;
+    SdAppearanceLoader loader(&sd);
+    loader.configureRuntimeContract(config.table.assetManifest, config.behavior);
     uint32_t remaining = 100, batches = 0;
     while (remaining)
     {
         uint32_t days = 0;
-        assert(runtimeTableCatchUpDays(&sd, config.table.assetManifest, config.behavior, state, pauses, remaining, days));
+        assert(loader.catchUpDays(config.behavior, state, pauses, remaining, days));
         if (batches == 0) assert(days == 5);
         applyPetBehaviorDailyChanges(config.behavior, state, pauses, days);
         assert(pet.commitPetDay(state.customStats, kPetBehaviorSlotCount, days));

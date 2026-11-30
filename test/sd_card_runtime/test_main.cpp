@@ -3,7 +3,7 @@
 #include <iterator>
 #include <vector>
 
-#include "appearance/RuntimeTableAppearance.h"
+#include "appearance/SdAppearanceLoader.h"
 #include "resources/RuntimeTableBehavior.h"
 #include "pet/PetBehaviorStatSlot.h"
 #include "display/FrameDecoder.h"
@@ -101,25 +101,25 @@ int main(int argc, char **argv)
         return 3;
     }
 
-    ActivePetBehaviorStatSlots slots(config.behavior);
+    SdAppearanceLoader loader(&sd);
+    loader.configureRuntimeContract(manifest, config.behavior);
     PetStatSnapshot stats = {};
     stats.speciesSlot = 1;
     stats.outfitSlot = 1;
     if (!initialAppearanceResolved)
     {
-        printf("initial appearance failed: %s\n", reader.firstErrorResource());
+        printf("initial appearance failed: %s\n", loader.firstAssetDataErrorResource());
         return 6;
     }
     stats.speciesSlot = initialAppearance.speciesSlot;
     stats.outfitSlot = initialAppearance.outfitSlot;
     uint8_t unlockMask = 0;
-    if (!resolveRuntimeTableOutfitUnlockMask(
-            &sd, manifest, initialAppearance.speciesSlot, slots,
+    if (!loader.resolveOutfitUnlockMask(initialAppearance.speciesSlot,
             stats, 0, true, unlockMask))
     {
         printf("initial unlock failed: species=%u outfit=%u resource=%s\n",
                initialAppearance.speciesSlot, initialAppearance.outfitSlot,
-               reader.firstErrorResource());
+               loader.firstAssetDataErrorResource());
         return 7;
     }
     if (initialAppearance.outfitSlot == 0 || initialAppearance.outfitSlot > 8 ||
@@ -132,12 +132,11 @@ int main(int argc, char **argv)
 
     uint8_t outfitOptions[AssetData::kMaxOutfitsPerSpecies] = {};
     size_t outfitCount = 0;
-    if (!loadRuntimeTableOutfits(
-            &sd, manifest, initialAppearance.speciesSlot, unlockMask,
+    if (!loader.loadOutfits(initialAppearance.speciesSlot, unlockMask,
             outfitOptions, AssetData::kMaxOutfitsPerSpecies, outfitCount))
     {
         printf("outfit options failed: species=%u resource=%s\n",
-               initialAppearance.speciesSlot, reader.firstErrorResource());
+               initialAppearance.speciesSlot, loader.firstAssetDataErrorResource());
         return 9;
     }
     for (size_t index = 0; index < outfitCount; ++index)
@@ -145,13 +144,12 @@ int main(int argc, char **argv)
         const uint8_t outfitSlot = outfitOptions[index];
         const bool locked = (unlockMask & (1U << (outfitSlot - 1U))) == 0;
         OutfitPreview preview = {};
-        if (!findRuntimeTableOutfitPreview(
-                &sd, manifest, reader, initialAppearance.speciesSlot,
+        if (!loader.findOutfitPreview(initialAppearance.speciesSlot,
                 outfitSlot, locked, preview))
         {
             printf("outfit preview failed: species=%u outfit=%u locked=%u resource=%s\n",
                    initialAppearance.speciesSlot, outfitSlot, locked,
-                   reader.firstErrorResource());
+                   loader.firstAssetDataErrorResource());
             return 10;
         }
         uint8_t readBuffer[FrameDecoder::kDataReadBufferBytes] = {};
@@ -167,7 +165,7 @@ int main(int argc, char **argv)
         {
             printf("outfit preview frame failed: species=%u outfit=%u locked=%u resource=%s\n",
                    initialAppearance.speciesSlot, outfitSlot, locked,
-                   reader.firstErrorResource());
+                   loader.firstAssetDataErrorResource());
             return 11;
         }
     }

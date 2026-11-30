@@ -25,14 +25,16 @@ public:
                                         const PetStatSnapshot &stats,
                                         PetStatSnapshot &consumedStats) override;
 private:
-    bool recordQueryResult(bool succeeded);
+    template<class Lookup>
+    bool query(Lookup lookup);
+    bool recordQueryResult(bool succeeded) { queryFailed = !succeeded; return succeeded; }
 
     SdFat *sd;
     uint8_t ioScratch[AssetData::kIoScratchBytes] = {};
     BundleReader bundleReader;
     ActivePetBehaviorStatSlots evolutionStatSlots;
     AssetData::RuntimeManifest assetManifest;
-    char contractErrorResource[20] = {};
+    bool queryFailed = false;
 };
 
 #endif // SD_APPEARANCE_LOADER_H

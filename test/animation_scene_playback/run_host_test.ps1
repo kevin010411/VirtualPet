@@ -20,7 +20,7 @@ $sources = @(
     'src/resources/RuntimeTableBehavior.cpp',
     'src/resources/RuntimeTableBehaviorDecoder.cpp',
     'src/resources/RuntimeTablePresentationDecoder.cpp',
-    'src/appearance/RuntimeTableAppearance.cpp',
+    'src/appearance/SdAppearanceLoader.cpp',
     'src/resources/RuntimeTableReader.cpp',
     'src/resources/RuntimeTableFile.cpp',
     'src/resources/BundleReader.cpp',

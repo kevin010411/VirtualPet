@@ -7,7 +7,7 @@
 
 #include "controller/StatusSetContract.h"
 #include "controller/SystemCommandCatalog.h"
-#include "appearance/RuntimeTableAppearance.h"
+#include "appearance/AppearanceLoader.h"
 #include "appearance/SdAppearanceLoader.h"
 #include "pet/PetBehaviorRuntimeRules.h"
 #include "../host_runtime_contract.h"
