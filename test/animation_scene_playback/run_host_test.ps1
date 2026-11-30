@@ -11,7 +11,6 @@ $outputPath = Join-Path $repoRoot '.pio\animation_scene_playback_host.exe'
 $sources = @(
     'test/animation_scene_playback/test_main.cpp',
     'src/animation/AnimationController.cpp',
-    'src/animation/BaseAnimationRotation.cpp',
     'src/controller/CommandController.cpp',
     'src/controller/SystemCommandCatalog.cpp',
     'src/controller/StatusSetContract.cpp',

@@ -27,7 +27,6 @@ $sources = @(
     'src/controller/AppFlowController.cpp',
     'src/display/LayoutRenderer.cpp',
     'src/animation/AnimationController.cpp',
-    'src/animation/BaseAnimationRotation.cpp',
     'src/controller/CommandController.cpp',
     'src/controller/GameCommands.cpp',
     'src/controller/SystemCommandCatalog.cpp',

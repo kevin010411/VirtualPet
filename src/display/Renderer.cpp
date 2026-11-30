@@ -100,10 +100,7 @@ bool Renderer::ShowAnimationFrame(const AssetData::AnimationRef &animation,
     }
     if (xmin < 0 && ymin < 0)
     {
-        const auto &current = state->animation;
-        if (state->fullScreen && versionIndex == state->versionIndex &&
-            animation.animationId == current.animationId &&
-            animation.speciesSlot == current.speciesSlot && animation.outfitSlot == current.outfitSlot)
+        if (state->fullScreen && versionIndex == state->versionIndex && animation == state->animation)
         {
             xmin = ymin = 0;
             expectedWidth = 128;

@@ -3,7 +3,6 @@
 
 #include <Arduino.h>
 #include <SdFat.h>
-#include "animation/BaseAnimationRotation.h"
 #include "animation/Animation.h"
 
 class Renderer;
@@ -31,15 +30,13 @@ public:
 #endif
     bool hasAnimationPending(FirmwarePlaybackRole id) const;
     FirmwarePlaybackRole currentPlaybackRole() const;
-    uint8_t currentVersionIndex() const;
     void requestFullRedraw();
     bool takeFullRedrawRequest();
     void preparePlayback(unsigned long now);
     PlaybackTickResult tick(unsigned long now);
     void startBatteryAnimation();
     void updateBatteryAnimation(unsigned long now);
-    unsigned long frameIntervalFor(FirmwarePlaybackRole id) const;
-    uint16_t frameCountFor(FirmwarePlaybackRole id) const;
+    unsigned long playbackDuration(FirmwarePlaybackRole id) const;
 
 private:
     static constexpr unsigned long frameIntervalSlow = 600;
@@ -53,7 +50,12 @@ private:
     const RuntimePlaybackConfig *runtimeContract = nullptr;
     bool hasActiveAnimation = false;
     uint8_t activeRepeatsRemaining = 0;
-    BaseAnimationRotation baseRotation;
+    struct BasePlayback {
+        AssetData::AnimationRef animation;
+        uint8_t version = 0, completedLoops = 0;
+    } base;
+    bool chooseBaseVersion(const AssetData::AnimationRef &animation);
+    bool rotateBaseAfterLoop();
     long displayDuration = 0;
     bool dirtyAnimation = true;
     bool animateDone = true;

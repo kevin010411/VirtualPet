@@ -13,6 +13,11 @@ struct AnimationRef
     uint8_t outfitSlot = 0;
     uint16_t animationId = 0;
 
+    bool operator==(const AnimationRef &other) const
+    {
+        return speciesSlot == other.speciesSlot && outfitSlot == other.outfitSlot && animationId == other.animationId;
+    }
+
     bool valid() const
     {
         return animationId > 0 && animationId <= kMaxRuntimeAnimationId &&

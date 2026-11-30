@@ -11,7 +11,7 @@ $sources = @(
  'src/controller/AppFlowController.cpp', 'src/controller/CommandController.cpp',
  'src/controller/GameCommands.cpp', 'src/controller/SystemCommandCatalog.cpp',
  'src/controller/StatusSetContract.cpp',
- 'src/animation/AnimationController.cpp', 'src/animation/BaseAnimationRotation.cpp',
+ 'src/animation/AnimationController.cpp',
  'src/controller/GameEvolution.cpp', 'src/pet/PetSessionAppearance.cpp',
  'src/appearance/SdAppearanceLoader.cpp',
  'src/resources/BundleReader.cpp', 'src/resources/AssetRuntimeContract.cpp',

@@ -1,4 +1,5 @@
 #include "resources/AssetResources.h"
+#include "common/FirmwareRandom.h"
 #include "animation/AnimationController.h"
 
 #include <limits.h>
@@ -9,6 +10,7 @@
 namespace
 {
 constexpr uint8_t kMaxRepeatedActionPlaybackCount = 5;
+constexpr uint8_t kBaseLoopsPerSelection = 10;
 constexpr unsigned long kCompletePlaybackSafetyMs = 3000;
 } // namespace
 
@@ -48,7 +50,7 @@ void AnimationController::setup(const AssetData::AnimationRef &baseAnimation)
 #if ENABLE_SEQUENCE_AUDIO
     baseAudio = {};
 #endif
-    baseRotation = {};
+    base = {};
     displayDuration = 0;
     animateDone = true;
     frameInterval = frameIntervalSlow;
@@ -58,14 +60,31 @@ void AnimationController::setup(const AssetData::AnimationRef &baseAnimation)
     showAnimation = {};
     showVersionIndex = 0;
     setBaseAnimation(baseAnimation);
-    renderer.setAnimation(baseRotation.selectedAnimation(), baseRotation.selectedVersion(), false);
+    renderer.setAnimation(base.animation, base.version, false);
+}
+
+bool AnimationController::chooseBaseVersion(const AssetData::AnimationRef &animation)
+{
+    const uint16_t count = resources.versionCountFor(animation);
+    if (!count) return false;
+    const uint8_t version = count == 1 ? 0 : static_cast<uint8_t>(FirmwareRandom::below(count));
+    const bool changed = !(base.animation == animation) || version != base.version;
+    base = {animation, version, 0};
+    return changed;
+}
+
+bool AnimationController::rotateBaseAfterLoop()
+{
+    if (!base.animation.valid() || ++base.completedLoops < kBaseLoopsPerSelection) return false;
+    base.completedLoops = 0;
+    return chooseBaseVersion(base.animation);
 }
 
 void AnimationController::setBaseAnimation(const AssetData::AnimationRef &baseAnimation)
 {
-    bool changed = baseRotation.setBaseAnimation(baseAnimation, resources);
+    bool changed = baseAnimation.valid() && !(baseAnimation == base.animation) && chooseBaseVersion(baseAnimation);
 #if ENABLE_SEQUENCE_AUDIO
-    const auto mappedAudio = audioFor(baseRotation.selectedAnimation());
+    const auto mappedAudio = audioFor(base.animation);
     changed = changed || baseAudio.offset != mappedAudio.offset ||
         baseAudio.sampleCount != mappedAudio.sampleCount;
     baseAudio = mappedAudio;
@@ -199,11 +218,6 @@ FirmwarePlaybackRole AnimationController::currentPlaybackRole() const
     return hasActiveAnimation ? activeAnimation.playbackRole : showPlaybackRole;
 }
 
-uint8_t AnimationController::currentVersionIndex() const
-{
-    return showVersionIndex;
-}
-
 void AnimationController::requestFullRedraw()
 {
     fullRedrawRequested = true;
@@ -293,8 +307,8 @@ unsigned long AnimationController::completePlaybackDuration(
 
 void AnimationController::selectPlaybackTarget()
 {
-    showAnimation = hasActiveAnimation ? resolvedAnimation(activeAnimation) : baseRotation.selectedAnimation();
-    showVersionIndex = hasActiveAnimation ? activeAnimation.versionIndex : baseRotation.selectedVersion();
+    showAnimation = hasActiveAnimation ? resolvedAnimation(activeAnimation) : base.animation;
+    showVersionIndex = hasActiveAnimation ? activeAnimation.versionIndex : base.version;
     showPlaybackRole = hasActiveAnimation ? activeAnimation.playbackRole : FirmwarePlaybackRole::None;
 }
 
@@ -340,7 +354,7 @@ void AnimationController::preparePlayback(unsigned long now)
     }
     else if (frameDue && !hasActiveAnimation &&
              renderer.willRestartAnimationLoop() &&
-             baseRotation.onLoopCompletedAndRotateIfDue(resources))
+             rotateBaseAfterLoop())
     {
         selectPlaybackTarget();
         animateDone = !renderer.setAnimation(
@@ -406,12 +420,8 @@ void AnimationController::updateBatteryAnimation(unsigned long now)
     renderer.advanceAnimationFrame();
 }
 
-unsigned long AnimationController::frameIntervalFor(FirmwarePlaybackRole id) const
+unsigned long AnimationController::playbackDuration(FirmwarePlaybackRole id) const
 {
-    return resources.frameIntervalFor(systemAnimation(id), 0, frameIntervalSlow);
-}
-
-uint16_t AnimationController::frameCountFor(FirmwarePlaybackRole id) const
-{
-    return resources.frameCountFor(systemAnimation(id));
+    const auto reference = systemAnimation(id);
+    return resources.frameCountFor(reference) * resources.frameIntervalFor(reference, 0, frameIntervalSlow);
 }

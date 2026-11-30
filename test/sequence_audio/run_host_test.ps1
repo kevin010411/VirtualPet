@@ -7,7 +7,7 @@ $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $testSource = if ($Disabled) { 'test/sequence_audio/test_disabled.cpp' } else { 'test/sequence_audio/test_main.cpp' }
 $sources = @($testSource, 'src/audio/SequenceAudio.cpp',
     'src/animation/SequencePlayback.cpp', 'src/animation/AnimationController.cpp',
-    'src/animation/BaseAnimationRotation.cpp', 'src/pet/Pet.cpp',
+    'src/pet/Pet.cpp',
     'src/pet/PetBehaviorRuntime.cpp', 'src/pet/PetBehaviorRuntimeRules.cpp',
     'src/pet/RuntimeValueResolver.cpp',
     'src/resources/RuntimeTableBehavior.cpp', 'src/resources/RuntimeTableReader.cpp',

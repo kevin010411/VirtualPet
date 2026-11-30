@@ -11,7 +11,7 @@ void AnimationController::prepareBasePlayback(unsigned long now)
     {
         // Rotation keeps its existing ten complete loops per Version selection.
         // A late tick skips frames within this loop, not whole authored loops.
-        baseRotation.onLoopCompletedAndRotateIfDue(resources);
+        rotateBaseAfterLoop();
         restart = true;
     }
     if (restart)

@@ -634,8 +634,7 @@ bool Game::beginStartupAnimation()
     {
         if (!included[i]) continue;
         const auto role = roles[i];
-        const unsigned long duration = static_cast<unsigned long>(animations->frameCountFor(role)) *
-                                       animations->frameIntervalFor(role);
+        const unsigned long duration = animations->playbackDuration(role);
         sequence[sequenceCount++] = Animation(role, max(startupSegmentMs, duration), true);
     }
 
