@@ -58,14 +58,15 @@ void testInvalidReferencesFailClosed()
     assert(!resolveRuntimeValue(runtimeValueIdForPetStat(0), context, value));
 }
 
-void testExecutableShape()
+void testAppearanceReferences()
 {
-    assert(isRuntimeBehaviorRange({runtimeValueIdForPetStat(0), -10, 10}));
-    assert(isRuntimeBehaviorRange({runtimeValueIdForPetStat(0), -11, 10}));
-    assert(isRuntimeBehaviorRange({kRuntimeValueStageDays, 0, 3651}));
-    assert(!isRuntimeBehaviorRange({kRuntimeValueSpeciesSlot, 1, 2}));
-    assert(isRuntimeRangeWellFormed({kRuntimeValueSpeciesSlot, 1, 2}));
-    assert(!isRuntimeRangeWellFormed({kRuntimeValueStageDays, 2, 1}));
+    RuntimeValueContext context{};
+    assert(!matchesRuntimeRange({kRuntimeValueSpeciesSlot, 1, 2}, context));
+    context.speciesSlot = 2;
+    context.outfitSlot = 8;
+    assert(matchesRuntimeRange({kRuntimeValueSpeciesSlot, 1, 2}, context));
+    assert(matchesRuntimeRange({kRuntimeValueOutfitSlot, 8, 8}, context));
+    assert(!matchesRuntimeRange({kRuntimeValueOutfitSlot, 0, 7}, context));
 }
 } // namespace
 
@@ -73,6 +74,6 @@ int main()
 {
     testStageBoundaries();
     testInvalidReferencesFailClosed();
-    testExecutableShape();
+    testAppearanceReferences();
     return 0;
 }

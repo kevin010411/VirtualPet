@@ -12,21 +12,10 @@ constexpr RuntimeValueId kRuntimeValueSpeciesSlot = 1;
 constexpr RuntimeValueId kRuntimeValueOutfitSlot = 2;
 constexpr RuntimeValueId kRuntimeValuePetStatBase = 16;
 constexpr uint8_t kRuntimeValuePetStatCapacity = 12;
-constexpr RuntimeValueId kRuntimeValueIdMin = 0;
-constexpr RuntimeValueId kRuntimeValueIdMax = 65534;
 
 constexpr RuntimeValueId runtimeValueIdForPetStat(uint8_t slot)
 {
     return static_cast<RuntimeValueId>(kRuntimeValuePetStatBase + slot);
-}
-
-constexpr bool isRuntimeValueIdKnown(RuntimeValueId valueId)
-{
-    return valueId == kRuntimeValueStageDays ||
-           valueId == kRuntimeValueSpeciesSlot ||
-           valueId == kRuntimeValueOutfitSlot ||
-           (valueId >= kRuntimeValuePetStatBase &&
-            valueId < kRuntimeValuePetStatBase + kRuntimeValuePetStatCapacity);
 }
 
 constexpr bool isRuntimeValueIdPetStat(RuntimeValueId valueId)
@@ -72,8 +61,6 @@ bool resolveRuntimeValue(RuntimeValueId valueId,
 bool matchesRuntimeRange(const RuntimeRangePredicate &predicate,
                          const RuntimeValueContext &context);
 
-bool isRuntimeRangeWellFormed(const RuntimeRangePredicate &predicate);
-
 inline uint8_t quantizeRuntimeValue(int64_t value, int64_t minimum, int64_t maximum, uint8_t levels)
 {
     if (levels <= 1 || value <= minimum)
@@ -84,10 +71,5 @@ inline uint8_t quantizeRuntimeValue(int64_t value, int64_t minimum, int64_t maxi
     const int64_t level = (value - minimum) * levels / valueCount;
     return static_cast<uint8_t>(level < levels ? level : levels - 1);
 }
-
-// Action, Status and Pet State predicates intentionally expose only
-// stage_days and projected Pet Stats. Export and host tooling own domain
-// clipping; firmware retains only executable-shape and capacity guards.
-bool isRuntimeBehaviorRange(const RuntimeRangePredicate &predicate);
 
 #endif // RUNTIME_VALUE_RESOLVER_H

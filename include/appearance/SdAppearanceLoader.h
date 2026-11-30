@@ -32,7 +32,7 @@ private:
     SdFat *sd;
 
     BundleReader bundleReader;
-    ActivePetBehaviorStatSlots evolutionStatSlots;
+    uint16_t evolutionStatMask = 0;
     AssetData::RuntimeManifest assetManifest;
     bool queryFailed = false;
 };

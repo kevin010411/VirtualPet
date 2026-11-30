@@ -13,7 +13,7 @@ SdAppearanceLoader::SdAppearanceLoader(SdFat *refSd)
 
 void SdAppearanceLoader::configureRuntimeContract(const AssetData::RuntimeManifest &manifest, const PetBehaviorConfig &config)
 {
-    evolutionStatSlots.configure(config);
+    evolutionStatMask = activePetBehaviorStatMask(config);
     assetManifest = manifest;
     bundleReader.configureBundle(assetManifest.bundleId);
     queryFailed = false;
@@ -88,9 +88,9 @@ struct EvolutionRecord
 static_assert(sizeof(EvolutionRecord) == 16, "Evolution wire record size");
 
 RuntimeValueContext runtimeValueContext(const PetStatSnapshot &stats,
-                                        const ActivePetBehaviorStatSlots &activeSlots)
+                                        uint16_t activeStatMask)
 {
-    return makeRuntimeValueContext(stats.customStats, activeSlots.mask(),
+    return makeRuntimeValueContext(stats.customStats, activeStatMask,
         stats.stage_days, stats.speciesSlot, stats.outfitSlot);
 }
 
@@ -208,7 +208,7 @@ EvolutionLookupResult SdAppearanceLoader::findEvolutionTarget(const PetStatSnaps
         SpeciesAppearance plan;
         if (!readSpecies(table, stats.speciesSlot, plan)) return false;
         const Section *conditions = table.find(EvolutionConditions);
-        const auto context = runtimeValueContext(stats, evolutionStatSlots);
+        const auto context = runtimeValueContext(stats, evolutionStatMask);
         for (uint16_t offset = 0; offset < readU16(plan.evolutionCount); ++offset)
         {
             EvolutionRecord evolution;
@@ -297,7 +297,7 @@ bool SdAppearanceLoader::resolveOutfitUnlockMask(uint8_t speciesSlot, const PetS
         SpeciesAppearance species;
         if (!readSpecies(table, speciesSlot, species)) return false;
         uint8_t mask = initialize ? species.initialMask : currentMask;
-        const auto context = runtimeValueContext(stats, evolutionStatSlots);
+        const auto context = runtimeValueContext(stats, evolutionStatMask);
         const Section *conditions = table.find(OutfitUnlockConditions);
         for (uint8_t slot = 1; slot <= species.count; ++slot)
         {
@@ -331,7 +331,7 @@ bool SdAppearanceLoader::resolveConsumableOutfitUnlock(uint8_t speciesSlot, uint
             !outfit.conditionCount || outfit.conditionCount > 4 ||
             uint32_t(readU16(outfit.firstCondition)) + outfit.conditionCount > unlockConditions->count)
             return false;
-        const auto context = runtimeValueContext(stats, evolutionStatSlots);
+        const auto context = runtimeValueContext(stats, evolutionStatMask);
         PetStatSnapshot result = stats;
         for (uint8_t offset = 0; offset < outfit.conditionCount; ++offset)
         {
@@ -354,7 +354,7 @@ bool SdAppearanceLoader::resolveConsumableOutfitUnlock(uint8_t speciesSlot, uint
                 const uint8_t slot = runtimePetStatSlot(valueId);
                 uint8_t stat[24] = {};
                 if (slot >= PetStatSnapshot::kCustomStatCount ||
-                    !evolutionStatSlots.contains(slot) ||
+                    !(evolutionStatMask & (1U << slot)) ||
                     !readRecord(source, *statRecords, slot, stat))
                     return false;
                 const int64_t next = static_cast<int64_t>(result.customStats[slot]) - cost;
