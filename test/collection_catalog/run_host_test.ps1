@@ -21,7 +21,7 @@ $sources = @(
  'src/resources/AssetResources.cpp', 'src/display/Renderer.cpp', 'src/display/FrameDecoder.cpp', 'src/display/LayoutRenderer.cpp',
  'src/pet/Pet.cpp', 'src/pet/PetStorage.cpp', 'src/pet/PetSession.cpp',
  'src/pet/PetSaveController.cpp', 'src/pet/PetBehaviorRuntime.cpp',
- 'src/pet/PetBehaviorRuntimeRules.cpp', 'src/pet/PetStateClassifier.cpp',
+ 'src/pet/PetBehaviorRuntimeRules.cpp',
  'src/pet/RuntimeValueResolver.cpp', 'src/common/CopyResourceName.cpp',
  'src/common/FirmwareRandom.cpp', 'src/common/Crc32.cpp'
 )

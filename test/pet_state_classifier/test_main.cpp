@@ -1,6 +1,6 @@
 #include <assert.h>
 
-#include "pet/PetStateClassifier.h"
+#include "pet/PetBehaviorRuntimeRules.h"
 
 namespace
 {
@@ -41,10 +41,9 @@ void testFirstMatchWins()
     PetStatSnapshot snapshot = {};
     snapshot.customStats[0] = 50;
 
-    const ActivePetState active = PetStateClassifier::classify(config, snapshot);
-    assert(!active.isDefault);
-    assert(active.slot == 0);
-    assert(active.idleAnimation.animationId == 1);
+    const uint8_t active = config.stateFor(snapshot);
+    assert(active == 1);
+    assert(config.idleForState(active).animationId == 1);
 }
 
 void testDefaultWhenNoStateMatches()
@@ -55,10 +54,9 @@ void testDefaultWhenNoStateMatches()
     PetStatSnapshot snapshot = {};
     snapshot.customStats[0] = 50;
 
-    const ActivePetState active = PetStateClassifier::classify(config, snapshot);
-    assert(active.isDefault);
-    assert(active.slot == kDefaultPetStateSlot);
-    assert(active.idleAnimation.animationId == 99);
+    const uint8_t active = config.stateFor(snapshot);
+    assert(active == 0);
+    assert(config.idleForState(active).animationId == 99);
 }
 
 void testFirstAndSixteenthStatesAndFreshSnapshot()
@@ -70,14 +68,14 @@ void testFirstAndSixteenthStatesAndFreshSnapshot()
     PetStatSnapshot snapshot = {};
 
     snapshot.customStats[0] = 0;
-    ActivePetState active = PetStateClassifier::classify(config, snapshot);
-    assert(active.slot == 0);
-    assert(active.idleAnimation.animationId == 1);
+    uint8_t active = config.stateFor(snapshot);
+    assert(active == 1);
+    assert(config.idleForState(active).animationId == 1);
 
     snapshot.customStats[0] = 15;
-    active = PetStateClassifier::classify(config, snapshot);
-    assert(active.slot == 15);
-    assert(active.idleAnimation.animationId == 16);
+    active = config.stateFor(snapshot);
+    assert(active == 16);
+    assert(config.idleForState(active).animationId == 16);
 }
 } // namespace
 

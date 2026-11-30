@@ -32,7 +32,7 @@ try {
             -Itest/host_stubs -Itest/animation_scene_playback -Iinclude `
             test/pet_behavior_runtime/test_execution.cpp `
             src/pet/PetBehaviorRuntime.cpp src/pet/PetBehaviorRuntimeRules.cpp `
-            src/pet/PetStateClassifier.cpp src/pet/Pet.cpp src/pet/RuntimeValueResolver.cpp `
+            src/pet/Pet.cpp src/pet/RuntimeValueResolver.cpp `
             src/animation/AnimationController.cpp src/animation/BaseAnimationRotation.cpp `
             src/common/FirmwareRandom.cpp -o $outputPath
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -367,3 +367,12 @@ bool applyPetBehaviorInstructionResults(const PetBehaviorConfig &config,
 #endif
 }
 #endif
+
+uint8_t PetBehaviorConfig::stateFor(const PetStatSnapshot &snapshot) const
+{
+    const auto context = makeRuntimeValueContext(snapshot.customStats, activePetBehaviorStatMask(*this),
+                                                 snapshot.stage_days, snapshot.speciesSlot, snapshot.outfitSlot);
+    for (uint8_t slot = 0; slot < petStateCount; ++slot)
+        if (matchesRuntimeRange(petStates[slot].predicate, context)) return slot + 1;
+    return 0;
+}

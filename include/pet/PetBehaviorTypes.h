@@ -52,8 +52,17 @@ struct GroupedPetEffect
     int64_t value;
 };
 
+struct PetStatSnapshot;
+
 struct PetBehaviorConfig
 {
+    // State zero uses the default idle; named states use their one-based SD selector.
+    uint8_t stateFor(const PetStatSnapshot &snapshot) const;
+    AssetData::AnimationRef idleForState(uint8_t state) const
+    {
+        return state ? petStates[state - 1].idleAnimation : idleAnimation;
+    }
+
     PetBehaviorActionEffectConfig dayResets[kPetBehaviorSlotCount];
     uint32_t actionGatesOffset;
     uint16_t actionGateCount;

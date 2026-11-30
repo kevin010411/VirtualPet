@@ -13,7 +13,7 @@ bool Game::queueStatusAnimation()
     const auto stats = pet.statSnapshot();
     const auto values = makeRuntimeValueContext(stats.customStats, activePetBehaviorStatMask(runtime.behavior), stats.stage_days);
     Animation animation = Animation::complete(set->animation, 1, FirmwarePlaybackRole::Status);
-    if (!statusVersion(*set, values, petBehaviorRuntime->activePetState(stats), animation.versionIndex)) return false;
+    if (!statusVersion(*set, values, runtime.behavior.stateFor(stats), animation.versionIndex)) return false;
     return animations->replace(AnimationSequence(&animation, 1)) == PlaybackResult::Accepted;
 }
 

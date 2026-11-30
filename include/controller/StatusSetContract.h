@@ -6,8 +6,6 @@
 #include "resources/AssetRuntimeContract.h"
 #include "pet/RuntimeValueResolver.h"
 
-struct ActivePetState;
-
 constexpr uint8_t kMaxStatusSets = 5;
 constexpr uint8_t kMaxStatusConditions = 3;
 
@@ -44,10 +42,10 @@ struct StatusSetsConfig
 
 bool resolvePetStateStatusLevel(
     const StatusSetCondition &condition,
-    const ActivePetState &activePetState,
+    uint8_t state,
     int64_t &level);
 
 bool statusVersion(const StatusSetConfig &set, const RuntimeValueContext &values,
-                   const ActivePetState &state, uint8_t &version);
+                   uint8_t state, uint8_t &version);
 
 #endif // STATUS_SET_CONTRACT_H

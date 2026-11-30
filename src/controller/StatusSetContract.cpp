@@ -1,6 +1,5 @@
 #include "controller/StatusSetContract.h"
 
-#include "pet/PetStateClassifier.h"
 #include "common/FirmwareRandom.h"
 
 const StatusSetConfig *StatusSetsConfig::select(uint8_t &next) const
@@ -16,21 +15,22 @@ const StatusSetConfig *StatusSetsConfig::select(uint8_t &next) const
     return &sets[index];
 }
 
-bool resolvePetStateStatusLevel(const StatusSetCondition &condition, const ActivePetState &state, int64_t &level)
+bool resolvePetStateStatusLevel(const StatusSetCondition &condition, uint8_t state, int64_t &level)
 {
-    if (!condition.levels || (!state.isDefault && state.slot >= 16)) return false;
+    if (!condition.levels || state > 16) return false;
     level = condition.levels - 1;
-    if (!state.isDefault && (condition.petStateMask & (1U << state.slot)))
+    const uint16_t bit = state ? 1U << (state - 1) : 0;
+    if (condition.petStateMask & bit)
     {
         level = 0;
-        uint16_t lower = condition.petStateMask & ((1U << state.slot) - 1);
+        uint16_t lower = condition.petStateMask & (bit - 1);
         for (; lower; lower &= lower - 1) ++level;
     }
     return true;
 }
 
 bool statusVersion(const StatusSetConfig &set, const RuntimeValueContext &values,
-                   const ActivePetState &state, uint8_t &version)
+                   uint8_t state, uint8_t &version)
 {
     if (!set.animation.valid() || set.conditionCount > kMaxStatusConditions) return false;
     uint16_t index = 0;

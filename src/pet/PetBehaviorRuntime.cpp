@@ -334,21 +334,10 @@ AssetData::AnimationRef PetBehaviorRuntime::baseAnimation() const
 #else
     if (pet.isDead()) return config.idleAnimation;
 #endif
-    return activePetState().idleAnimation;
+    return config.idleForState(config.stateFor(pet.statSnapshot()));
 }
 
 bool PetBehaviorRuntime::isDead() const { return pet.isDead(); }
-
-ActivePetState PetBehaviorRuntime::activePetState() const
-{
-    return activePetState(pet.statSnapshot());
-}
-
-ActivePetState PetBehaviorRuntime::activePetState(
-    const PetStatSnapshot &snapshot) const
-{
-    return PetStateClassifier::classify(config, snapshot);
-}
 
 #if ENABLE_INSTRUCTION_RESPONSE
 bool PetBehaviorRuntime::applyInstructionResults(const InstructionRuntimeSettings &settings, uint32_t correctMask, uint8_t count, TrainingMode trainingMode)

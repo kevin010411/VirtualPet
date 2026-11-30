@@ -5,7 +5,6 @@
 
 #include "animation/Animation.h"
 #include "pet/PetBehaviorRuntimeRules.h"
-#include "pet/PetStateClassifier.h"
 
 class AnimationController;
 class Pet;
@@ -62,8 +61,6 @@ public:
     bool applyInstructionResults(const InstructionRuntimeSettings &settings, uint32_t correctMask, uint8_t count, TrainingMode trainingMode);
 #endif
     AssetData::AnimationRef baseAnimation() const;
-    ActivePetState activePetState() const;
-    ActivePetState activePetState(const PetStatSnapshot &snapshot) const;
 
 private:
     const PetBehaviorConfig &config;

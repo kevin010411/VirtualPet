@@ -8,7 +8,6 @@
 #include <vector>
 
 #include "controller/StatusSetContract.h"
-#include "pet/PetStateClassifier.h"
 #include "controller/SystemCommandCatalog.h"
 #include "appearance/SdAppearanceLoader.h"
 #include "pet/PetBehaviorRuntimeRules.h"

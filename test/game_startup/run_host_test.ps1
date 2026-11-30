@@ -38,7 +38,6 @@ $sources = @(
     'src/pet/Pet.cpp',
     'src/pet/PetBehaviorRuntime.cpp',
     'src/pet/PetBehaviorRuntimeRules.cpp',
-    'src/pet/PetStateClassifier.cpp',
     'src/pet/RuntimeValueResolver.cpp',
     'src/common/FirmwareRandom.cpp'
 )

@@ -351,8 +351,8 @@ void Game::refreshBaseAnimation()
     animations->setBaseAnimation(petBehaviorRuntime->baseAnimation());
     if (petSession.state() != PetSession::State::Ready || flow.is(AppStage::FatalError) || pet.isDead())
         return;
-    const ActivePetState state = petBehaviorRuntime->activePetState();
-    const uint32_t offset = runtime.idleButtonOffsets[state.isDefault ? 0 : state.slot + 1];
+    const uint8_t state = runtime.behavior.stateFor(pet.statSnapshot());
+    const uint32_t offset = runtime.idleButtonOffsets[state];
     if (offset == activeIdleButtonsOffset)
         return;
     ButtonBindings idleButtons;

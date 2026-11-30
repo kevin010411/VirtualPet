@@ -1,6 +1,5 @@
 #include <assert.h>
 #include "controller/StatusSetContract.h"
-#include "pet/PetStateClassifier.h"
 
 namespace
 {
@@ -31,20 +30,18 @@ void testPetStateSubsetRanksAndOtherFallback()
     StatusSetCondition condition = {};
     condition.petStateMask = 0x8201U; // slots 0, 9, and 15
     condition.levels = 4;
-    ActivePetState active = {};
-    active.isDefault = false;
-    active.slot = 0;
+    uint8_t active = 1;
     assert(resolvePetStateStatusLevel(condition, active, level));
     assert(level == 0);
-    active.slot = 9;
+    active = 10;
     assert(resolvePetStateStatusLevel(condition, active, level));
     assert(level == 1);
-    active.slot = 15;
+    active = 16;
     assert(resolvePetStateStatusLevel(condition, active, level));
     assert(level == 2);
 
     // Unselected named states and Default intentionally share Other.
-    active.slot = 8;
+    active = 9;
     assert(resolvePetStateStatusLevel(condition, active, level));
     assert(level == 3);
     active = {};
@@ -57,9 +54,7 @@ void testLowerSelectedSlotCountDeterminesRank()
     int64_t level = -1;
     StatusSetCondition condition = {};
     condition.levels = 4;
-    ActivePetState active = {};
-    active.isDefault = false;
-    active.slot = 8;
+    uint8_t active = 9;
     condition.petStateMask = 0x0103U;
     assert(resolvePetStateStatusLevel(condition, active, level));
     assert(level == 2);
@@ -73,13 +68,11 @@ void testPetStateExecutionBounds()
     int64_t level = -1;
     StatusSetCondition condition = {};
     condition.levels = 0;
-    ActivePetState active = {};
-    active.isDefault = false;
-    active.slot = 0;
+    uint8_t active = 1;
     assert(!resolvePetStateStatusLevel(condition, active, level));
     condition.petStateMask = 0x0005U;
     condition.levels = 3;
-    active.slot = 16;
+    active = 17;
     assert(!resolvePetStateStatusLevel(condition, active, level));
 }
 
