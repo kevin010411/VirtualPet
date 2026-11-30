@@ -1,7 +1,6 @@
 #include "pet/PetStorage.h"
 #include "pet/PetStateSchemaDecision.h"
 #include "common/Crc32.h"
-#include "common/SdBinaryRead.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -62,7 +61,7 @@ bool readStateSlot(SdFat *sd, const char *path, PersistedPetState &state)
     }
 
     state = {};
-    const int readCount = readSdBinary(f, &state, stateSize);
+    const int readCount = f.read(&state, stateSize);
     f.close();
 
     if (readCount != static_cast<int>(stateSize))

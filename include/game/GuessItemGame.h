@@ -26,36 +26,28 @@ enum class GuessItemSide
     Right
 };
 
-enum class GuessItemOutcome
-{
-    RoundCorrect,
-    RoundWrong,
-    GameWin,
-    GameLoss,
-};
+class PetBehaviorRuntime;
 
-class GuessItemGameHost
+class MinigameOutcomeHost
 {
 public:
-    virtual ~GuessItemGameHost() = default;
-    virtual PlaybackResult replace(const AnimationSequence &sequence) = 0;
-    virtual void cancelPlayback() = 0;
-    virtual bool isPlaybackBusy() const = 0;
-    virtual bool hasAnimation(FirmwarePlaybackRole id) const = 0;
-    virtual bool hasAnimationPending(FirmwarePlaybackRole id) const = 0;
-    virtual void settleOutcome(GuessItemOutcome outcome) = 0;
+    virtual void onGuessOutcomeApplied() = 0;
+protected:
+    ~MinigameOutcomeHost() = default;
 };
+
+class AnimationController;
+enum class PetBehaviorGuessOutcome : uint8_t;
 
 class GuessItemGame
 {
 public:
-    explicit GuessItemGame(GuessItemGameHost &host);
+    GuessItemGame(AnimationController &animations, PetBehaviorRuntime &petBehavior, MinigameOutcomeHost &outcomes);
 
     void start();
     void reset();
     void update();
-    void onLeft();
-    void onRight();
+    void guess(GuessItemSide player);
     void onMid();
     void onPlaybackFailed();
     bool isActive() const;
@@ -64,9 +56,12 @@ private:
     FirmwarePlaybackRole randomItemAnimation() const;
     FirmwarePlaybackRole nextItemAnimation() const;
     PlaybackResult replacePromptAnimation();
-    void handleGuess(GuessItemSide player);
 
-    GuessItemGameHost &host;
+    void settleOutcome(PetBehaviorGuessOutcome outcome);
+
+    AnimationController &animations;
+    PetBehaviorRuntime &petBehavior;
+    MinigameOutcomeHost &outcomes;
     GuessItemState state;
     int correctCount;
     int wrongCount;

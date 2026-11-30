@@ -24,21 +24,9 @@ class AssetResources;
 #if ENABLE_GUESS_GAME
 #include "game/GuessItemGame.h"
 
-class PetBehaviorRuntime;
-
-class MinigameOutcomeHost
-{
-public:
-    virtual void onGuessOutcomeApplied() = 0;
-protected:
-    ~MinigameOutcomeHost() = default;
-};
 #endif
 
 class MinigameController
-#if ENABLE_GUESS_GAME
-    : public GuessItemGameHost
-#endif
 {
 public:
     explicit MinigameController(AnimationController &animations
@@ -71,8 +59,7 @@ public:
 #endif
     void reset();
     void update(bool confirmPending = false);
-    void onLeft();
-    void onRight();
+    void move(bool forward);
     void onConfirm();
     void onPlaybackFailed();
     bool isActive() const;
@@ -93,16 +80,7 @@ private:
     PredictGame predict;
 #endif
 #if ENABLE_GUESS_GAME
-    PetBehaviorRuntime &petBehavior;
-    MinigameOutcomeHost &outcomeHost;
     GuessItemGame guessItem;
-
-    PlaybackResult replace(const AnimationSequence &sequence) override;
-    void cancelPlayback() override;
-    bool isPlaybackBusy() const override;
-    bool hasAnimation(FirmwarePlaybackRole id) const override;
-    bool hasAnimationPending(FirmwarePlaybackRole id) const override;
-    void settleOutcome(GuessItemOutcome outcome) override;
 #endif
 };
 

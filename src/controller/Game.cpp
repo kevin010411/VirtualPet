@@ -161,23 +161,13 @@ void Game::loop_game(bool confirmPending)
     {
         layout->updateValues(pet.statSnapshot());
         appearanceSelection->render(now);
-        if (dirtySelect)
-        {
-            layout->drawSelection();
-            dirtySelect = false;
-        }
-#if ENABLE_DEBUG
-        renderer.renderDebugOverlay();
-#endif
-        return;
     }
+    else
 #endif
-
-    const PlaybackTickResult playbackResult = tickPlayback(now);
-    if (!completePlaybackTick(playbackResult))
-        return;
-
-    layout->updateValues(pet.statSnapshot());
+    {
+        if (!completePlaybackTick(tickPlayback(now))) return;
+        layout->updateValues(pet.statSnapshot());
+    }
     if (dirtySelect)
     {
         layout->drawSelection();

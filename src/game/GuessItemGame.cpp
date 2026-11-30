@@ -3,6 +3,8 @@
 #if ENABLE_GUESS_GAME
 
 #include "game/GuessItemGame.h"
+#include "animation/AnimationController.h"
+#include "pet/PetBehaviorRuntime.h"
 #include "common/FirmwareRandom.h"
 
 namespace
@@ -40,8 +42,8 @@ namespace
     }
 } // namespace
 
-GuessItemGame::GuessItemGame(GuessItemGameHost &hostRef)
-    : host(hostRef)
+GuessItemGame::GuessItemGame(AnimationController &animations, PetBehaviorRuntime &petBehavior, MinigameOutcomeHost &outcomes)
+    : animations(animations), petBehavior(petBehavior), outcomes(outcomes)
 {
     reset();
 }
@@ -66,7 +68,7 @@ FirmwarePlaybackRole GuessItemGame::nextItemAnimation() const
 PlaybackResult GuessItemGame::replacePromptAnimation()
 {
     const Animation prompt(promptPlaybackRole, kItemPromptLoopDurationMs, false);
-    return host.replace(AnimationSequence(&prompt, 1));
+    return animations.replace(AnimationSequence(&prompt, 1));
 }
 
 void GuessItemGame::start()
@@ -76,13 +78,13 @@ void GuessItemGame::start()
     // The exporter assigns the selected animations to a dense prefix of roles.
     for (const auto role : kItemPrompts)
     {
-        if (!host.hasAnimation(role))
+        if (!animations.hasAnimation(role))
             break;
         ++itemPromptCount;
     }
 
     promptPlaybackRole = randomItemAnimation();
-    if (host.hasAnimation(FirmwarePlaybackRole::GuessStart) && itemPromptCount)
+    if (animations.hasAnimation(FirmwarePlaybackRole::GuessStart) && itemPromptCount)
     {
         const Animation sequence[] = {
             Animation::complete(FirmwarePlaybackRole::GuessStart),
@@ -90,23 +92,15 @@ void GuessItemGame::start()
         };
         // Keep the playable start and prompt items adjacent so playback does not
         // fall back to idle between the introduction and the user's turn.
-        const PlaybackResult result = host.replace(AnimationSequence(sequence, 2));
-        if (result == PlaybackResult::Accepted)
+        if (animations.replace(AnimationSequence(sequence, 2)) == PlaybackResult::Accepted)
         {
             state = GuessItemState::Starting;
-        }
-        else
-        {
-            replacePromptAnimation();
-            state = GuessItemState::WaitingItem;
+            lastMoveTime = millis();
+            return;
         }
     }
-    else
-    {
-        replacePromptAnimation();
-        state = GuessItemState::WaitingItem;
-    }
-
+    replacePromptAnimation();
+    state = GuessItemState::WaitingItem;
     lastMoveTime = millis();
 }
 
@@ -124,7 +118,7 @@ void GuessItemGame::update()
     switch (state)
     {
     case GuessItemState::Starting:
-        if (!host.hasAnimationPending(FirmwarePlaybackRole::GuessStart))
+        if (!animations.hasAnimationPending(FirmwarePlaybackRole::GuessStart))
         {
             state = GuessItemState::WaitingItem;
             lastMoveTime = now;
@@ -150,36 +144,21 @@ void GuessItemGame::update()
         break;
 
     case GuessItemState::ShowingResult:
-        if (host.isPlaybackBusy())
+        if (animations.isBusy())
             break;
 
-        if (correctCount + wrongCount >= kMaxGuessCount)
-        {
-            const bool won = correctCount > wrongCount;
-            host.settleOutcome(won ? GuessItemOutcome::GameWin : GuessItemOutcome::GameLoss);
-            if (state == GuessItemState::Inactive) return;
 #if ENABLE_GUESS_GAME_SINGLE_ROUND && !ENABLE_GUESS_GAME_PLAYER_CHOICE_RESULT
-            state = GuessItemState::Inactive;
-            lastMoveTime = now;
+        // Classic single-round play settles after the result has finished playing.
+        settleOutcome(correctCount ? PetBehaviorGuessOutcome::GameWin : PetBehaviorGuessOutcome::GameLoss);
+        if (state == GuessItemState::Inactive) return;
+        state = GuessItemState::Inactive;
 #else
-            state = won ? GuessItemState::Win : GuessItemState::Lose;
-            const FirmwarePlaybackRole finalAnimation = (state == GuessItemState::Win) ? FirmwarePlaybackRole::GuessWin : FirmwarePlaybackRole::GuessLoss;
-            host.cancelPlayback();
-            if (host.hasAnimation(finalAnimation))
-            {
-                const Animation animation = Animation::complete(finalAnimation);
-                host.replace(AnimationSequence(&animation, 1));
-            }
-            lastMoveTime = now;
+        // The final guess already queued its ending and entered Win or Lose.
+        state = GuessItemState::WaitingItem;
+        promptPlaybackRole = randomItemAnimation();
+        replacePromptAnimation();
 #endif
-        }
-        else
-        {
-            state = GuessItemState::WaitingItem;
-            promptPlaybackRole = randomItemAnimation();
-            replacePromptAnimation();
-            lastMoveTime = now;
-        }
+        lastMoveTime = now;
         break;
 
     case GuessItemState::Cancel:
@@ -189,7 +168,7 @@ void GuessItemGame::update()
 
     case GuessItemState::Win:
     case GuessItemState::Lose:
-        if (!host.isPlaybackBusy())
+        if (!animations.isBusy())
             state = GuessItemState::Inactive;
         break;
 
@@ -198,31 +177,19 @@ void GuessItemGame::update()
     }
 }
 
-void GuessItemGame::onLeft()
-{
-    if (state == GuessItemState::WaitingInput)
-        handleGuess(GuessItemSide::Left);
-}
-
-void GuessItemGame::onRight()
-{
-    if (state == GuessItemState::WaitingInput)
-        handleGuess(GuessItemSide::Right);
-}
-
 void GuessItemGame::onMid()
 {
     if (!isActive())
         return;
 
-    host.cancelPlayback();
+    animations.cancelAll();
     state = GuessItemState::Cancel;
     lastMoveTime = millis();
 }
 
 void GuessItemGame::onPlaybackFailed()
 {
-    host.cancelPlayback();
+    animations.cancelAll();
     if (state == GuessItemState::Starting)
     {
         replacePromptAnimation();
@@ -246,74 +213,52 @@ void GuessItemGame::reset()
     lastMoveTime = 0;
 }
 
-void GuessItemGame::handleGuess(GuessItemSide player)
+void GuessItemGame::settleOutcome(PetBehaviorGuessOutcome outcome)
 {
+    if (petBehavior.applyGuessOutcome(outcome))
+        outcomes.onGuessOutcomeApplied();
+}
+
+void GuessItemGame::guess(GuessItemSide player)
+{
+    if (state != GuessItemState::WaitingInput) return;
     const bool correct = (player == itemSide);
 
-    if (correct)
-    {
-        correctCount++;
-        host.settleOutcome(GuessItemOutcome::RoundCorrect);
-        if (state == GuessItemState::Inactive) return;
-    }
-    else
-    {
-        wrongCount++;
-        host.settleOutcome(GuessItemOutcome::RoundWrong);
-        if (state == GuessItemState::Inactive) return;
-    }
+    if (correct) ++correctCount;
+    else ++wrongCount;
+    settleOutcome(correct ? PetBehaviorGuessOutcome::RoundCorrect : PetBehaviorGuessOutcome::RoundWrong);
+    if (state == GuessItemState::Inactive) return;
 
     Animation sequence[3];
     uint8_t sequenceCount = 0;
-    const FirmwarePlaybackRole itemResult = itemResultAnimation(itemSide, player);
-    if (host.hasAnimation(itemResult))
-    {
-        sequence[sequenceCount] = Animation::complete(itemResult);
-        ++sequenceCount;
-    }
+    auto appendIfPresent = [&](FirmwarePlaybackRole role) {
+        if (animations.hasAnimation(role))
+            sequence[sequenceCount++] = Animation::complete(role);
+    };
+    appendIfPresent(itemResultAnimation(itemSide, player));
 #if !ENABLE_GUESS_GAME_PLAYER_CHOICE_RESULT
-    if (correct)
-    {
-        if (host.hasAnimation(FirmwarePlaybackRole::GuessRight))
-        {
-            sequence[sequenceCount] = Animation::complete(FirmwarePlaybackRole::GuessRight);
-            ++sequenceCount;
-        }
-    }
-    else
-    {
-        if (host.hasAnimation(FirmwarePlaybackRole::GuessWrong))
-        {
-            sequence[sequenceCount] = Animation::complete(FirmwarePlaybackRole::GuessWrong);
-            ++sequenceCount;
-        }
-    }
+    appendIfPresent(correct ? FirmwarePlaybackRole::GuessRight : FirmwarePlaybackRole::GuessWrong);
 #endif
 
-    const bool isFinalRound = correctCount + wrongCount >= kMaxGuessCount;
     GuessItemState nextState = GuessItemState::ShowingResult;
-    if (isFinalRound)
-    {
 #if !(ENABLE_GUESS_GAME_SINGLE_ROUND && !ENABLE_GUESS_GAME_PLAYER_CHOICE_RESULT)
+    if (correctCount + wrongCount >= kMaxGuessCount)
+    {
         const bool won = correctCount > wrongCount;
         const FirmwarePlaybackRole finalAnimation = won ? FirmwarePlaybackRole::GuessWin : FirmwarePlaybackRole::GuessLoss;
         // Keep the final outcome adjacent to LL/LR/RL/RR (and optional
         // GuessRight/GuessWrong) so no waiting state separates playback.
-        if (host.hasAnimation(finalAnimation))
-        {
-            sequence[sequenceCount] = Animation::complete(finalAnimation);
-            ++sequenceCount;
-        }
-        host.settleOutcome(won ? GuessItemOutcome::GameWin : GuessItemOutcome::GameLoss);
+        appendIfPresent(finalAnimation);
+        settleOutcome(won ? PetBehaviorGuessOutcome::GameWin : PetBehaviorGuessOutcome::GameLoss);
         if (state == GuessItemState::Inactive) return;
         nextState = won ? GuessItemState::Win : GuessItemState::Lose;
-#endif
     }
+#endif
 
     if (sequenceCount > 0)
-        host.replace(AnimationSequence(sequence, sequenceCount));
+        animations.replace(AnimationSequence(sequence, sequenceCount));
     else
-        host.cancelPlayback();
+        animations.cancelAll();
     state = nextState;
     lastMoveTime = millis();
 }

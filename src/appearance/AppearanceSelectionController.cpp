@@ -49,16 +49,6 @@ bool AppearanceSelectionController::isActive() const
     return selectingOutfit;
 }
 
-void AppearanceSelectionController::onLeft()
-{
-    changeSelection(-1);
-}
-
-void AppearanceSelectionController::onRight()
-{
-    changeSelection(1);
-}
-
 bool AppearanceSelectionController::onConfirm(uint8_t &selectedOutfitSlot, bool &requiresUnlock)
 {
     requiresUnlock = false;
@@ -151,15 +141,12 @@ bool AppearanceSelectionController::loadSelectedOutfitPreview()
     return hasSelectedOutfitPreview;
 }
 
-void AppearanceSelectionController::changeSelection(int delta)
+void AppearanceSelectionController::move(bool forward)
 {
-    if (!isActive())
+    if (!isActive() || outfitOptionCount == 0)
         return;
 
-    if (outfitOptionCount == 0)
-        return;
-
-    if (delta < 0)
+    if (!forward)
         selectedOutfitIndex = (selectedOutfitIndex == 0) ? (outfitOptionCount - 1) : (selectedOutfitIndex - 1);
     else
         selectedOutfitIndex = (selectedOutfitIndex + 1) % outfitOptionCount;

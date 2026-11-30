@@ -16,8 +16,7 @@ public:
 
     bool start(uint8_t speciesSlot, uint8_t currentOutfitSlot, uint8_t unlockMask);
     bool isActive() const;
-    void onLeft();
-    void onRight();
+    void move(bool forward);
     bool onConfirm(uint8_t &selectedOutfitSlot, bool &requiresUnlock);
     void exit();
     void requestFullRedraw();
@@ -46,7 +45,6 @@ private:
 
     bool loadSelectedOutfitPreview();
     bool preparePreviewLayout();
-    void changeSelection(int delta);
 };
 
 #endif // APPEARANCE_SELECTION_CONTROLLER_H

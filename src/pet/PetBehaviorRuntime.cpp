@@ -7,6 +7,7 @@
 #include "resources/AssetResources.h"
 #include "common/FirmwareRandom.h"
 #include "appearance/AppearanceLoader.h"
+#include "common/LittleEndian.h"
 #include "common/SdBinaryRead.h"
 #include "collection/CollectionGameEvent.h"
 
@@ -75,14 +76,11 @@ bool readActionEffect(void *context, uint16_t row, PetBehaviorActionEffectConfig
         { source.failed = true; return false; }
         source.opened = true;
     }
-    if (!source.file.seekSet(source.offset + static_cast<uint32_t>(row) * sizeof(record)) ||
-        readSdBinary(source.file, record, sizeof(record)) != static_cast<int>(sizeof(record)))
+    if (!readSdAt(source.file, source.offset + static_cast<uint32_t>(row) * sizeof(record), record, sizeof(record)))
     { source.failed = true; return false; }
     effect.statSlot = record[0];
     effect.operation = static_cast<PetBehaviorEffectOperation>(record[1]);
-    uint64_t value = 0;
-    for (uint8_t byte = 0; byte < 8; ++byte) value |= static_cast<uint64_t>(record[2 + byte]) << (8 * byte);
-    effect.value = static_cast<int64_t>(value);
+    effect.value = LittleEndian::readI64(record + 2);
     return true;
 }
 } // namespace
@@ -197,12 +195,11 @@ PetBehaviorActionResult PetBehaviorRuntime::executeAction(uint8_t actionSlot)
         for (uint16_t i = 0; i < config.actionGateCount; ++i)
         {
             uint8_t record[12];
-            if (readSdBinary(file, record, sizeof(record)) != sizeof(record))
+            if (file.read(record, sizeof(record)) != sizeof(record))
                 return PetBehaviorActionResult::ResourceReadFailed;
             if (record[0] != actionSlot) continue;
             const uint32_t left = record[1] == 255 ? state.stageDays : state.values[record[1]];
-            uint32_t right = 0;
-            for (uint8_t b = 0; b < 4; ++b) right |= static_cast<uint32_t>(record[4 + b]) << (8 * b);
+            uint32_t right = LittleEndian::readU32(record + 4);
             if (record[3]) right = right == 255 ? state.stageDays : state.values[right];
             const bool accepted = record[2] == 0 ? left < right : record[2] == 1 ? left <= right :
                 record[2] == 2 ? left == right : record[2] == 3 ? left >= right : left > right;

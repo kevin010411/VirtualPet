@@ -1,7 +1,6 @@
 #include "display/FrameDecoder.h"
 #include <string.h>
 
-#include "common/SdBinaryRead.h"
 #include "display/DisplayRect.h"
 #include "display/FrameTiming.h"
 #include "platform/TftDmaTransfer.h"
@@ -65,7 +64,7 @@ private:
         size_t requested = readBufferSize;
         if (requested > remainingBytes)
             requested = static_cast<size_t>(remainingBytes);
-        const int bytesRead = readSdBinary(file, readBuffer, requested);
+        const int bytesRead = file.read(readBuffer, requested);
         if (bytesRead != static_cast<int>(requested))
             return false;
         readPosition = 0;

@@ -3,6 +3,7 @@
 
 #if ENABLE_CAPTURE_GAME
 #include "common/FirmwareRandom.h"
+#include "common/LittleEndian.h"
 #include "common/SdBinaryRead.h"
 
 namespace
@@ -20,15 +21,8 @@ constexpr uint8_t pauseReadingFlag = 2;
 constexpr uint8_t timerPositionFlag = 4;
 constexpr uint32_t backgroundBytes = 2UL * CaptureAssets::screenWidth * CaptureAssets::screenHeight;
 
-uint16_t readU16(const uint8_t *bytes)
-{
-    return static_cast<uint16_t>(bytes[0] | (static_cast<uint16_t>(bytes[1]) << 8));
-}
-
-uint32_t readU32(const uint8_t *bytes)
-{
-    return readU16(bytes) | (static_cast<uint32_t>(readU16(bytes + 2)) << 16);
-}
+using LittleEndian::readU16;
+using LittleEndian::readU32;
 }
 
 CaptureAssets::~CaptureAssets() { close(); }
@@ -40,13 +34,16 @@ bool CaptureAssets::open(SdFat *sd, uint8_t artworkSpeciesSlot)
     artworkPath[9] += artworkSpeciesSlot / 100;
     artworkPath[10] += artworkSpeciesSlot / 10 % 10;
     artworkPath[11] += artworkSpeciesSlot % 10;
+    if (sd && file_.open(sd, artworkSpeciesSlot ? artworkPath : path, FILE_READ) && readScene())
+        return true;
+    close();
+    return false;
+}
+
+bool CaptureAssets::readScene()
+{
     uint8_t header[headerSize];
-    if (sd == nullptr || !file_.open(sd, artworkSpeciesSlot ? artworkPath : path, FILE_READ) ||
-        !read(0, header, sizeof(header)))
-    {
-        close();
-        return false;
-    }
+    if (!read(0, header, sizeof(header))) return false;
 
     // The exporter verifies the resource. Decode only the values the game uses.
     scene_.density = header[6] <= maxFish ? header[6] : maxFish;
@@ -65,10 +62,7 @@ bool CaptureAssets::open(SdFat *sd, uint8_t artworkSpeciesSlot)
     {
         uint8_t position[2];
         if (!read(file_.fileSize() - sizeof(position), position, sizeof(position)))
-        {
-            close();
             return false;
-        }
         scene_.timerX = position[0];
         scene_.timerY = position[1];
     }
@@ -81,10 +75,7 @@ bool CaptureAssets::open(SdFat *sd, uint8_t artworkSpeciesSlot)
     {
         uint8_t extra[extraHeaderSize];
         if (!read(headerSize, extra, sizeof(extra)))
-        {
-            close();
             return false;
-        }
         headerSize_ += extraHeaderSize;
         targetSize_ = targetSize;
         groupCount = extra[0];
@@ -107,10 +98,7 @@ bool CaptureAssets::open(SdFat *sd, uint8_t artworkSpeciesSlot)
     for (uint8_t slot = 0; slot < targetCount_; ++slot)
     {
         if (!read(headerSize_ + slot * targetSize_, record, targetSize_))
-        {
-            close();
             return false;
-        }
         weights_[slot] = record[7] & 0x7f;
         totalWeight_ += weights_[slot];
     }
@@ -120,10 +108,7 @@ bool CaptureAssets::open(SdFat *sd, uint8_t artworkSpeciesSlot)
         const uint32_t trailer = readU32(record + 14) + 2UL * record[8] * record[9];
         uint8_t fingerprint[4];
         if (!read(trailer, fingerprint, sizeof(fingerprint)))
-        {
-            close();
             return false;
-        }
         targetFingerprint_ = readU32(fingerprint);
         cardDirectory_ = trailer + sizeof(fingerprint);
     }
@@ -137,7 +122,7 @@ void CaptureAssets::close()
 
 bool CaptureAssets::read(uint32_t offset, void *destination, size_t size)
 {
-    return file_.seekSet(offset) && readSdBinary(file_, destination, size) == static_cast<int>(size);
+    return readSdAt(file_, offset, destination, size);
 }
 
 bool CaptureAssets::pickTarget(Target &target, uint8_t excludedSlot)

@@ -30,7 +30,7 @@ bool ShopData::open(File &file) const
 
 bool ShopData::read(SdBaseFile &file, uint32_t offset, uint8_t *row, size_t length) const
 {
-    if (file.seekSet(offset) && readSdBinary(file, row, length) == static_cast<int>(length))
+    if (readSdAt(file, offset, row, length))
         return true;
     recordError();
     return false;

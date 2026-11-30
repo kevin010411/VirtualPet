@@ -89,6 +89,7 @@ public:
 
 private:
     static constexpr uint8_t maxTargets = 64;
+    bool readScene();
     bool read(uint32_t offset, void *destination, size_t size);
     SdBaseFile file_;
     Scene scene_ = {};

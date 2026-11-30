@@ -20,6 +20,11 @@ struct AnimationRef
                 (speciesSlot != 0 && outfitSlot != 0));
     }
 
+    AssetFrameAddress frameAddress(uint8_t versionIndex = 0, uint16_t frameIndex = 0) const
+    {
+        return {speciesSlot, outfitSlot, animationId, versionIndex, frameIndex};
+    }
+
     bool shared() const { return speciesSlot == 0; }
 };
 

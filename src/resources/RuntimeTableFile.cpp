@@ -29,8 +29,7 @@ static_assert(sizeof(DirectoryCache) <= 576, "Runtime directory cache RAM budget
 bool readFile(void *context, uint32_t offset, uint8_t *destination, size_t size)
 {
     auto &file = *static_cast<SdBaseFile *>(context);
-    if (destination != nullptr && file.seekSet(offset) &&
-        readSdBinary(file, destination, size) == static_cast<int>(size))
+    if (readSdAt(file, offset, destination, size))
         return true;
     cache.card = nullptr;
     return false;

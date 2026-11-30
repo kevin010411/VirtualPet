@@ -1,5 +1,4 @@
 #include "controller/MinigameController.h"
-#include "pet/PetBehaviorRuntime.h"
 
 #if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
 
@@ -14,9 +13,7 @@ MinigameController::MinigameController(AnimationController &animationsRef
       , predict(animationsRef)
 #endif
 #if ENABLE_GUESS_GAME
-      , petBehavior(petBehaviorRef),
-      outcomeHost(outcomeHostRef),
-      guessItem(*this)
+      , guessItem(animationsRef, petBehaviorRef, outcomeHostRef)
 #endif
 {
 }
@@ -87,23 +84,13 @@ void MinigameController::update(bool confirmPending)
 #endif
 }
 
-void MinigameController::onLeft()
+void MinigameController::move(bool forward)
 {
 #if ENABLE_CAPTURE_GAME
-    if (activeGame == Kind::Capture) capture.move(-1);
+    if (activeGame == Kind::Capture) capture.move(forward ? 1 : -1);
 #endif
 #if ENABLE_GUESS_GAME
-    if (activeGame == Kind::GuessItem) guessItem.onLeft();
-#endif
-}
-
-void MinigameController::onRight()
-{
-#if ENABLE_CAPTURE_GAME
-    if (activeGame == Kind::Capture) capture.move(1);
-#endif
-#if ENABLE_GUESS_GAME
-    if (activeGame == Kind::GuessItem) guessItem.onRight();
+    if (activeGame == Kind::GuessItem) guessItem.guess(forward ? GuessItemSide::Right : GuessItemSide::Left);
 #endif
 }
 
@@ -155,54 +142,6 @@ bool MinigameController::showsResourceErrorOnPlaybackFailure() const
     return activeGame == Kind::Predict || activeGame == Kind::Instruction;
 }
 
-#if ENABLE_GUESS_GAME
-PlaybackResult MinigameController::replace(const AnimationSequence &sequence)
-{
-    return animations.replace(sequence);
-}
-
-void MinigameController::cancelPlayback()
-{
-    animations.cancelAll();
-}
-
-bool MinigameController::isPlaybackBusy() const
-{
-    return animations.isBusy();
-}
-
-bool MinigameController::hasAnimation(FirmwarePlaybackRole id) const
-{
-    return animations.hasAnimation(id);
-}
-
-bool MinigameController::hasAnimationPending(FirmwarePlaybackRole id) const
-{
-    return animations.hasAnimationPending(id);
-}
-
-void MinigameController::settleOutcome(GuessItemOutcome outcome)
-{
-    PetBehaviorGuessOutcome behaviorOutcome = PetBehaviorGuessOutcome::RoundCorrect;
-    switch (outcome)
-    {
-    case GuessItemOutcome::RoundWrong:
-        behaviorOutcome = PetBehaviorGuessOutcome::RoundWrong;
-        break;
-    case GuessItemOutcome::GameWin:
-        behaviorOutcome = PetBehaviorGuessOutcome::GameWin;
-        break;
-    case GuessItemOutcome::GameLoss:
-        behaviorOutcome = PetBehaviorGuessOutcome::GameLoss;
-        break;
-    default:
-        break;
-    }
-    if (petBehavior.applyGuessOutcome(behaviorOutcome))
-        outcomeHost.onGuessOutcomeApplied();
-}
-
-#endif // ENABLE_GUESS_GAME
 #endif // ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
 
 #if ENABLE_INSTRUCTION_RESPONSE

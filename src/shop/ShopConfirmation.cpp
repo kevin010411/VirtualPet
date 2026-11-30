@@ -50,7 +50,7 @@ public:
 
     bool read(uint32_t offset, uint8_t *row, size_t count)
     {
-        return file.seekSet(start + offset) && readSdBinary(file, row, count) == static_cast<int>(count);
+        return readSdAt(file, start + offset, row, count);
     }
 
     bool index(uint16_t entry, uint32_t &offset)

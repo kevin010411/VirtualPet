@@ -109,12 +109,6 @@ private:
 
     enum class RedrawMode : uint8_t { Deferred, Wake };
 
-    enum class KeyDirection : uint8_t
-    {
-        Left,
-        Right,
-    };
-
     enum class RuntimeLoadState : uint8_t
     {
         Unloaded,
@@ -216,7 +210,7 @@ private:
     void prepareStaticForeground();
     void leaveStaticForeground();
 #endif
-    void routeDirectionKey(KeyDirection direction);
+    void routeDirectionKey(bool forward);
     void handleCommandResult(const CommandResult &result);
     enum class Settlement : uint8_t { GuessOutcome, InstructionCompletion, DailyProgress };
     EvolutionResult settleMutation(Settlement source);

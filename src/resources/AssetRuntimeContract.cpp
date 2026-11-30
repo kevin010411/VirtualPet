@@ -15,12 +15,7 @@ bool animationReferenceExists(BundleReader &reader,
 {
     if (!reference.valid() || versionIndex >= kMaxVersions)
         return false;
-    AssetFrameAddress address = {};
-    address.speciesSlot = reference.speciesSlot;
-    address.outfitSlot = reference.outfitSlot;
-    address.animationId = reference.animationId;
-    address.versionIndex = versionIndex;
     AnimationRecord animation = {};
-    return reader.resolveAnimation(address, animation);
+    return reader.resolveAnimation(reference.frameAddress(versionIndex), animation);
 }
 } // namespace AssetData

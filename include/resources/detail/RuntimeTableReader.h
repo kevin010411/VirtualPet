@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stddef.h>
+#include "common/LittleEndian.h"
 #include <stdint.h>
 #include "resources/AssetRuntimeContract.h"
 
@@ -9,6 +10,12 @@
 // readRuntimeTable, which validates their byte ranges and record sizes.
 namespace RuntimeTableInternal
 {
+using LittleEndian::readI16;
+using LittleEndian::readI32;
+using LittleEndian::readI64;
+using LittleEndian::readU16;
+using LittleEndian::readU32;
+
 constexpr uint16_t kMaxSections = 64;
 constexpr uint16_t kNone16 = 0xffffU;
 constexpr uint32_t kPetBehaviorFeature = 1UL << 0;
@@ -48,67 +55,9 @@ constexpr uint32_t kKnownFeatures = (((1UL << 17) - 1UL) & ~(1UL << 8)) |
 
 enum SectionType : uint16_t
 {
-    InstructionResponseConfig = 70,
-    InstructionResponseEffects = 71,
-    DayCycle = 72,
-    DayResetEffects = 73,
-    ActionGates = 74,
-    MenuDefinitions = 75,
-    MenuEntries = 76,
-    EventTriggers = 77,
-    EventNodes = 78,
-    EventEdges = 79,
-    EventConditions = 80,
-    EventEffects = 81,
-    EventPages = 82,
-    CollectionGameConfig = 83,
-    CollectionEventRules = 84,
-    CollectionRoundRequirements = 85,
-    CollectionReplays = 86,
-    TrainingCourses = 87,
-    CollectionCards = 88,
-    CollectionUnlockOrder = 89,
-    OrderedMemoryLayouts = 90,
-    CaptureArtworkSpecies = 91,
-    IdleButtons = 92,
-    TimingHitFrames = 93,
-    Profile = 1,
-    Persistence = 2,
-    AssetRefs = 3,
-    Animations = 4,
-    PetStats = 10,
-    PetStates = 11,
-    Actions = 12,
-    ActionOutcomes = 13,
-    ActionConditions = 14,
-    ActionEffects = 15,
-    Buttons = 16,
-    GuessEffects = 17,
-    DefaultPetState = 18,
-    ActionPlaybacks = 19,
-    StatusSets = 20,
-    StatusConditions = 21,
-    DeathConfig = 22,
-    AudioRefs = 23,
-    ActionAudio = 24,
-    IdleAudio = 25,
-    AnimationAudio = 26,
-    Appearance = 30,
-    Species = 31,
-    Outfits = 32,
-    Evolutions = 33,
-    EvolutionConditions = 34,
-    OutfitUnlocks = 35,
-    OutfitUnlockConditions = 36,
-    SystemRoles = 40,
-    Flow = 42,
-    FlowRoles = 43,
-    ScreenBlocks = 50,
-    ScreenRules = 51,
-    CollectionConfig = 60,
-    CollectionItems = 61,
-    CollectionConditions = 62,
-    CollectionTrackedActions = 63,
+#define RUNTIME_SECTION(name, id, size) name = id,
+#include "resources/detail/RuntimeTableSections.def"
+#undef RUNTIME_SECTION
 };
 
 struct Section
@@ -151,35 +100,6 @@ struct RuntimeTable : RuntimeTableDirectory
 {
     Source source;
 };
-
-inline uint16_t readU16(const uint8_t *bytes)
-{
-    return static_cast<uint16_t>(bytes[0] | (static_cast<uint16_t>(bytes[1]) << 8));
-}
-
-inline int16_t readI16(const uint8_t *bytes)
-{
-    return static_cast<int16_t>(readU16(bytes));
-}
-
-inline uint32_t readU32(const uint8_t *bytes)
-{
-    return static_cast<uint32_t>(bytes[0]) |
-           (static_cast<uint32_t>(bytes[1]) << 8) |
-           (static_cast<uint32_t>(bytes[2]) << 16) |
-           (static_cast<uint32_t>(bytes[3]) << 24);
-}
-
-inline int32_t readI32(const uint8_t *bytes)
-{
-    return static_cast<int32_t>(readU32(bytes));
-}
-
-inline int64_t readI64(const uint8_t *bytes)
-{
-    const uint64_t bits = readU32(bytes) | (static_cast<uint64_t>(readU32(bytes + 4)) << 32);
-    return static_cast<int64_t>(bits);
-}
 
 bool readRuntimeManifest(const Source &source, AssetData::RuntimeManifest &manifest);
 bool readRuntimeTable(const Source &source,

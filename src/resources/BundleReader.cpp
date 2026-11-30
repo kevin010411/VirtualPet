@@ -1,5 +1,6 @@
 #include "resources/BundleReader.h"
 
+#include "common/LittleEndian.h"
 #include "common/SdBinaryRead.h"
 
 #include <string.h>
@@ -10,24 +11,8 @@ namespace
 {
 constexpr uint8_t kMagic[8] = {'V', 'P', 'A', 'D', 'A', 'T', 'A', 0};
 
-uint16_t readU16(const uint8_t *data)
-{
-    return static_cast<uint16_t>(data[0] | (static_cast<uint16_t>(data[1]) << 8));
-}
-
-uint32_t readU32(const uint8_t *data)
-{
-    return static_cast<uint32_t>(data[0]) |
-           (static_cast<uint32_t>(data[1]) << 8) |
-           (static_cast<uint32_t>(data[2]) << 16) |
-           (static_cast<uint32_t>(data[3]) << 24);
-}
-
-bool readExact(SdBaseFile &file, uint32_t offset, uint8_t *destination, size_t size)
-{
-    return destination != nullptr && file.seekSet(offset) &&
-           readSdBinary(file, destination, size) == static_cast<int>(size);
-}
+using LittleEndian::readU16;
+using LittleEndian::readU32;
 
 int compareAnimationKey(const AssetData::AnimationRecord &left,
                         const AssetData::AssetFrameAddress &right)
@@ -274,7 +259,7 @@ bool BundleReader::openPack(uint8_t speciesSlot, SdBaseFile &file, PackHeader &h
 
 bool BundleReader::readHeader(SdBaseFile &file, PackHeader &header)
 {
-    if (!readExact(file, 0, scratch_, AssetData::kHeaderSize))
+    if (!readSdAt(file, 0, scratch_, AssetData::kHeaderSize))
     {
         return false;
     }
@@ -390,7 +375,7 @@ bool BundleReader::readAnimation(SdBaseFile &file,
         return false;
     uint8_t data[AssetData::kAnimationRecordSize];
     const uint32_t offset = header.animationTableOffset + index * AssetData::kAnimationRecordSize;
-    if (!readExact(file, offset, data, sizeof(data)))
+    if (!readSdAt(file, offset, data, sizeof(data)))
         return false;
 
     animation.animationId = readU16(data);
@@ -426,7 +411,7 @@ bool BundleReader::readDescriptor(SdBaseFile &file,
         return false;
     uint8_t data[AssetData::kFrameRecordSize];
     const uint32_t offset = header.frameTableOffset + index * AssetData::kFrameRecordSize;
-    if (!readExact(file, offset, data, sizeof(data)))
+    if (!readSdAt(file, offset, data, sizeof(data)))
     {
         return false;
     }

@@ -5,7 +5,7 @@
 #include "appearance/AppearanceChangeController.h"
 #include "collection/CollectionGameEvent.h"
 #include "pet/Pet.h"
-#include "pet/PetBehaviorTypes.h"
+#include "pet/PetBehaviorRuntimeRules.h"
 #include "pet/PetSaveController.h"
 #include "resources/AssetResources.h"
 #include "resources/detail/RuntimeTableReader.h"
@@ -14,11 +14,6 @@
 using RuntimeTableInternal::readU16;
 using RuntimeTableInternal::readU32;
 using RuntimeTableInternal::readI64;
-
-namespace
-{
-constexpr uint8_t stageDaysEffectSlot = 255;
-}
 
 ShopSession::ShopSession(Pet &pet, PetSaveController &saves, AppearanceChangeController &appearance,
                          Renderer &renderer, AssetResources &resources, const PetBehaviorConfig &config
@@ -204,19 +199,12 @@ bool ShopSession::transact(AssetData::AnimationRef &animation)
         for (uint8_t index = 0; index < row[8]; ++index, effect += 10)
         {
             const uint8_t stat = effect[0];
-            if (stat == stageDaysEffectSlot)
-            {
-                int64_t days = readI64(effect + 2);
-                if (!effect[1]) days += values.stage_days;
-                values.stage_days = days < 0 ? 0 : days > Pet::kStageDaysMax ? Pet::kStageDaysMax : days;
-                continue;
-            }
-            const auto &bounds = config.stats[stat];
-            int64_t value = readI64(effect + 2);
-            if (!effect[1]) value += values.customStats[stat];
-            if (value < bounds.minValue) value = bounds.minValue;
-            if (value > bounds.maxValue) value = bounds.maxValue;
-            values.customStats[stat] = static_cast<uint32_t>(value);
+            const auto operation = effect[1] ? PetBehaviorEffectOperation::Set : PetBehaviorEffectOperation::Change;
+            const int64_t value = readI64(effect + 2);
+            if (stat == kStageDaysEffectSlot)
+                values.stage_days = applyStageDaysEffect(values.stage_days, operation, value);
+            else
+                values.customStats[stat] = applyPetBehaviorStatEffect(config.stats[stat], values.customStats[stat], operation, value);
         }
         uint16_t animationId;
         if (!data.useAnimation(file, slot, pet.speciesSlot(), animationId)) return false;

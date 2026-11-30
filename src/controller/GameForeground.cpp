@@ -266,15 +266,15 @@ void Game::updateBatteryAnimation(unsigned long now)
 
 void Game::OnLeftKey()
 {
-    routeDirectionKey(KeyDirection::Left);
+    routeDirectionKey(false);
 }
 
 void Game::OnRightKey()
 {
-    routeDirectionKey(KeyDirection::Right);
+    routeDirectionKey(true);
 }
 
-void Game::routeDirectionKey(KeyDirection direction)
+void Game::routeDirectionKey(bool forward)
 {
 #if ENABLE_STAT_EVENTS
     if (isRoundComplete() || statEventPageCount || committedEvolution.speciesSlot) return;
@@ -289,57 +289,36 @@ void Game::routeDirectionKey(KeyDirection direction)
     {
 #if ENABLE_PROJECT_MENUS
     case AppStage::Menu:
-    {
-        if (!projectMenu.move(direction == KeyDirection::Right)) enterRuntimeFatal();
+        if (!projectMenu.move(forward)) enterRuntimeFatal();
         return;
-    }
 #endif
 #if ENABLE_SHOP
     case AppStage::Shop:
-    {
-        if (!shopPlayback && !shopEvolutionPending && !shop.move(direction == KeyDirection::Right)) enterRuntimeFatal();
+        if (!shopPlayback && !shopEvolutionPending && !shop.move(forward)) enterRuntimeFatal();
         return;
-    }
 #endif
 #if ENABLE_COLLECTION_CATALOG
     case AppStage::Collection:
-    {
         if (collectionReplayPlaying) return;
-        if (!collectionCatalog->move(direction == KeyDirection::Right)) enterRuntimeFatal();
+        if (!collectionCatalog->move(forward)) enterRuntimeFatal();
         return;
-    }
 #endif
 #if ENABLE_APPEARANCE_SELECTION
     case AppStage::Appearance:
-    {
-        if (direction == KeyDirection::Left)
-            appearanceSelection->onLeft();
-        else
-            appearanceSelection->onRight();
+        appearanceSelection->move(forward);
         return;
-    }
 #endif
 
 #if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
     case AppStage::Minigame:
-    {
-        if (direction == KeyDirection::Left)
-            minigame->onLeft();
-        else
-            minigame->onRight();
+        minigame->move(forward);
         return;
-    }
 #endif
 
     case AppStage::Command:
-    {
-        if (direction == KeyDirection::Left)
-            commands->prev();
-        else
-            commands->next();
+        commands->move(forward);
         dirtySelect = true;
         return;
-    }
     default:
         return;
     }

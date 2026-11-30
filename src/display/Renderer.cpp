@@ -32,22 +32,6 @@ struct Renderer::AnimationState
 #endif
 };
 
-namespace
-{
-AssetData::AssetFrameAddress frameAddress(const AssetData::AnimationRef &animation,
-                                          uint8_t versionIndex,
-                                          uint16_t zeroBasedFrame)
-{
-    AssetData::AssetFrameAddress address = {};
-    address.speciesSlot = animation.speciesSlot;
-    address.outfitSlot = animation.outfitSlot;
-    address.animationId = animation.animationId;
-    address.versionIndex = versionIndex;
-    address.frameIndex = zeroBasedFrame;
-    return address;
-}
-} // namespace
-
 Renderer::Renderer(Adafruit_ST7735 *ref_tft, AssetResources &resourcesRef, SPIClass *pixelSpi)
     : tft(ref_tft), resources(resourcesRef), pixelSpi(pixelSpi), state(new AnimationState)
 #if ENABLE_DEBUG
@@ -146,8 +130,7 @@ bool Renderer::ShowAnimationFrame(const AssetData::AnimationRef &animation,
             expectedHeight = state->animationHeight;
         }
     }
-    return ShowDataFrame(frameAddress(animation, versionIndex,
-                                      static_cast<uint16_t>(frameIndex - 1)),
+    return ShowDataFrame(animation.frameAddress(versionIndex, frameIndex - 1),
                          xmin, ymin, batchLines, expectedWidth, expectedHeight);
 }
 

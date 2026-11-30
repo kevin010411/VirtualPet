@@ -29,7 +29,7 @@ __attribute__((noinline)) bool show(Renderer &renderer, const RuntimeTable &tabl
     AssetData::AnimationRef ref = {};
     uint16_t frame = 0;
     return product(table, pair, ref, frame) &&
-        renderer.ShowDataFrame({ref.speciesSlot, ref.outfitSlot, ref.animationId, 0, frame},
+        renderer.ShowDataFrame(ref.frameAddress(0, frame),
                                x, y, 12, width, height, crop);
 }
 

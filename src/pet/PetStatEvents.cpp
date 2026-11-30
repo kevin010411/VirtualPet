@@ -24,8 +24,7 @@ public:
     template <size_t Size>
     bool read(uint32_t offset, uint16_t index, uint8_t (&record)[Size])
     {
-        return file.seekSet(offset + static_cast<uint32_t>(index) * static_cast<uint32_t>(Size)) &&
-               readSdBinary(file, record, Size) == static_cast<int>(Size);
+        return readSdAt(file, offset + static_cast<uint32_t>(index) * Size, record, Size);
     }
 
 private:

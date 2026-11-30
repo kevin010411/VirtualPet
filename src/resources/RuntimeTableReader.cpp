@@ -9,20 +9,7 @@ namespace
 {
 constexpr uint8_t kMagic[4] = {'V', 'P', 'R', 'T'};
 constexpr uint16_t kBaseVersion = 28;
-constexpr uint16_t kMenuVersion = 29;
-constexpr uint16_t kGuessItemVersion = 30;
-constexpr uint16_t kCollectionCardsVersion = 31;
-constexpr uint16_t kCollectionUnlockOrderVersion = 32;
-constexpr uint16_t kActionDayAdvanceVersion = 33;
-constexpr uint16_t kLotteryEvolutionVersion = 34;
-constexpr uint16_t kOrderedMemoryArtworkVersion = 35;
-constexpr uint16_t kOrderedMemoryLayoutVersion = 36;
-constexpr uint16_t kInstructionGamesVersion = 37;
-constexpr uint16_t kTrainingModesVersion = 38;
-constexpr uint16_t kCaptureArtworkVersion = 39;
-constexpr uint16_t kIdleButtonsVersion = 40;
-constexpr uint16_t kTimingHitFramesVersion = 41;
-constexpr uint16_t kStatEventFramesVersion = 42;
+constexpr uint16_t kLatestVersion = 42;
 constexpr uint16_t kHeaderSize = 64;
 constexpr uint16_t kSectionEntrySize = 16;
 constexpr uint32_t kMaxFileSize = 16777216UL;
@@ -39,67 +26,9 @@ uint16_t recordSizeFor(uint16_t type)
 {
     switch (type)
     {
-    case InstructionResponseConfig: return 24;
-    case InstructionResponseEffects: return 12;
-    case DayCycle: return 4;
-    case DayResetEffects: return 12;
-    case ActionGates: return 12;
-    case MenuDefinitions: return 4;
-    case MenuEntries: return 8;
-    case EventTriggers: return 8;
-    case EventNodes: return 12;
-    case EventEdges: return 8;
-    case EventConditions: return 8;
-    case EventEffects: return 12;
-    case EventPages: return 4;
-    case CollectionGameConfig: return 16;
-    case CollectionEventRules: return 16;
-    case CollectionRoundRequirements: return 8;
-    case CollectionReplays: return 6;
-    case CollectionCards: return 1;
-    case CollectionUnlockOrder: return 1;
-    case TrainingCourses: return 20;
-    case OrderedMemoryLayouts: return 11;
-    case CaptureArtworkSpecies: return 1;
-    case IdleButtons: return 20;
-    case TimingHitFrames: return 33;
-    case Profile: return 38;
-    case Persistence: return 16;
-    case AssetRefs: return 12;
-    case Animations: return 8;
-    case PetStats: return 24;
-    case PetStates: return 24;
-    case Actions: return 16;
-    case ActionOutcomes: return 10;
-    case ActionConditions: return 24;
-    case ActionEffects: return 12;
-    case Buttons: return 8;
-    case GuessEffects: return 14;
-    case DefaultPetState: return 4;
-    case ActionPlaybacks: return 6;
-    case StatusSets: return 12;
-    case StatusConditions: return 20;
-    case DeathConfig: return 8;
-    case AudioRefs: return 12;
-    case ActionAudio: return 4;
-    case IdleAudio: return 4;
-    case AnimationAudio: return 4;
-    case Appearance: return 8;
-    case Species: return 8;
-    case Outfits: return 8;
-    case Evolutions: return 16;
-    case EvolutionConditions: return 20;
-    case OutfitUnlocks: return 8;
-    case OutfitUnlockConditions: return 20;
-    case SystemRoles: return 8;
-    case Flow: return 16;
-    case FlowRoles: return 8;
-    case ScreenBlocks: return 16;
-    case ScreenRules: return 20;
-    case CollectionConfig: return 24;
-    case CollectionItems: return 36;
-    case CollectionConditions: return 18;
-    case CollectionTrackedActions: return 4;
+#define RUNTIME_SECTION(name, id, size) case name: return size;
+#include "resources/detail/RuntimeTableSections.def"
+#undef RUNTIME_SECTION
     default: return 0;
     }
 }
@@ -125,13 +54,7 @@ bool readEnvelope(const Source &source, uint16_t &version, uint16_t &sectionCoun
         readU16(header + 26) != kSectionEntrySize)
         return false;
     version = readU16(header + 4);
-    if (version != kBaseVersion && version != kMenuVersion && version != kGuessItemVersion &&
-        version != kCollectionCardsVersion && version != kCollectionUnlockOrderVersion &&
-        version != kActionDayAdvanceVersion && version != kLotteryEvolutionVersion &&
-        version != kOrderedMemoryArtworkVersion && version != kOrderedMemoryLayoutVersion &&
-        version != kInstructionGamesVersion && version != kTrainingModesVersion &&
-        version != kCaptureArtworkVersion && version != kIdleButtonsVersion &&
-        version != kTimingHitFramesVersion && version != kStatEventFramesVersion)
+    if (version < kBaseVersion || version > kLatestVersion)
         return false;
 
     featureFlags = readU32(header + 12);
