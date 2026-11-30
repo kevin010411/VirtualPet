@@ -118,11 +118,11 @@ bool matchConditions(const Source &source, const Section *section, uint16_t firs
 
 bool resolveAppearanceAnimation(const RuntimeTable &table, BundleReader &reader,
                                 uint16_t reference, ActiveAssetScope scope,
-                                AssetData::AnimationRef &animation)
+                                AssetData::AnimationRef &animation, AssetData::AnimationRecord *metadata = nullptr)
 {
     return resolveAnimation(table.source, *table.find(AssetRefs), *table.find(Animations),
                             reference, scope, animation) &&
-           AssetData::animationReferenceExists(reader, animation);
+           AssetData::animationReferenceExists(reader, animation, 0, metadata);
 }
 
 struct SpeciesAppearance
@@ -277,13 +277,16 @@ bool SdAppearanceLoader::findOutfitPreview(uint8_t speciesSlot, uint8_t outfitSl
         SpeciesAppearance species;
         OutfitRule outfit;
         if (!readSpecies(table, speciesSlot, species) || !readOutfit(table, species, outfitSlot, outfit)) return false;
+        AssetData::AnimationRecord record;
         const uint16_t animationRef = readU16(locked ? outfit.lockedPreview : outfit.preview);
         if (animationRef == kNone16 ||
-            !resolveAppearanceAnimation(table, bundleReader, animationRef, {speciesSlot, outfitSlot}, preview.animation))
+            !resolveAppearanceAnimation(table, bundleReader, animationRef, {speciesSlot, outfitSlot}, preview.animation, &record))
             return false;
         preview.speciesSlot = speciesSlot;
         preview.outfitSlot = outfitSlot;
-        return preview.animation.valid();
+        preview.frameCount = record.frameCount;
+        preview.frameIntervalMs = record.frameMs;
+        return true;
     });
 }
 

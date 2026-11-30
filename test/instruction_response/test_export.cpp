@@ -25,8 +25,9 @@ bool sameBundleId(const BundleId &left, const BundleId &right)
 
 // Behavior fixtures do not mount asset packs. The complete SD-loader tests own
 // physical pack resolution; this seam only makes the behavior reader linkable.
-bool animationReferenceExists(BundleReader &, const AnimationRef &, uint8_t)
+bool animationReferenceExists(BundleReader &, const AnimationRef &, uint8_t, AnimationRecord *record)
 {
+    if (record) { record->frameCount = 1; record->frameMs = 600; }
     return true;
 }
 } // namespace AssetData

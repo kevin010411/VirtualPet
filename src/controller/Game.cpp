@@ -52,7 +52,7 @@ Game::Game(Pet &petRef, PetStorage &petStorageRef, Renderer &rendererRef, AssetR
 #endif
 #if ENABLE_APPEARANCE_SELECTION
       ,
-      appearanceSelection(std::make_unique<AppearanceSelectionController>(renderer, resources, appearanceLoader, *layout))
+      appearanceSelection(std::make_unique<AppearanceSelectionController>(renderer, appearanceLoader, *layout))
 #endif
 #if ENABLE_GUESS_GAME || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
       , games(std::make_unique<Minigames>())

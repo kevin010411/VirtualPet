@@ -129,8 +129,9 @@ bool sameBundleId(const BundleId &left, const BundleId &right)
     return true;
 }
 
-bool animationReferenceExists(BundleReader &, const AnimationRef &, uint8_t)
+bool animationReferenceExists(BundleReader &, const AnimationRef &, uint8_t, AnimationRecord *record)
 {
+    if (record) { record->frameCount = 1; record->frameMs = 600; }
     return true;
 }
 } // namespace AssetData

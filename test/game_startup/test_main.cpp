@@ -213,6 +213,8 @@ public:
         preview.speciesSlot = species;
         preview.outfitSlot = outfit;
         preview.animation = {species, outfit, 5};
+        preview.frameCount = 1;
+        preview.frameIntervalMs = 600;
         return scenario->previewSucceeds;
     }
     bool resolveOutfitUnlockMask(uint8_t, const PetStatSnapshot &stats, uint8_t current,

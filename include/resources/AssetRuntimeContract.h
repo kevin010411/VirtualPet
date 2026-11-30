@@ -51,7 +51,7 @@ struct RuntimeManifest
 
 bool animationReferenceExists(BundleReader &reader,
                               const AnimationRef &reference,
-                              uint8_t versionIndex = 0);
+                              uint8_t versionIndex = 0, AnimationRecord *metadata = nullptr);
 } // namespace AssetData
 
 #endif // ASSET_RUNTIME_CONTRACT_H
