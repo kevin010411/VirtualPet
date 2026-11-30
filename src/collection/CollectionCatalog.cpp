@@ -143,7 +143,7 @@ __attribute__((noinline)) bool updateCollectionCatalog(SdFat *sd, const RuntimeT
     const Section *order = table.find(CollectionUnlockOrder);
     // Catalog loading already bounds item count to the 64 ownership slots.
     uint8_t orderedSlots[64];
-    if (order && !table.source.readAt(table.source.context, order->offset, orderedSlots, items->count))
+    if (order && !table.source.read(order->offset, orderedSlots, items->count))
         return false;
     bool acquired;
     do

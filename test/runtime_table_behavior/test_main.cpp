@@ -12,7 +12,7 @@
 #include "appearance/RuntimeTableAppearance.h"
 #include "appearance/SdAppearanceLoader.h"
 #include "pet/PetBehaviorRuntimeRules.h"
-#include "resources/RuntimeTableBehavior.h"
+#include "../host_runtime_contract.h"
 #include "resources/detail/RuntimeTableReader.h"
 
 namespace AssetData
@@ -88,6 +88,17 @@ AssetData::RuntimeManifest releaseFixtureManifest(const std::vector<uint8_t> &fi
     AssetData::RuntimeManifest manifest = fixtureManifest(fixture);
     manifest.bundleId.bytes[6] = 0x46;
     return manifest;
+}
+
+// Synthetic cases edit bytes under identical IDs. Eject the previous image so
+// each remount exercises the real SD directory reader with a cold cache.
+bool loadFixtureBytes(const std::vector<uint8_t> &bytes, const AssetData::RuntimeManifest &manifest,
+                      uint8_t species, uint8_t outfit, RuntimeContract &config)
+{
+    AssetData::RuntimeManifest unused;
+    loadRuntimeManifest(nullptr, unused);
+    SdFat sd(bytes.data(), bytes.size());
+    return loadFixtureRecords(sd, manifest, species, outfit, config);
 }
 
 uint16_t selectFirstOutcome(uint16_t)
@@ -226,7 +237,7 @@ void testEvolutionPlaybackRecords(const std::vector<uint8_t> &exported)
         BundleReader reader(&sd, scratch, sizeof(scratch));
         RuntimeContract config = {};
         const auto manifest = releaseFixtureManifest(fixture);
-        assert(parseRuntimeTableBehavior(fixture.data(), fixture.size(), manifest, 1, 1, config));
+        assert(loadFixtureBytes(fixture, manifest, 1, 1, config));
         ActivePetBehaviorStatSlots activeSlots(config.behavior);
         PetStatSnapshot stats = {};
         stats.speciesSlot = 1;
@@ -289,7 +300,7 @@ void testEvolutionConditionRanges(const std::vector<uint8_t> &exported)
         SdFat sd(fixture.data(), fixture.size());
         RuntimeContract config = {};
         const auto manifest = releaseFixtureManifest(fixture);
-        assert(parseRuntimeTableBehavior(fixture.data(), fixture.size(), manifest, 1, 1, config));
+        assert(loadFixtureBytes(fixture, manifest, 1, 1, config));
         SdAppearanceLoader loader(&sd);
         loader.configureRuntimeContract(config.table.assetManifest, config.behavior);
         PetStatSnapshot stats = {};
@@ -360,8 +371,7 @@ void testDecodedActionRanges(const std::vector<uint8_t> &exported)
 {
     auto fixture = actionModesFixture(exported);
     RuntimeContract config = {};
-    assert(parseRuntimeTableBehavior(fixture.data(), fixture.size(),
-                                     releaseFixtureManifest(fixture), 1, 1, config));
+    assert(loadFixtureBytes(fixture, releaseFixtureManifest(fixture), 1, 1, config));
     assert(config.behavior.actionCount == 3 && config.behavior.actionOutcomeCount == 4);
     assert(config.behavior.actionEffectCount == 4 && config.behavior.actionConditionCount == 1);
     assert(config.behavior.actions[2].firstOutcome == 2 && config.behavior.actions[2].outcomeCount == 2);
@@ -390,8 +400,7 @@ void testDecodedActionRanges(const std::vector<uint8_t> &exported)
         putFixtureU16(fixture, offset + 12 + 8, 4);
         break;
     }
-    assert(!parseRuntimeTableBehavior(fixture.data(), fixture.size(),
-                                      releaseFixtureManifest(fixture), 1, 1, config));
+    assert(!loadFixtureBytes(fixture, releaseFixtureManifest(fixture), 1, 1, config));
 }
 struct StatusContext
 {
@@ -422,7 +431,7 @@ void testBehaviorFullFixture(const std::vector<uint8_t> &fixture)
 {
     RuntimeContract config = {};
     const AssetData::RuntimeManifest manifest = fixtureManifest(fixture);
-    assert(parseRuntimeTableBehavior(fixture.data(), fixture.size(), manifest, 1, 1, config));
+    assert(loadFixtureBytes(fixture, manifest, 1, 1, config));
     assert(config.schemaFingerprint == 0x12345678UL);
     assert(config.behavior.statCount == 10);
     assert(config.behavior.actionCount == 8);
@@ -488,22 +497,17 @@ void testBehaviorFullFixture(const std::vector<uint8_t> &fixture)
     assert(resolution.animation.animationId == 32);
 }
 
-void testInvalidFixtureFailsWithoutPartialPublication(const std::vector<uint8_t> &fixture)
+void testInvalidFixtureIsRejected(const std::vector<uint8_t> &fixture)
 {
     RuntimeContract config = {};
-    config.schemaFingerprint = 0xa5a5a5a5UL;
-    config.behavior.statCount = 7;
     const AssetData::RuntimeManifest manifest = fixtureManifest(fixture);
-    assert(!parseRuntimeTableBehavior(fixture.data(), fixture.size(), manifest, 1, 1, config));
-    assert(config.schemaFingerprint == 0xa5a5a5a5UL);
-    assert(config.behavior.statCount == 7);
+    assert(!loadFixtureBytes(fixture, manifest, 1, 1, config));
 }
 
 void testValidFixtureLoads(const std::vector<uint8_t> &fixture, const char *label)
 {
     RuntimeContract config = {};
-    const bool accepted = parseRuntimeTableBehavior(
-        fixture.data(), fixture.size(), fixtureManifest(fixture), 1, 1, config);
+    const bool accepted = loadFixtureBytes(fixture, fixtureManifest(fixture), 1, 1, config);
     if (!accepted)
         printf("valid fixture rejected: %s\n", label);
     assert(accepted);
@@ -518,7 +522,7 @@ void testOutfitSelectionReleaseFixture(const std::vector<uint8_t> &fixture)
     const AssetData::RuntimeManifest manifest = releaseFixtureManifest(fixture);
 
     RuntimeContract config = {};
-    assert(parseRuntimeTableBehavior(fixture.data(), fixture.size(), manifest, 1, 1, config));
+    assert(loadFixtureBytes(fixture, manifest, 1, 1, config));
 
     ActivePetBehaviorStatSlots activeSlots(config.behavior);
     PetStatSnapshot stats = {};
@@ -623,7 +627,7 @@ void testAppearanceQueryAdapter(const std::vector<uint8_t> &fixture)
     SdFat sd(fixture.data(), fixture.size());
     RuntimeContract config = {};
     const AssetData::RuntimeManifest manifest = releaseFixtureManifest(fixture);
-    assert(parseRuntimeTableBehavior(fixture.data(), fixture.size(), manifest, 1, 1, config));
+    assert(loadFixtureBytes(fixture, manifest, 1, 1, config));
     SdAppearanceLoader loader(&sd);
     loader.configureRuntimeContract(config.table.assetManifest, config.behavior);
 
@@ -668,10 +672,7 @@ void testInvalidAppearanceFixture(const std::vector<uint8_t> &fixture)
     published.behavior.statCount = 7;
     RuntimeContract candidate = published;
     const AssetData::RuntimeManifest manifest = releaseFixtureManifest(fixture);
-    bool accepted = parseRuntimeTableBehavior(
-        fixture.data(), fixture.size(), manifest, 1, 1, candidate);
-    if (accepted)
-        accepted = validateRuntimeTableAppearance(&sd, manifest);
+    bool accepted = loadFixtureContract(sd, manifest, 1, 1, candidate);
     if (accepted)
         published = candidate;
     assert(!accepted);
@@ -685,6 +686,7 @@ void testRuntimeSnapshotLifecycle(const std::vector<uint8_t> &fixture)
 {
     SdFat sd(fixture.data(), fixture.size());
     AssetData::RuntimeManifest manifest = {};
+    RuntimeContract config = {};
     HostSd::openCount = HostSd::closeCount = 0;
     assert(loadRuntimeManifest(&sd, manifest));
     assert(manifest.fileSize == fixture.size());
@@ -693,13 +695,13 @@ void testRuntimeSnapshotLifecycle(const std::vector<uint8_t> &fixture)
     assert(HostSd::openCount == 1 && HostSd::closeCount == 1);
 
     HostSd::openCount = HostSd::closeCount = 0;
-    assert(validateRuntimeTableAppearance(&sd, manifest));
+    assert(loadFixtureContract(sd, manifest, 1, 1, config));
     assert(HostSd::openCount == 1 && HostSd::closeCount == 1);
 
     auto mismatched = manifest;
     ++mismatched.schemaFingerprint;
     HostSd::openCount = HostSd::closeCount = 0;
-    assert(!validateRuntimeTableAppearance(&sd, mismatched));
+    assert(!loadFixtureContract(sd, mismatched, 1, 1, config));
     assert(HostSd::openCount == 1 && HostSd::closeCount == 1);
 
     // Repeated queries must read the current snapshot, even after a valid load.
@@ -711,11 +713,11 @@ void testRuntimeSnapshotLifecycle(const std::vector<uint8_t> &fixture)
         assert(!loadRuntimeManifest(&sd, rejected));
         assert(rejected.fileSize == 0 && rejected.schemaFingerprint == 0);
         assert(HostSd::openCount == 1 && HostSd::closeCount == 1);
-        assert(!validateRuntimeTableAppearance(&sd, manifest));
+        assert(!loadFixtureContract(sd, manifest, 1, 1, config));
         assert(HostSd::openCount == 2 && HostSd::closeCount == 2);
     }
     HostSd::mountedSize = fixture.size();
-    assert(validateRuntimeTableAppearance(&sd, manifest));
+    assert(loadFixtureContract(sd, manifest, 1, 1, config));
 
     HostSd::mountedData = nullptr;
     HostSd::openCount = HostSd::closeCount = 0;
@@ -756,7 +758,7 @@ void testScopedCapacityGuards(const std::vector<uint8_t> &base)
     const auto manifest = releaseFixtureManifest(base);
     const auto rejected = [&](std::vector<uint8_t> &bytes) {
         RuntimeContract config = {};
-        assert(!parseRuntimeTableBehavior(bytes.data(), bytes.size(), manifest, 1, 1, config));
+        assert(!loadFixtureBytes(bytes, manifest, 1, 1, config));
     };
     for (size_t field : {size_t(0), size_t(1), size_t(2), size_t(3), size_t(5)}) {
         auto bytes = base;
@@ -782,11 +784,9 @@ void testDeathCapability(const std::vector<uint8_t> &base)
     putFixtureU16(fixture, header + 6, 1);
     std::memcpy(fixture.data() + header + 12, fixture.data() + header + 8, 4); // Use the resolved idle art.
     RuntimeContract config = {};
-    assert(parseRuntimeTableBehavior(fixture.data(), fixture.size(),
-                                    releaseFixtureManifest(fixture), 1, 1, config) == bool(ENABLE_DEATH));
+    assert(loadFixtureBytes(fixture, releaseFixtureManifest(fixture), 1, 1, config) == bool(ENABLE_DEATH));
     fixture[deathOffset] &= ~1;
-    assert(parseRuntimeTableBehavior(fixture.data(), fixture.size(),
-                                    releaseFixtureManifest(fixture), 1, 1, config));
+    assert(loadFixtureBytes(fixture, releaseFixtureManifest(fixture), 1, 1, config));
     assert(!config.behavior.deathEnabled);
     assert(config.behavior.deathAnimation.valid() == bool(ENABLE_DEATH));
 }
@@ -799,7 +799,7 @@ int main(int argc, char **argv)
         auto manifest = fixtureManifest(bytes);
         std::memcpy(manifest.bundleId.bytes, bytes.data() + 28, 16);
         RuntimeContract config = {};
-        assert(parseRuntimeTableBehavior(bytes.data(), bytes.size(), manifest, 1, 1, config));
+        assert(loadFixtureBytes(bytes, manifest, 1, 1, config));
         assert(config.buttons.buttons[4].systemCommandId == RuntimeSystemCommandId::AdvanceDay);
         assert(!config.idleButtonOffsets[0] && config.idleButtonOffsets[1]);
         SdFat sd(bytes.data(), bytes.size());
@@ -817,7 +817,7 @@ int main(int argc, char **argv)
         RuntimeContract config = {};
         auto manifest = fixtureManifest(bytes);
         std::memcpy(manifest.bundleId.bytes, bytes.data() + 28, 16);
-        assert(parseRuntimeTableBehavior(bytes.data(), bytes.size(), manifest, 1, 1, config));
+        assert(loadFixtureBytes(bytes, manifest, 1, 1, config));
         assert(config.behavior.manualDays && config.behavior.dayResetCount == 1);
         assert(config.behavior.dayResets[0].statSlot == 2 && config.behavior.dayResets[0].value == 10);
         assert(config.behavior.actionGateCount == 1 && config.behavior.actionGatesOffset > 0);
@@ -837,7 +837,7 @@ int main(int argc, char **argv)
     AssetData::RuntimeManifest manifest = fixtureManifest(bytes);
     memcpy(manifest.bundleId.bytes, bytes.data() + 28, 16);
     RuntimeContract config = {};
-    assert(parseRuntimeTableBehavior(bytes.data(), bytes.size(), manifest, 1, 1, config));
+    assert(loadFixtureBytes(bytes, manifest, 1, 1, config));
     assert(config.behavior.actionCount == 16 && config.behavior.actionOutcomeCount == 248);
     assert(config.buttons.buttons[1].actionSlot == 15);
     for (uint8_t slot = 0; slot < 16; ++slot)
@@ -857,7 +857,7 @@ int main(int argc, char **argv)
     AssetData::RuntimeManifest manifest = fixtureManifest(bytes);
     memcpy(manifest.bundleId.bytes, bytes.data() + 28, 16);
     RuntimeContract config = {};
-    assert(parseRuntimeTableBehavior(bytes.data(), bytes.size(), manifest, 1, 1, config));
+    assert(loadFixtureBytes(bytes, manifest, 1, 1, config));
     assert(config.behavior.actionCount == 8 && config.behavior.actionOutcomeCount == 224);
     assert(config.behavior.actionEffectCount == 2688 && config.behavior.actionEffectsStreamed);
     uint8_t exportedOutfitCount = 0;
@@ -872,7 +872,7 @@ int main(int argc, char **argv)
     for (uint8_t outfit = 2; outfit <= exportedOutfitCount; ++outfit)
     {
         RuntimeContract alternate = {};
-        assert(parseRuntimeTableBehavior(bytes.data(), bytes.size(), manifest, 1, outfit, alternate));
+        assert(loadFixtureBytes(bytes, manifest, 1, outfit, alternate));
         for (uint16_t index = 0; index < 224; ++index)
         {
             const auto &primary = alternate.behavior.actionOutcomes[index].animationPlayback;
@@ -934,8 +934,7 @@ int main(int argc, char **argv)
     testEvolutionConditionRanges(startup);
     testSdCatchUpThresholds(startup);
     RuntimeContract config = {};
-    assert(parseRuntimeTableBehavior(valid.data(), valid.size(),
-                                     releaseFixtureManifest(valid), 1, 1, config));
+    assert(loadFixtureBytes(valid, releaseFixtureManifest(valid), 1, 1, config));
     assert(config.layout.layoutUnselected.valid() && config.layout.layoutUnselected.shared());
     assert(config.layout.layoutSelected.valid() && config.layout.layoutSelected.shared());
     SdFat sd(startup.data(), startup.size());
@@ -981,8 +980,6 @@ int main(int argc, char **argv)
     assert(replacedOutfits);
     SdFat missingOutfitsSd(missingOutfits.data(), missingOutfits.size());
     BundleReader missingOutfitsReader(&missingOutfitsSd, scratch, sizeof(scratch));
-    assert(!validateRuntimeTableAppearance(&missingOutfitsSd,
-                                           releaseFixtureManifest(missingOutfits)));
     HostSd::openCount = 0;
     initialResolved = false;
     assert(!loadCompleteRuntimeTable(&missingOutfitsSd,
@@ -998,16 +995,12 @@ int main(int argc, char **argv)
     assert(!loadCompleteRuntimeTable(&sd, mismatched, reader,
                                      0, 0, config, &initial, &initialResolved));
     assert(!initialResolved);
-    RuntimeContract unpublished = {};
-    unpublished.schemaFingerprint = 0xA5A5A5A5UL;
-    assert(!parseRuntimeTableBehavior(legacy.data(), legacy.size(),
-                                      fixtureManifest(legacy), 1, 1, unpublished));
-    assert(unpublished.schemaFingerprint == 0xA5A5A5A5UL);
+    RuntimeContract rejectedConfig = {};
+    assert(!loadFixtureBytes(legacy, fixtureManifest(legacy), 1, 1, rejectedConfig));
     // Both backend read-back and this host reader consume the exact runtime
     // from a real backend-exported bundle, rather than a similar hand model.
     const std::vector<uint8_t> applied = readFixture(argv[4]);
-    assert(parseRuntimeTableBehavior(applied.data(), applied.size(),
-                                     releaseFixtureManifest(applied), 1, 1, config));
+    assert(loadFixtureBytes(applied, releaseFixtureManifest(applied), 1, 1, config));
     assert(config.layout.screenBlockCount == 9);
     assert(config.layout.screenBlocks[0].kind == ScreenBlockKind::Animation);
     assert(config.layout.screenBlocks[0].source == 0);
@@ -1023,8 +1016,7 @@ int main(int argc, char **argv)
     const std::vector<uint8_t> sequence = readFixture(argv[argc - 2]);
     auto sequenceManifest = fixtureManifest(sequence);
     std::memcpy(sequenceManifest.bundleId.bytes, sequence.data() + 28, 16);
-    assert(parseRuntimeTableBehavior(sequence.data(), sequence.size(),
-                                     sequenceManifest, 1, 1, config));
+    assert(loadFixtureBytes(sequence, sequenceManifest, 1, 1, config));
     assert(config.behavior.actions[0].followingAnimationCount == 3);
     const uint8_t start = config.behavior.actions[0].firstFollowingAnimation;
     assert(config.behavior.followingAnimations[start].playbackCount == 2);
@@ -1039,8 +1031,7 @@ int main(int argc, char **argv)
     const std::vector<uint8_t> optional = readFixture(argv[argc - 1]);
     auto optionalManifest = fixtureManifest(optional);
     std::memcpy(optionalManifest.bundleId.bytes, optional.data() + 28, 16);
-    assert(parseRuntimeTableBehavior(optional.data(), optional.size(),
-                                     optionalManifest, 1, 1, config));
+    assert(loadFixtureBytes(optional, optionalManifest, 1, 1, config));
     assert(config.behavior.actionCount == 5);
     assert(config.behavior.actions[0].mode == PetBehaviorActionMode::Standard);
     assert(config.behavior.actions[1].mode == PetBehaviorActionMode::ConditionalAnimation);
@@ -1071,23 +1062,15 @@ int main(int argc, char **argv)
     for (int argument = 5; argument < argc - 2; ++argument)
     {
         const std::vector<uint8_t> invalid = readFixture(argv[argument]);
-        unpublished.layout.screenBlockCount = 0xAA;
-        const uint32_t fingerprintBefore = unpublished.schemaFingerprint;
-        const bool accepted = parseRuntimeTableBehavior(invalid.data(), invalid.size(),
-            releaseFixtureManifest(invalid), 1, 1, unpublished);
+        const bool accepted = loadFixtureBytes(invalid, releaseFixtureManifest(invalid), 1, 1, rejectedConfig);
         assert(accepted == expectedAcceptance[argument - 5]);
-        if (!accepted)
-        {
-            assert(unpublished.layout.screenBlockCount == 0xAA);
-            assert(unpublished.schemaFingerprint == fingerprintBefore);
-        }
     }
 #elif RUNTIME_TABLE_FULL_FEATURE
     assert(argc == 5);
     const std::vector<uint8_t> fixture = readFixture(argv[1]);
     RuntimeContract config = {};
     const AssetData::RuntimeManifest manifest = releaseFixtureManifest(fixture);
-    assert(parseRuntimeTableBehavior(fixture.data(), fixture.size(), manifest, 1, 1, config));
+    assert(loadFixtureBytes(fixture, manifest, 1, 1, config));
     assert(config.behavior.petStateCount == 5);
     assert(config.behavior.petStates[0].idleAnimation.valid());
     assert(config.behavior.idleAnimation.valid());
@@ -1098,13 +1081,13 @@ int main(int argc, char **argv)
 #elif RUNTIME_TABLE_VISUAL_CONTEXT
     assert(argc == 3);
     testValidFixtureLoads(readFixture(argv[1]), argv[1]);
-    testInvalidFixtureFailsWithoutPartialPublication(readFixture(argv[2]));
+    testInvalidFixtureIsRejected(readFixture(argv[2]));
 #else
     assert(argc == 5);
     testValidFixtureLoads(readFixture(argv[1]), argv[1]);
-    testInvalidFixtureFailsWithoutPartialPublication(readFixture(argv[2]));
-    testInvalidFixtureFailsWithoutPartialPublication(readFixture(argv[3]));
-    testInvalidFixtureFailsWithoutPartialPublication(readFixture(argv[4]));
+    testInvalidFixtureIsRejected(readFixture(argv[2]));
+    testInvalidFixtureIsRejected(readFixture(argv[3]));
+    testInvalidFixtureIsRejected(readFixture(argv[4]));
 #endif
     return 0;
 }

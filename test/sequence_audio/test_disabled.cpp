@@ -1,10 +1,11 @@
 #include <assert.h>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <vector>
 #include <string.h>
 #include <stdio.h>
-#include "resources/RuntimeTableBehavior.h"
+#include "../host_runtime_contract.h"
 #include "resources/detail/RuntimeTableReader.h"
 
 int main(int argc, char **argv)
@@ -21,7 +22,9 @@ int main(int argc, char **argv)
         manifest.schemaFingerprint = RuntimeTableInternal::readU32(bytes.data() + 44);
         manifest.fileCrc32 = RuntimeTableInternal::readU32(bytes.data() + 48);
         RuntimeContract config = {};
-        const bool loaded = parseRuntimeTableBehavior(bytes.data(), bytes.size(), manifest, 1, 1, config);
+        const auto cardRoot = std::filesystem::path(argv[argument]).parent_path().string();
+        SdFat sd(cardRoot.c_str());
+        const bool loaded = loadFixtureContract(sd, manifest, 1, 1, config);
         assert(loaded == (argument == 1)); // Silent v21 loads; animation audio requires the player.
     }
     puts("[PASS] ENABLE_SEQUENCE_AUDIO=0 loads silent v21 and refuses animation audio");

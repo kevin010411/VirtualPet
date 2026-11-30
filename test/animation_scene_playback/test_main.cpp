@@ -10,7 +10,7 @@
 #include "controller/CommandController.h"
 #include "pet/PetBehaviorTypes.h"
 #include "pet/Pet.h"
-#include "resources/RuntimeTableBehavior.h"
+#include "../host_runtime_contract.h"
 #include "display/Renderer.h"
 #include "display/LayoutRenderer.h"
 
@@ -362,13 +362,13 @@ int main(int argc, char **argv)
     const std::vector<uint8_t> runtimeFixture = readFixture(argv[1]);
     SdFat sd(argv[2]);
     RuntimeContract config = {};
-    assert(parseRuntimeTableBehavior(runtimeFixture.data(), runtimeFixture.size(),
-                                     fixtureManifest(runtimeFixture), 1, 1, config));
-    assert(config.layout.layoutUnselected.shared() && config.layout.layoutUnselected.valid());
-    assert(config.layout.layoutSelected.shared() && config.layout.layoutSelected.valid());
     uint8_t scratch[AssetData::kIoScratchBytes] = {};
     BundleReader reader(&sd, scratch, sizeof(scratch));
-    assert(reader.configureBundle(fixtureManifest(runtimeFixture).bundleId));
+    const auto manifest = fixtureManifest(runtimeFixture);
+    assert(reader.configureBundle(manifest.bundleId));
+    assert(loadFixtureRecords(sd, manifest, 1, 1, config));
+    assert(config.layout.layoutUnselected.shared() && config.layout.layoutUnselected.valid());
+    assert(config.layout.layoutSelected.shared() && config.layout.layoutSelected.valid());
     for (uint8_t version = 0; version < 2; ++version)
     {
         AssetData::AnimationRecord record;

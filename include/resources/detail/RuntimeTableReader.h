@@ -75,12 +75,10 @@ struct ActiveAssetScope
     uint8_t outfitSlot;
 };
 
-using ReadAt = bool (*)(void *, uint32_t, uint8_t *, size_t);
-
 struct Source
 {
-    void *context;
-    ReadAt readAt;
+    SdBaseFile *file;
+    bool read(uint32_t offset, uint8_t *destination, size_t count) const;
     uint32_t size;
 };
 
@@ -103,7 +101,7 @@ struct RuntimeTable : RuntimeTableDirectory
 
 bool readRuntimeManifest(const Source &source, AssetData::RuntimeManifest &manifest);
 bool readRuntimeTable(const Source &source,
-                      const AssetData::RuntimeManifest *expectedManifest,
+                      const AssetData::RuntimeManifest &expectedManifest,
                       RuntimeTable &table,
                       const RuntimeTableDirectory *cached = nullptr);
 

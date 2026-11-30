@@ -14,8 +14,6 @@ bool runtimeTableCatchUpDays(SdFat *sd, const AssetData::RuntimeManifest &manife
 
 // Each query streams and validates a fresh /runtime.bin snapshot. Appearance,
 // Outfit and Evolution records stay on SD instead of occupying a resident table.
-bool validateRuntimeTableAppearance(SdFat *sd,
-                                    const AssetData::RuntimeManifest &manifest);
 bool findRuntimeTableEvolutionTarget(SdFat *sd,
                                      const AssetData::RuntimeManifest &manifest,
                                      BundleReader &bundleReader,

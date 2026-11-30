@@ -59,7 +59,7 @@ struct ScopeReader
 
     bool take(void *out, size_t bytes)
     {
-        if (bytes > remaining || (bytes && !source.readAt(source.context, cursor, static_cast<uint8_t *>(out), bytes)))
+        if (bytes > remaining || (bytes && !source.read(cursor, static_cast<uint8_t *>(out), bytes)))
             return false;
         cursor += bytes;
         remaining -= bytes;
@@ -88,7 +88,7 @@ bool loadScope(const RuntimeTable &table, uint8_t species, uint8_t outfit, Runti
     }
     if (selected.roleCount > kFirmwarePlaybackRoleCount || uint32_t(selected.firstRole) + selected.roleCount > roles->count ||
         uint64_t(selected.configOffset) + selected.configBytes > uint32_t(data->count) * data->recordSize) return false;
-    if (selected.roleCount && !table.source.readAt(table.source.context, roles->offset + uint32_t(selected.firstRole) * roles->recordSize,
+    if (selected.roleCount && !table.source.read(roles->offset + uint32_t(selected.firstRole) * roles->recordSize,
                              reinterpret_cast<uint8_t *>(contract.playback.systemAnimations), selected.roleCount * roles->recordSize))
         return false;
 

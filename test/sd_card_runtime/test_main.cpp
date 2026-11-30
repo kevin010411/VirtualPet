@@ -105,12 +105,6 @@ int main(int argc, char **argv)
     PetStatSnapshot stats = {};
     stats.speciesSlot = 1;
     stats.outfitSlot = 1;
-    if (!validateRuntimeTableAppearance(&sd, manifest))
-    {
-        printf("appearance validation failed: %s\n", reader.firstErrorResource());
-        return 4;
-    }
-
     if (!initialAppearanceResolved)
     {
         printf("initial appearance failed: %s\n", reader.firstErrorResource());

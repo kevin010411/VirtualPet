@@ -177,13 +177,6 @@ bool validateAppearanceSections(const RuntimeTable &table)
 
 } // namespace RuntimeTableInternal
 
-bool validateRuntimeTableAppearance(SdFat *sd,
-                                    const AssetData::RuntimeManifest &manifest)
-{
-    RuntimeTableFile tableFile;
-    return tableFile.open(sd, manifest) && validateAppearanceSections(tableFile.table());
-}
-
 bool findRuntimeTableEvolutionTarget(SdFat *sd,
                                      const AssetData::RuntimeManifest &manifest,
                                      BundleReader &bundleReader,

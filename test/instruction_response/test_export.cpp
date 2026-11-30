@@ -10,7 +10,7 @@
 #include "appearance/RuntimeTableAppearance.h"
 #include "appearance/SdAppearanceLoader.h"
 #include "pet/PetBehaviorRuntimeRules.h"
-#include "resources/RuntimeTableBehavior.h"
+#include "../host_runtime_contract.h"
 #include "game/InstructionResponse.h"
 
 namespace AssetData
@@ -51,21 +51,15 @@ const char *BundleReader::firstErrorResource() const
 #include "resources/detail/RuntimeTableReader.h"
 #include <stdio.h>
 using namespace RuntimeTableInternal;
-static bool memoryRead(void *context, uint32_t offset, uint8_t *output, size_t size)
-{
-    const auto &bytes=*static_cast<std::vector<uint8_t> *>(context);
-    if (offset+size>bytes.size()) return false;
-    memcpy(output,bytes.data()+offset,size);return true;
-}
 int main(int argc,char **argv)
 {
     assert(argc==3);
     std::ifstream input(argv[1],std::ios::binary);assert(input);
     std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(input)),{});
-    Source source={&bytes,memoryRead,static_cast<uint32_t>(bytes.size())};
-    AssetData::RuntimeManifest manifest={};assert(readRuntimeManifest(source,manifest));
+    SdFat sd(bytes.data(), bytes.size());
+    AssetData::RuntimeManifest manifest={};assert(loadRuntimeManifest(&sd,manifest));
     RuntimeContract config ={};
-    assert(parseRuntimeTableBehavior(bytes.data(),bytes.size(),manifest,1,1,config));
+    assert(loadFixtureContract(sd, manifest, 1, 1, config));
 #if ENABLE_TRAINING_COURSES
     if (strcmp(argv[2], "training-modes") == 0)
     {
@@ -103,7 +97,7 @@ int main(int argc,char **argv)
                 assert(stats.customStats[slot] == (slot == settings.scoreSlot ? 2 :
                                              slot == settings.completionSlot ? 1 : before.customStats[slot]));
         }
-        puts("[PASS] v44 fixture loads five commands, three distinct course banks and independent course stat updates");
+        puts("[PASS] v43 fixture loads five commands, three distinct course banks and independent course stat updates");
         return 0;
     }
     if (strcmp(argv[2], "mixed") == 0)

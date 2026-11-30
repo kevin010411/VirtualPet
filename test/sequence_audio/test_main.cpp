@@ -10,7 +10,7 @@
 #include "display/Renderer.h"
 #include "pet/Pet.h"
 #include "pet/PetBehaviorRuntime.h"
-#include "resources/RuntimeTableBehavior.h"
+#include "../host_runtime_contract.h"
 #include "resources/detail/RuntimeTableReader.h"
 #include "platform/PowerController.h"
 
@@ -143,7 +143,8 @@ int main(int argc, char **argv)
     cardRoot = std::filesystem::path(argv[1]).parent_path().string();
     bundleId = manifest(bytes).bundleId;
     RuntimeContract config = {};
-    assert(parseRuntimeTableBehavior(bytes.data(), bytes.size(), manifest(bytes), 1, 1, config));
+    SdFat card(cardRoot.c_str());
+    assert(loadFixtureContract(card, manifest(bytes), 1, 1, config));
     if (animationFixture)
     {
         const auto primary = config.behavior.idleAnimation;

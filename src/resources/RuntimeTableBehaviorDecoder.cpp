@@ -106,7 +106,7 @@ bool indexIdleButtons(const RuntimeTable &table, ActiveAssetScope scope, uint32_
 
 } // namespace
 
-bool decodeRuntimeTableBehavior(const RuntimeTable &table,
+bool decodeRuntimeConfig(const RuntimeTable &table,
                                 const AssetData::RuntimeManifest &manifest,
                                 uint8_t speciesSlot,
                                 uint8_t outfitSlot,
@@ -182,7 +182,8 @@ bool decodeRuntimeTableBehavior(const RuntimeTable &table,
     if (!loadEffects(table, DeviceInstructionEffects, kPetBehaviorSlotCount, contract.instruction.instructionEffects,
                      contract.instruction.instructionEffectCount)) return false;
 #endif
-    return decodeActions(table, refs, config) && indexIdleButtons(table, scope, contract.idleButtonOffsets);
+    return decodeActions(table, refs, config) && indexIdleButtons(table, scope, contract.idleButtonOffsets) &&
+           decodeRuntimePresentation(table, speciesSlot, outfitSlot, contract);
 }
 
 } // namespace RuntimeTableInternal

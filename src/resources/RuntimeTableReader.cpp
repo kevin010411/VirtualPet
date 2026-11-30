@@ -46,7 +46,7 @@ bool readEnvelope(const Source &source, uint16_t &version, uint16_t &sectionCoun
 {
     uint8_t header[kHeaderSize] = {};
     if (source.size < kHeaderSize || source.size > kMaxFileSize ||
-        !source.readAt(source.context, 0, header, sizeof(header)) ||
+        !source.read(0, header, sizeof(header)) ||
         memcmp(header, kMagic, sizeof(kMagic)) != 0 ||
         readU16(header + 6) != kHeaderSize ||
         readU32(header + 8) != 0x01020304UL || readU32(header + 16) != source.size ||
@@ -92,7 +92,7 @@ bool readDirectory(const Source &source, Section *sections, uint16_t sectionCoun
     for (uint16_t index = 0; index < sectionCount; ++index)
     {
         uint8_t entry[kSectionEntrySize] = {};
-        if (!source.readAt(source.context,
+        if (!source.read(
                            kHeaderSize + static_cast<uint32_t>(index) * kSectionEntrySize,
                            entry, sizeof(entry)))
             return false;
@@ -131,24 +131,24 @@ bool readRecord(const Source &source, const Section &section,
         return false;
     const uint32_t offset = section.offset +
                             static_cast<uint32_t>(index) * section.recordSize;
-    return source.readAt(source.context, offset, record, section.recordSize);
+    return source.read(offset, record, section.recordSize);
 }
 
 bool readRuntimeTable(const Source &source,
-                      const AssetData::RuntimeManifest *expectedManifest,
+                      const AssetData::RuntimeManifest &expectedManifest,
                       RuntimeTable &table,
                       const RuntimeTableDirectory *cached)
 {
-    if (expectedManifest == nullptr || expectedManifest->fileSize == 0)
+    if (expectedManifest.fileSize == 0)
         return false;
     table.source = source;
     uint32_t fileCrc32 = 0;
     if (!readEnvelope(source, table.version, table.sectionCount,
                        table.featureFlags, table.schemaFingerprint, table.bundleId, fileCrc32) ||
-        !AssetData::sameBundleId(table.bundleId, expectedManifest->bundleId) ||
-        expectedManifest->fileSize != source.size ||
-        expectedManifest->schemaFingerprint != table.schemaFingerprint ||
-        expectedManifest->fileCrc32 != fileCrc32)
+        !AssetData::sameBundleId(table.bundleId, expectedManifest.bundleId) ||
+        expectedManifest.fileSize != source.size ||
+        expectedManifest.schemaFingerprint != table.schemaFingerprint ||
+        expectedManifest.fileCrc32 != fileCrc32)
         return false;
     if (cached != nullptr && cached->version == table.version && cached->sectionCount == table.sectionCount &&
         cached->featureFlags == table.featureFlags)

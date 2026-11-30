@@ -26,15 +26,15 @@ struct DirectoryCache
 DirectoryCache cache;
 static_assert(sizeof(DirectoryCache) <= 576, "Runtime directory cache RAM budget");
 
-bool readFile(void *context, uint32_t offset, uint8_t *destination, size_t size)
+} // namespace
+
+bool Source::read(uint32_t offset, uint8_t *destination, size_t count) const
 {
-    auto &file = *static_cast<SdBaseFile *>(context);
-    if (readSdAt(file, offset, destination, size))
+    if (readSdAt(*file, offset, destination, count))
         return true;
     cache.card = nullptr;
     return false;
 }
-} // namespace
 
 RuntimeTableFile::~RuntimeTableFile() { file_.close(); }
 
@@ -45,9 +45,9 @@ bool RuntimeTableFile::open(SdFat *sd, const AssetData::RuntimeManifest &manifes
         cache.card = nullptr;
         return false;
     }
-    const Source source = {&file_, readFile, file_.fileSize()};
+    const Source source = {&file_, file_.fileSize()};
     const RuntimeTableDirectory *directory = cache.matches(sd, manifest) ? &cache.directory : nullptr;
-    if (!readRuntimeTable(source, &manifest, table_, directory))
+    if (!readRuntimeTable(source, manifest, table_, directory))
     {
         cache.card = nullptr;
         return false;
@@ -74,7 +74,7 @@ bool loadRuntimeManifest(SdFat *sd, AssetData::RuntimeManifest &manifest)
         cache.card = nullptr;
         return false;
     }
-    const Source source = {&file, readFile, file.fileSize()};
+    const Source source = {&file, file.fileSize()};
     const bool decoded = readRuntimeManifest(source, manifest);
     file.close();
     if (!decoded || !cache.matches(sd, manifest)) cache.card = nullptr;
@@ -88,7 +88,7 @@ bool loadRuntimeIdleButtons(SdFat *sd, uint32_t offset, ButtonBindings &bindings
     uint8_t row[20];
     if (sd == nullptr || !file.open(kRuntimeTablePath, FILE_READ))
         return false;
-    const bool loaded = readFile(&file, offset, row, sizeof(row));
+    const bool loaded = Source{&file, file.fileSize()}.read(offset, row, sizeof(row));
     file.close();
     if (!loaded)
         return false;

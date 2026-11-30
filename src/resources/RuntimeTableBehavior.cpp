@@ -1,52 +1,10 @@
 #include "resources/RuntimeTableBehavior.h"
 
-#include <limits.h>
-#include <string.h>
 #include "resources/detail/RuntimeTableFile.h"
 #include "resources/detail/RuntimeTableDecoders.h"
 #include "appearance/detail/RuntimeTableAppearanceDecoder.h"
 
 using namespace RuntimeTableInternal;
-
-namespace
-{
-struct MemorySource
-{
-    const uint8_t *bytes;
-    uint32_t size;
-};
-
-bool readMemory(void *context, uint32_t offset, uint8_t *destination, size_t size)
-{
-    MemorySource &source = *static_cast<MemorySource *>(context);
-    if (destination == nullptr || offset > source.size || size > source.size - offset)
-        return false;
-    memcpy(destination, source.bytes + offset, size);
-    return true;
-}
-
-} // namespace
-
-bool parseRuntimeTableBehavior(const uint8_t *bytes,
-                               size_t byteCount,
-                               const AssetData::RuntimeManifest &manifest,
-                               uint8_t speciesSlot,
-                               uint8_t outfitSlot,
-                               RuntimeContract &config)
-{
-    if (bytes == nullptr || byteCount > UINT32_MAX)
-        return false;
-    MemorySource memory = {bytes, static_cast<uint32_t>(byteCount)};
-    const Source source = {&memory, readMemory, memory.size};
-    RuntimeTable table = {};
-    RuntimeContract candidate = {};
-    if (!readRuntimeTable(source, &manifest, table) ||
-        !decodeRuntimeTableBehavior(table, manifest, speciesSlot, outfitSlot, candidate) ||
-        !decodeRuntimePresentation(table, speciesSlot, outfitSlot, candidate))
-        return false;
-    config = candidate;
-    return true;
-}
 
 bool loadCompleteRuntimeTable(SdFat *sd,
                               const AssetData::RuntimeManifest &manifest,
@@ -83,9 +41,7 @@ bool loadCompleteRuntimeTable(SdFat *sd,
                 *initialAppearanceResolved = true;
         }
     }
-    decoded = decoded &&
-              decodeRuntimeTableBehavior(table, manifest, speciesSlot, outfitSlot, config) &&
-              decodeRuntimePresentation(table, speciesSlot, outfitSlot, config);
+    decoded = decoded && decodeRuntimeConfig(table, manifest, speciesSlot, outfitSlot, config);
     if (decoded && initialAppearance == nullptr)
         decoded = decodeInitialAppearance(table, bundleReader, decodedInitial);
     if (decoded)
