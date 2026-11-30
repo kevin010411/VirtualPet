@@ -56,7 +56,7 @@ private:
     bool hasActiveAnimation = false;
     uint8_t activeRepeatsRemaining = 0;
     BaseAnimationRotation baseRotation;
-    long displayDuration = 0;
+    unsigned long remainingDisplayMs = 0;
     bool dirtyAnimation = true;
     bool animateDone = true;
     unsigned long frameInterval = frameIntervalSlow;
@@ -96,12 +96,10 @@ private:
     PlaybackTickResult tickSynchronizedPlayback();
 #endif
     void resetPlaybackState();
-    unsigned long completePlaybackDuration(uint16_t frameCount, unsigned long frameIntervalMs) const;
     void updateElapsed(unsigned long elapsed);
     void completeActiveAnimation();
     void renderPrepared();
     void tryStartNextAnimation();
-    unsigned long resolvedDuration(const Animation &animation) const;
     PlaybackResult validate(const Animation &animation) const;
     AssetData::AnimationRef systemAnimation(FirmwarePlaybackRole id) const;
     AssetData::AnimationRef resolvedAnimation(const Animation &animation) const;
