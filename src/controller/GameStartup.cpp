@@ -89,12 +89,7 @@ bool Game::finish_setup_game()
     }
 
     layout->setCommandsVisible(!pet.isDead());
-    if (!layout->syncPlayback(pet.statSnapshot()))
-    {
-        enterRuntimeFatal();
-        return false;
-    }
-    if (resources.firstAssetDataError() != AssetData::BundleError::None)
+    if (!layout->syncPlayback(pet.statSnapshot()) || resources.firstAssetDataError() != AssetData::BundleError::None)
     {
         enterRuntimeFatal();
         return false;
@@ -127,7 +122,7 @@ bool Game::resetPet()
 #endif
     cheatEvolutionPending = false;
     evolution->cancel();
-    flow.endEvolution();
+    flow.resume(AppOverlay::Evolution);
     pendingFirstStartCompletion = false;
     const AppearanceChangeResult resetResult = petSession.reset(runtime, *petBehaviorRuntime);
     if (resetResult != AppearanceChangeResult::Applied)

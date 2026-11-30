@@ -9,7 +9,7 @@ $sources = @(
  'test/collection_catalog/test_main.cpp', 'src/display/ScenePage.cpp', 'src/collection/CollectionCatalog.cpp',
  'src/controller/Game.cpp', 'src/controller/GameForeground.cpp', 'src/controller/GameStartup.cpp',
  'src/controller/AppFlowController.cpp', 'src/controller/CommandController.cpp',
- 'src/controller/CommandExecutor.cpp', 'src/controller/SystemCommandCatalog.cpp',
+ 'src/controller/GameCommands.cpp', 'src/controller/SystemCommandCatalog.cpp',
  'src/controller/StatusSetContract.cpp', 'src/controller/StatusSetSelection.cpp',
  'src/animation/AnimationController.cpp', 'src/animation/BaseAnimationRotation.cpp',
  'src/appearance/EvolutionController.cpp', 'src/pet/PetSessionAppearance.cpp',

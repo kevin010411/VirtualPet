@@ -4,7 +4,6 @@
 
 #include "animation/AnimationController.h"
 #include "controller/CommandController.h"
-#include "controller/CommandExecutor.h"
 #include "display/LayoutRenderer.h"
 #if ENABLE_APPEARANCE_SELECTION
 #include "appearance/AppearanceSelectionController.h"
@@ -38,8 +37,6 @@ Game::Game(Pet &petRef, PetStorage &petStorageRef, Renderer &rendererRef, AssetR
 #endif
                                                             )),
       petSession(pet, petSaves, petStorageRef, resources, appearanceLoader, *this),
-      commandExecutor(std::make_unique<CommandExecutor>(
-          pet, *animations, *petBehaviorRuntime)),
       commands(std::make_unique<CommandController>()),
       layout(std::make_unique<LayoutRenderer>(renderer, resources, *commands))
 #if ENABLE_PROJECT_MENUS
@@ -180,26 +177,7 @@ void Game::loop_game(bool confirmPending)
     }
 #endif
 
-#if ENABLE_APPEARANCE_SELECTION
-    if (flow.is(AppStage::Appearance))
-    {
-        layout->updateValues(pet.statSnapshot());
-        appearanceSelection->render(now);
-    }
-    else
-#endif
-    {
-        if (!completePlaybackTick(tickPlayback(now))) return;
-        layout->updateValues(pet.statSnapshot());
-    }
-    if (dirtySelect)
-    {
-        layout->drawSelection();
-        dirtySelect = false;
-    }
-#if ENABLE_DEBUG
-    renderer.renderDebugOverlay();
-#endif
+    renderActiveFrame(now, false);
 }
 
 bool Game::continuePendingAction()
@@ -235,40 +213,32 @@ bool Game::continuePendingAction()
             }
             refreshBaseAnimation();
         }
-        if (!flow.is(AppStage::FatalError))
-        {
-            requestFullRedraw();
-            synchronizePlaybackClock();
-        }
-        return true;
+        if (flow.is(AppStage::FatalError)) return true;
     }
-    if (progress == PendingActionProgress::Settled || progress == PendingActionProgress::DayAdvanced)
+    else if (progress == PendingActionProgress::Settled || progress == PendingActionProgress::DayAdvanced)
     {
         if (enterDeathIfNeeded(true)) return true;
 #if ENABLE_DAILY_POST_PROCESSING
         if (progress == PendingActionProgress::DayAdvanced &&
             settleMutation(Settlement::DailyProgress) != EvolutionResult::NoChange) return true;
 #endif
-#if ENABLE_STAT_EVENTS
         if (!statEventsActive())
-#endif
             refreshBaseAnimation();
-        requestFullRedraw();
-        synchronizePlaybackClock();
-        return true;
     }
-
-    const PersistedPetState previous = pet.persistentState();
-    pet.setPendingActionOutcome(UINT8_MAX);
-    if (enterSpecies(species, outfit) != AppearanceChangeResult::Applied)
+    else
     {
-        pet.restoreState(previous);
-        enterRuntimeFatal();
-        return true;
+        const PersistedPetState previous = pet.persistentState();
+        pet.setPendingActionOutcome(UINT8_MAX);
+        if (enterSpecies(species, outfit) != AppearanceChangeResult::Applied)
+        {
+            pet.restoreState(previous);
+            enterRuntimeFatal();
+            return true;
+        }
+        cheatEvolutionPending = false;
+        commands->resetSelection();
+        refreshBaseAnimation();
     }
-    cheatEvolutionPending = false;
-    commands->resetSelection();
-    refreshBaseAnimation();
     requestFullRedraw();
     synchronizePlaybackClock();
     return true;
@@ -299,18 +269,9 @@ bool Game::activateLoadedAppearance()
 #endif
     appearanceLoader.configureRuntimeContract(runtime.table.assetManifest, runtime.behavior);
     animations->configureRuntimeContract(runtime.playback);
-    commandExecutor->configureRuntimeContract(runtime.statusSets, runtime.behavior);
     petSaves.configureRuntimeContract(runtime.table);
     petBehaviorRuntime->setPersistence([](void *context, bool settleActionEffects) {
-        auto &game = *static_cast<Game *>(context);
-        if (settleActionEffects && !game.pet.isDead() && !game.petSession.resolveOutfitUnlocks(false))
-            return false;
-        if (game.petSaves.saveCollectionProgress(true, true) != PetSaveResult::Persisted)
-            return false;
-#if ENABLE_COLLECTION_CATALOG
-        game.collectionSavePending = false;
-#endif
-        return true;
+        return static_cast<Game *>(context)->persistPetMutation(settleActionEffects);
     }, this);
 #if ENABLE_STAT_EVENTS
     if (runtime.statEvents.statEventTriggerCount)
@@ -342,9 +303,7 @@ bool Game::saveNow()
 
 bool Game::startStartupAnimation()
 {
-#if ENABLE_STAT_EVENTS
     if (isRoundComplete()) return false;
-#endif
     if (pet.isDead()) return false;
     if (!initialized)
         return false;
@@ -371,13 +330,14 @@ bool Game::isCollectionCatalogActive() const
 #endif
 }
 
-bool Game::updateCollectionProgress(bool immediate)
+bool Game::persistPetMutation(bool resolveUnlocks)
 {
+    if (resolveUnlocks && !pet.isDead() && !petSession.resolveOutfitUnlocks(false)) return false;
+    if (petSaves.saveCollectionProgress(true, true) != PetSaveResult::Persisted) return false;
 #if ENABLE_COLLECTION_CATALOG
-    return finishCollectionSave(petSaves.saveCollectionProgress(collectionSavePending, immediate));
-#else
-    return true;
+    collectionSavePending = false;
 #endif
+    return true;
 }
 
 #if ENABLE_COLLECTION_CATALOG
@@ -431,9 +391,7 @@ void Game::refreshBaseAnimation()
 
 bool Game::setStageDaysForCheat(uint32_t value)
 {
-#if ENABLE_STAT_EVENTS
     if (isRoundComplete()) return false;
-#endif
     if (pet.isDead()) return false;
     if (!initialized || flow.is(AppStage::FatalError) ||
         evolution->isActive())
@@ -484,7 +442,7 @@ bool Game::completePlaybackTick(const PlaybackTickResult &playbackResult)
         if (!animations->hasFinitePlayback())
         {
             playingCommittedEvolution = false;
-            flow.endEvolution();
+            flow.resume(AppOverlay::Evolution);
         }
     }
     else
@@ -495,32 +453,10 @@ bool Game::completePlaybackTick(const PlaybackTickResult &playbackResult)
     return !flow.is(AppStage::FatalError);
 }
 
-void Game::handleCommandResult(const CommandResult &result)
-{
-    if (enterDeathIfNeeded(result.kind == CommandResultKind::UserAction)) return;
-    if (result.resourceError)
-        renderer.showResourceError();
-    if (result.kind == CommandResultKind::None)
-        return;
-
-    if (result.kind == CommandResultKind::UserAction)
-    {
-#if ENABLE_STAT_EVENTS
-        if (statEventsActive()) return;
-#endif
-        refreshBaseAnimation();
-        return;
-    }
-
-    handleSystemCommandRequest(result);
-}
-
 EvolutionResult Game::settleMutation(Settlement source)
 {
     if (enterDeathIfNeeded()) return EvolutionResult::NoChange;
-#if ENABLE_STAT_EVENTS
     if (statEventsActive()) return EvolutionResult::NoChange;
-#endif
     const bool daily = source == Settlement::DailyProgress;
 #if !ENABLE_COLLECTION_CATALOG
     if (daily) (void)petSaves.maybeSave();
@@ -532,11 +468,9 @@ EvolutionResult Game::settleMutation(Settlement source)
         if (daily || source == Settlement::GuessOutcome) return EvolutionResult::NoChange;
     }
 #if ENABLE_COLLECTION_CATALOG
-    if (!daily) collectionSavePending = true;
-    const bool saved = daily
-        ? finishCollectionSave(petSaves.saveDailyProgress(collectionSavePending))
-        : updateCollectionProgress(true);
-    if (!saved) return EvolutionResult::NoChange;
+    const auto saved = daily ? petSaves.saveDailyProgress(collectionSavePending) :
+                               petSaves.saveCollectionProgress(true, true);
+    if (!finishCollectionSave(saved)) return EvolutionResult::NoChange;
 #else
     if (!daily &&
         petSaves.saveCollectionProgress(true, true) == PetSaveResult::Failed)
@@ -561,9 +495,7 @@ void Game::synchronizeTime(uint32_t rtcSeconds)
         petClock.pause(rtcSeconds);
         return;
     }
-#if ENABLE_STAT_EVENTS
-    if (isRoundComplete() || statEventPageCount || committedEvolution.speciesSlot) return;
-#endif
+    if (isRoundComplete() || hasQueuedStatEvents()) return;
     if (resources.firstAssetDataError() != AssetData::BundleError::None)
     {
         enterRuntimeFatal();
@@ -601,10 +533,8 @@ void Game::synchronizeTime(uint32_t rtcSeconds)
         if (pet.isDead()) return;
         if (consumedDays != 0) petClock.consume(consumedDays);
         catchUpPrimed = consumedDays != 0;
-#if ENABLE_STAT_EVENTS
-        if (statEventPageCount || committedEvolution.speciesSlot || isRoundComplete())
+        if (hasQueuedStatEvents() || isRoundComplete())
             petClock.pause(rtcSeconds);
-#endif
     }
     // Time spent draining the snapshot must precede new input too.
     if (initialized && !petClock.pending()) petClock.observe(rtcSeconds);
@@ -638,15 +568,11 @@ uint32_t Game::settlePetDays(uint32_t dueDays)
     if (!petBehaviorRuntime->advancePetDay(days))
     {
         renderer.showResourceError("pet state");
-#if ENABLE_STAT_EVENTS
         if (statEventsActive()) return 0;
-#endif
         return days;
     }
     if (enterDeathIfNeeded()) return days;
-#if ENABLE_STAT_EVENTS
     if (statEventsActive()) return days;
-#endif
 #if ENABLE_DAILY_POST_PROCESSING
     if (settleMutation(Settlement::DailyProgress) != EvolutionResult::NoChange)
         return flow.is(AppStage::FatalError) ? 0 : days;
@@ -659,9 +585,7 @@ uint32_t Game::settlePetDays(uint32_t dueDays)
 EvolutionResult Game::handleEvolution(bool fromPendingAction)
 {
     if (enterDeathIfNeeded()) return EvolutionResult::NoChange;
-#if ENABLE_STAT_EVENTS
     if (fromPendingAction && isRoundComplete()) return EvolutionResult::NoChange;
-#endif
     const EvolutionResult result = evolution->check(fromPendingAction);
     handleEvolutionResult(result);
     return result;
@@ -677,8 +601,8 @@ void Game::handleEvolutionResult(EvolutionResult result)
         enterCommand();
     }
 #endif
-    if (result == EvolutionResult::InProgress) flow.beginEvolution();
-    else flow.endEvolution();
+    if (result == EvolutionResult::InProgress) flow.suspend(AppOverlay::Evolution);
+    else flow.resume(AppOverlay::Evolution);
     if (result == EvolutionResult::FatalFailure ||
         (result == EvolutionResult::Failed && pet.pendingActionOutcome() != UINT8_MAX))
         enterRuntimeFatal();
@@ -723,29 +647,16 @@ bool Game::beginStartupAnimation()
     pendingFirstStartCompletion = needsFirstStart;
     Animation sequence[3];
     uint8_t sequenceCount = 0;
-    const auto segmentDuration = [this](FirmwarePlaybackRole role)
+    const FirmwarePlaybackRole roles[] = {FirmwarePlaybackRole::StartIntro, FirmwarePlaybackRole::FirstStart,
+                                          FirmwarePlaybackRole::Start};
+    const bool included[] = {hasIntro, needsFirstStart, hasSpeciesStart};
+    for (uint8_t i = 0; i < 3; ++i)
     {
-        return max(startupSegmentMs,
-                   static_cast<unsigned long>(animations->frameCountFor(role)) *
-                       animations->frameIntervalFor(role));
-    };
-
-    if (hasIntro)
-    {
-        sequence[sequenceCount++] = Animation(
-            FirmwarePlaybackRole::StartIntro, segmentDuration(FirmwarePlaybackRole::StartIntro), true);
-    }
-
-    if (needsFirstStart)
-    {
-        sequence[sequenceCount++] = Animation(
-            FirmwarePlaybackRole::FirstStart, segmentDuration(FirmwarePlaybackRole::FirstStart), true);
-    }
-
-    if (hasSpeciesStart)
-    {
-        sequence[sequenceCount++] = Animation(
-            FirmwarePlaybackRole::Start, segmentDuration(FirmwarePlaybackRole::Start), true);
+        if (!included[i]) continue;
+        const auto role = roles[i];
+        const unsigned long duration = static_cast<unsigned long>(animations->frameCountFor(role)) *
+                                       animations->frameIntervalFor(role);
+        sequence[sequenceCount++] = Animation(role, max(startupSegmentMs, duration), true);
     }
 
     if (animations->replace(AnimationSequence(sequence, sequenceCount)) !=

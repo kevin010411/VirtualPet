@@ -29,7 +29,7 @@ $sources = @(
     'src/animation/AnimationController.cpp',
     'src/animation/BaseAnimationRotation.cpp',
     'src/controller/CommandController.cpp',
-    'src/controller/CommandExecutor.cpp',
+    'src/controller/GameCommands.cpp',
     'src/controller/SystemCommandCatalog.cpp',
     'src/controller/StatusSetContract.cpp',
     'src/controller/StatusSetSelection.cpp',

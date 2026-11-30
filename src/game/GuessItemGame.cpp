@@ -71,6 +71,27 @@ PlaybackResult GuessItemGame::replacePromptAnimation()
     return animations.replace(AnimationSequence(&prompt, 1));
 }
 
+bool GuessItemGame::canStart() const
+{
+    const FirmwarePlaybackRole requiredResults[] = {
+#if ENABLE_GUESS_GAME_PLAYER_CHOICE_RESULT
+        FirmwarePlaybackRole::GuessLL,
+        FirmwarePlaybackRole::GuessRR,
+        FirmwarePlaybackRole::GuessWin,
+        FirmwarePlaybackRole::GuessLoss};
+#else
+        FirmwarePlaybackRole::GuessLL,
+        FirmwarePlaybackRole::GuessLR,
+        FirmwarePlaybackRole::GuessRL,
+        FirmwarePlaybackRole::GuessRR};
+#endif
+    if (!animations.hasAnimations(requiredResults, sizeof(requiredResults) / sizeof(requiredResults[0])))
+        return false;
+
+    return animations.hasAnimation(FirmwarePlaybackRole::GuessStart) ||
+           animations.hasAnimation(FirmwarePlaybackRole::GuessItem1);
+}
+
 void GuessItemGame::start()
 {
     reset();

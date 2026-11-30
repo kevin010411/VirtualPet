@@ -12,7 +12,7 @@
 #include "pet/PetBehaviorTypes.h"
 #include "pet/PetBehaviorRuntime.h"
 #include "animation/AnimationController.h"
-#include "controller/CommandExecutor.h"
+#include "controller/CommandController.h"
 #include "common/FirmwareRandom.h"
 #if ENABLE_COLLECTION_CATALOG
 #include "collection/CollectionCatalog.h"
@@ -56,6 +56,8 @@ struct Scenario
     bool rejectFirstStartQueue = false;
     int firstStartFrameQueries = 0;
     bool commandAction = false;
+    const RuntimeContract *commandFixture = nullptr;
+    uint8_t statusVersion = UINT8_MAX;
     bool commandPredict = false;
     bool commandInstruction = false;
     bool instructionCustomArea = false;
@@ -1517,7 +1519,6 @@ void testUnifiedCommandExecution()
     Pet pet;
     AssetResources resources(&sd);
     Renderer renderer(nullptr, resources);
-    AnimationController animations(renderer, resources);
     RuntimeContract config = {};
     config.behavior.stats[0] = {true, 2, 0, 10, -1};
     config.behavior.actions[0].active = true;
@@ -1539,42 +1540,41 @@ void testUnifiedCommandExecution()
         config.layout.screenBlocks[index].kind = ScreenBlockKind::Button;
         config.layout.screenBlocks[index].source = index + 4;
     }
-    animations.configureRuntimeContract(config.playback);
-    PetBehaviorRuntime runtime(config.behavior, pet, animations, resources);
-    runtime.initializeStats();
-    CommandExecutor executor(pet, animations, runtime);
-    executor.configureRuntimeContract(config.statusSets, config.behavior);
     CommandController commands;
     commands.configure(config.buttons, config.layout);
-    // Selection starts on an invisible slot; it cannot apply effects.
-    assert(executor.execute(commands).kind == CommandResultKind::None);
-    assert(pet.customStat(0) == 2);
+    assert(commands.selectedCommand().kind == CommandResultKind::None);
     commands.resetSelection();
-    assert(commands.selectedSlot() == 3);
-    const CommandResult applied = executor.execute(commands);
-    assert(applied.kind == CommandResultKind::UserAction);
-    assert(!applied.resourceError);
-    assert(pet.customStat(0) == 8 && animations.isBusy());
-    assert(runtime.advancePetDay() && pet.customStat(0) == 8);
-    assert(runtime.advancePetDay() && pet.customStat(0) == 7);
-    animations.cancelAll();
-    data.actionVersions = 0;
-    const CommandResult missing = executor.execute(commands);
-    assert(missing.kind == CommandResultKind::UserAction && missing.resourceError);
-    assert(pet.customStat(0) == 8 && !animations.isBusy());
-    assert(runtime.advancePetDay() && pet.customStat(0) == 8);
-    commands.next();
-    const CommandResult rejected = executor.execute(commands);
-    assert(rejected.kind == CommandResultKind::None && !rejected.resourceError);
+    assert(commands.selectedSlot() == 3 && commands.selectedCommand().parameter == 0);
+    data.commandFixture = &config;
+    PetStorage storage(&sd);
+    FakeAppearanceLoader appearance;
+    hostMillis = 0;
+    Game game(pet, storage, renderer, resources, appearance);
+    assert(game.setup_game() && pet.customStat(0) == 2);
+    const int saved = data.saves;
+    game.OnConfirmKey();
+    assert(pet.customStat(0) == 8 && game.hasTransientAnimation() && data.saves == saved + 1);
+    rtcLoop(game);
+    hostMillis = 2000; rtcLoop(game);
     assert(pet.customStat(0) == 8);
-    // A subsequent System Command starts with a fresh result.
-    commands.next();
-    const CommandResult status = executor.execute(commands);
-    assert(status.kind == CommandResultKind::Playback && status.resourceError);
+    hostMillis = 4000; rtcLoop(game);
+    assert(pet.customStat(0) == 7);
+    data.actionVersions = 0;
+    const int errors = data.resourceShows;
+    game.OnConfirmKey();
+    assert(pet.customStat(0) == 8 && !game.hasTransientAnimation() && data.resourceShows == errors + 1);
+    hostMillis = 6000; rtcLoop(game);
+    assert(pet.customStat(0) == 8);
+    game.OnRightKey(); // Slot 4 refers to a rejected action.
+    const int beforeReject = data.saves;
+    game.OnConfirmKey();
+    assert(pet.customStat(0) == 8 && data.resourceShows == errors + 1 && data.saves == beforeReject);
+    game.OnRightKey();
+    game.OnConfirmKey(); // Status has no available set.
+    assert(data.resourceShows == errors + 2 && data.saves == beforeReject);
     config.buttons.buttons[5].active = false;
     commands.configure(config.buttons, config.layout);
-    assert(executor.execute(commands).kind == CommandResultKind::None);
-    assert(data.saves == 0);
+    assert(!commands.isSlotVisible(5));
 }
 
 void testStatusReadsActionCommittedPet()
@@ -1586,7 +1586,6 @@ void testStatusReadsActionCommittedPet()
     Pet pet;
     AssetResources resources(&sd);
     Renderer renderer(nullptr, resources);
-    AnimationController animations(renderer, resources);
     RuntimeContract config = {};
     config.behavior.stats[0] = {true, 2, 0, 10, 0};
     config.behavior.actions[0].active = true;
@@ -1604,30 +1603,28 @@ void testStatusReadsActionCommittedPet()
     set.conditionCount = 1;
     set.conditions[0] = {StatusConditionKind::RuntimeValue,
                          runtimeValueIdForPetStat(0), 0, 2, 0, 10};
-    animations.configureRuntimeContract(config.playback);
-    PetBehaviorRuntime runtime(config.behavior, pet, animations, resources);
-    runtime.initializeStats();
-    CommandExecutor executor(pet, animations, runtime);
-    executor.configureRuntimeContract(config.statusSets, config.behavior);
     config.buttons.buttons[0] = {true, PetBehaviorButtonKind::SystemCommand, 0, RuntimeSystemCommandId::Status};
-    config.layout.screenBlockCount = 1;
-    config.layout.screenBlocks[0].kind = ScreenBlockKind::Button;
-    config.layout.screenBlocks[0].source = 1;
-    CommandController commands;
-    commands.configure(config.buttons, config.layout);
-    assert(!executor.execute(commands).resourceError);
-    assert(data.statusVersionQueries == 0);
-    animations.preparePlayback(0);
-    assert(animations.currentVersionIndex() == 0);
-
+    config.buttons.buttons[1] = {true, PetBehaviorButtonKind::UserAction, 0};
+    config.layout.screenBlockCount = 2;
+    for (uint8_t i = 0; i < 2; ++i)
+    {
+        config.layout.screenBlocks[i].kind = ScreenBlockKind::Button;
+        config.layout.screenBlocks[i].source = i + 1;
+    }
+    data.commandFixture = &config;
+    PetStorage storage(&sd);
+    FakeAppearanceLoader appearance;
+    hostMillis = 0;
+    Game game(pet, storage, renderer, resources, appearance);
+    assert(game.setup_game());
+    const int saves = data.saves;
+    game.OnConfirmKey(); game.loop_game();
+    assert(data.statusVersion == 0 && data.statusVersionQueries == 0 && data.saves == saves);
     data.actionVersions = 0;
-    assert(runtime.executeAction(0) == PetBehaviorActionResult::AppliedAnimationMissing);
-    assert(pet.customStat(0) == 8);
-    assert(!executor.execute(commands).resourceError);
-    assert(data.statusVersionQueries == 0);
-    animations.preparePlayback(1);
-    assert(animations.currentVersionIndex() == 1);
-    assert(data.saves == 0);
+    game.OnRightKey(); game.OnConfirmKey();
+    assert(pet.customStat(0) == 8 && data.saves == saves + 1);
+    game.OnLeftKey(); game.OnConfirmKey(); game.loop_game();
+    assert(data.statusVersion == 1 && data.statusVersionQueries == 0 && data.saves == saves + 1);
 }
 #if ENABLE_FIRST_START_ANIMATION
 void testFirstStartRecord()
@@ -1778,10 +1775,17 @@ void testForegroundInputOwnership()
         }
         else if (mode == 1)
         {
-            game.startStartupAnimation();
+            const bool started = game.startStartupAnimation();
+            assert(started == static_cast<bool>(ENABLE_STARTUP_ANIMATION));
             previews = data.previewQueries;
             game.OnLeftKey();
             game.OnConfirmKey();
+            if (!started)
+            {
+                // This profile resumes command input immediately after closing the previous chooser.
+                assert(data.previewQueries > previews);
+                continue;
+            }
             assert(data.previewQueries == previews);
             for (uint8_t tick = 0; tick < 20 && game.hasTransientAnimation(); ++tick)
             {
@@ -2547,6 +2551,15 @@ bool loadInitialRuntimeContract(SdFat *, AppearanceSelection &selection,
         config.behavior.guessEffects[0] = {static_cast<uint8_t>(PetBehaviorGuessOutcome::RoundCorrect), 0, PetBehaviorEffectOperation::Change, 1};
     }
 #endif
+    if (scenario->commandFixture)
+    {
+        const auto idle = config.behavior.idleAnimation;
+        config.behavior = scenario->commandFixture->behavior;
+        config.behavior.idleAnimation = idle;
+        config.statusSets = scenario->commandFixture->statusSets;
+        config.buttons = scenario->commandFixture->buttons;
+        config.layout = scenario->commandFixture->layout;
+    }
     return true;
 }
 
@@ -2612,9 +2625,10 @@ bool AssetData::sameBundleId(const BundleId &left, const BundleId &right)
     return memcmp(left.bytes, right.bytes, sizeof(left.bytes)) == 0;
 }
 bool AssetResources::configureBundle(const AssetData::BundleId &) { return scenario->bundleSucceeds; }
-bool Renderer::setAnimation(const AssetData::AnimationRef &animation, uint8_t, bool once)
+bool Renderer::setAnimation(const AssetData::AnimationRef &animation, uint8_t version, bool once)
 {
     scenario->displayedAnimation = animation;
+    if (animation.animationId == 2) scenario->statusVersion = version;
     if (animation.animationId == 95)
     {
         assert(once);

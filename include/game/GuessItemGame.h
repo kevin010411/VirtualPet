@@ -44,6 +44,7 @@ class GuessItemGame
 public:
     GuessItemGame(AnimationController &animations, PetBehaviorRuntime &petBehavior, MinigameOutcomeHost &outcomes);
 
+    bool canStart() const;
     void start();
     void reset();
     void update();

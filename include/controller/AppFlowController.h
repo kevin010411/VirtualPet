@@ -22,6 +22,8 @@ enum class AppStage : uint8_t
     Capture,
 };
 
+enum class AppOverlay : uint8_t { Battery, Evolution };
+
 class AppFlowController
 {
 public:
@@ -35,12 +37,14 @@ public:
     bool allowsPetTime() const;
     bool holdsPetClock() const;
     bool allowsMenuNavigation() const;
-    void beginEvolution();
-    void endEvolution();
-    void enterBattery();
-    void leaveBattery();
+    void suspend(AppOverlay overlay);
+    void resume(AppOverlay overlay);
 
 private:
+    AppStage &interruptedBy(AppOverlay overlay)
+    {
+        return overlay == AppOverlay::Battery ? stageBeforeBattery : stageBeforeEvolution;
+    }
     AppStage currentStage = AppStage::Command;
     AppStage stageBeforeBattery = AppStage::Command;
     AppStage stageBeforeEvolution = AppStage::Command;

@@ -23,7 +23,7 @@ if (-not $rendererState) { throw 'Renderer state definition was not found.' }
 $gameHeader = Get-Content -LiteralPath "$sourcePath/include/controller/Game.h" -Raw
 $controllerMembers = @{
     heap_animation='animations'; heap_evolution='evolution'; heap_behavior='petBehaviorRuntime'
-    heap_executor='commandExecutor'; heap_commands='commands'; heap_layout='layout'
+    heap_commands='commands'; heap_layout='layout'
     heap_catalog='collectionCatalog'; heap_appearance='appearanceSelection'; heap_minigame='games'
 }
 @"
@@ -33,7 +33,7 @@ $controllerMembers = @{
 #include "animation/AnimationController.h"
 #include "appearance/EvolutionController.h"
 #include "pet/PetBehaviorRuntime.h"
-#include "controller/CommandExecutor.h"
+#include "controller/CommandController.h"
 #include "display/LayoutRenderer.h"
 #include "collection/CollectionCatalog.h"
 #include "appearance/AppearanceSelectionController.h"
@@ -45,7 +45,6 @@ char heap_renderer[sizeof(Renderer::AnimationState)];
 char heap_animation[sizeof(AnimationController)];
 char heap_evolution[sizeof(EvolutionController)];
 char heap_behavior[sizeof(PetBehaviorRuntime)];
-char heap_executor[sizeof(CommandExecutor)];
 char heap_commands[sizeof(CommandController)];
 char heap_layout[sizeof(LayoutRenderer)];
 #if ENABLE_COLLECTION_CATALOG

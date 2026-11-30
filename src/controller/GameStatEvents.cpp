@@ -23,11 +23,6 @@ bool wouldDie(const PetBehaviorConfig &config, const PetStatSnapshot &values)
 }
 }
 
-bool Game::statEventsActive() const
-{
-    return runtime.statEvents.statEventTriggerCount != 0;
-}
-
 bool Game::isRoundComplete() const
 {
     return statEventsActive() && pet.isRoundComplete();
@@ -92,7 +87,7 @@ bool Game::settleStatMutation(const PetStatSnapshot &after, uint8_t actionSlot, 
     if (ready) ready = recordCollectionGameEvent(resources.sdCard(), runtime.table, pet, previous,
                                                  CollectionGameEvent::StatTransition);
 #endif
-    if (ready) ready = petSaves.saveCollectionProgress(true, true) == PetSaveResult::Persisted;
+    if (ready) ready = persistPetMutation(false);
     if (!ready)
     {
         pet.restoreState(previous);
@@ -101,9 +96,6 @@ bool Game::settleStatMutation(const PetStatSnapshot &after, uint8_t actionSlot, 
         return false;
     }
 
-#if ENABLE_COLLECTION_CATALOG
-    collectionSavePending = false;
-#endif
     if (!pet.isDead())
     {
 #if ENABLE_GUESS_GAME
@@ -135,14 +127,11 @@ bool Game::redrawStatEvents()
 
 bool Game::presentStatEvents(unsigned long now)
 {
-    const bool presenting = statEventPageCount || committedEvolution.speciesSlot || isRoundComplete();
-    if (presenting)
+    const bool presenting = hasQueuedStatEvents() || isRoundComplete();
+    if (presenting && animations->hasFinitePlayback())
     {
-        if (animations->hasFinitePlayback())
-        {
-            handlePlaybackResult(tickPlayback(now).result);
-            return true;
-        }
+        handlePlaybackResult(tickPlayback(now).result);
+        return true;
     }
     if (statEventPresentation.address)
     {
@@ -196,7 +185,7 @@ bool Game::presentStatEvents(unsigned long now)
             if (animations->replace(AnimationSequence(sequence, count)) == PlaybackResult::Accepted)
             {
                 playingCommittedEvolution = true;
-                flow.beginEvolution();
+                flow.suspend(AppOverlay::Evolution);
             }
             else renderer.showResourceError();
         }

@@ -26,8 +26,6 @@
 
 class AnimationController;
 class CommandController;
-class CommandExecutor;
-struct CommandResult;
 class LayoutRenderer;
 class AppearanceSelectionController;
 class Pet;
@@ -62,6 +60,8 @@ public:
     bool isDead() const;
 #if ENABLE_STAT_EVENTS
     bool isRoundComplete() const;
+#else
+    static constexpr bool isRoundComplete() { return false; }
 #endif
     void OnDeathKey();
     void requestFullRedraw();
@@ -122,7 +122,9 @@ private:
     std::unique_ptr<EvolutionController> evolution;
     std::unique_ptr<PetBehaviorRuntime> petBehaviorRuntime;
     PetSession petSession;
-    std::unique_ptr<CommandExecutor> commandExecutor;
+#if ENABLE_SEQUENTIAL_STATUS_SET_SELECTION
+    uint8_t nextStatusSetIndex = 0;
+#endif
     std::unique_ptr<CommandController> commands;
     std::unique_ptr<LayoutRenderer> layout;
 #if ENABLE_PROJECT_MENUS
@@ -131,7 +133,6 @@ private:
 #endif
 #if ENABLE_COLLECTION_CATALOG
     std::unique_ptr<CollectionCatalog> collectionCatalog;
-    bool collectionReplayPlaying = false;
     bool collectionSavePending = false;
 #endif
 #if ENABLE_APPEARANCE_SELECTION
@@ -144,7 +145,6 @@ private:
 
 #if ENABLE_SHOP
     ShopSession shop;
-    bool shopPlayback = false;
     bool shopEvolutionPending = false;
     bool prepareShopProgress(bool &changed) override { return shop.arrive(changed); }
     void finishShopPlayback(bool restoreDisplay = false);
@@ -166,11 +166,15 @@ private:
     StatEventPage statEventPresentation;
     unsigned long statEventPageStarted = 0;
     bool playingCommittedEvolution = false;
-    bool statEventsActive() const;
+    bool hasQueuedStatEvents() const { return statEventPageCount || committedEvolution.speciesSlot; }
+    bool statEventsActive() const { return runtime.statEvents.statEventTriggerCount != 0; }
     bool settleStatMutation(const PetStatSnapshot &after, uint8_t actionSlot, bool daily);
     bool presentStatEvents(unsigned long now);
     bool redrawStatEvents();
     void clearStatEventPresentation();
+#else
+    static constexpr bool hasQueuedStatEvents() { return false; }
+    static constexpr bool statEventsActive() { return false; }
 #endif
 #if ENABLE_DEATH
     bool deathPresented = false;
@@ -191,6 +195,7 @@ private:
     void synchronizePlaybackClock();
     bool completePlaybackTick(const PlaybackTickResult &playbackResult);
     void redrawForeground(RedrawMode mode);
+    void renderActiveFrame(unsigned long now, bool wake);
     bool updateExclusiveForeground();
     bool foregroundHoldsPetClock() const;
 #if ENABLE_PROJECT_MENUS || ENABLE_SHOP || ENABLE_COLLECTION_CATALOG
@@ -198,14 +203,16 @@ private:
     void leaveStaticForeground(bool restoreBase);
 #endif
 #if ENABLE_SHOP || ENABLE_COLLECTION_CATALOG
-    bool tickForegroundPlayback(bool &playing);
+    bool foregroundPlayback = false;
+    bool tickForegroundPlayback();
     bool startForegroundPlayback(AssetData::AnimationRef reference, uint8_t version = 0);
 #endif
     void handleKey(ForegroundKey key);
-    void handleCommandResult(const CommandResult &result);
+    void executeCommand(CommandBinding command);
+    bool queueStatusAnimation();
     enum class Settlement : uint8_t { GuessOutcome, InstructionCompletion, DailyProgress };
     EvolutionResult settleMutation(Settlement source);
-    void handleSystemCommandRequest(const CommandResult &result);
+    void enterCommandForeground(CommandBinding command);
     // Returns clock consumption; blocked or fatal work consumes no backlog.
     uint32_t settlePetDays(uint32_t dueDays);
     EvolutionResult handleEvolution(bool fromPendingAction = false);
@@ -218,7 +225,7 @@ private:
     void completeFirstStartIfReady(const PlaybackTickResult &playbackResult);
     void enterCommand();
     void cancelForeground();
-    bool updateCollectionProgress(bool immediate = false);
+    bool persistPetMutation(bool resolveUnlocks);
 #if ENABLE_COLLECTION_CATALOG
     bool finishCollectionSave(PetSaveResult result);
 #endif
