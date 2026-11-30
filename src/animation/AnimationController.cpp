@@ -71,8 +71,6 @@ void AnimationController::resetPlaybackState()
     showPlaybackRole = FirmwarePlaybackRole::None;
     showAnimation = {};
     showVersionIndex = 0;
-    playbackFailedThisTick = false;
-    playbackFailedRoleThisTick = FirmwarePlaybackRole::None;
     preparedFrame = PreparedFrame::Unprepared;
     renderer.initAnimations();
 }
@@ -329,8 +327,6 @@ void AnimationController::preparePlayback(unsigned long now)
         return;
     }
 #endif
-    playbackFailedThisTick = false;
-    playbackFailedRoleThisTick = FirmwarePlaybackRole::None;
     if (lastPlaybackUpdateTime == 0)
         lastPlaybackUpdateTime = now;
     const unsigned long elapsed = now - lastPlaybackUpdateTime;
@@ -391,22 +387,17 @@ PlaybackTickResult AnimationController::tick(unsigned long now)
     if (preparedFrame == PreparedFrame::Unprepared)
         preparePlayback(now);
 #if ENABLE_SEQUENCE_AUDIO
-    if ((synchronizedMode == SynchronizedMode::Sequence)) return tickSynchronizedPlayback();
-    if ((synchronizedMode == SynchronizedMode::Base)) return tickBasePlayback();
+    if (synchronizedMode != SynchronizedMode::None) return tickSynchronizedPlayback();
 #endif
-    renderPrepared();
+    const PlaybackTickResult result = renderPrepared();
     if (hasActiveAnimation && activeAnimation.playOnce &&
         !activeAnimation.isFixedFrame() && animateDone)
         completeActiveAnimation();
     preparedFrame = PreparedFrame::Unprepared;
-    return {
-        playbackFailedThisTick ? PlaybackResult::PlaybackFailed
-                               : PlaybackResult::Accepted,
-        playbackFailedRoleThisTick,
-    };
+    return result;
 }
 
-void AnimationController::renderPrepared()
+PlaybackTickResult AnimationController::renderPrepared()
 {
     bool frameFailed = false;
     if (preparedFrame == PreparedFrame::FirstFrame)
@@ -432,10 +423,8 @@ void AnimationController::renderPrepared()
         frameFailed = renderer.animationFrameFailed();
     }
     if (frameFailed && hasActiveAnimation)
-    {
-        playbackFailedRoleThisTick = activeAnimation.playbackRole;
-        playbackFailedThisTick = true;
-    }
+        return {PlaybackResult::PlaybackFailed, activeAnimation.playbackRole};
+    return {PlaybackResult::Accepted, FirmwarePlaybackRole::None};
 }
 
 void AnimationController::startBatteryAnimation()

@@ -65,8 +65,6 @@ private:
     FirmwarePlaybackRole showPlaybackRole = FirmwarePlaybackRole::None;
     AssetData::AnimationRef showAnimation = {};
     uint8_t showVersionIndex = 0;
-    bool playbackFailedThisTick = false;
-    FirmwarePlaybackRole playbackFailedRoleThisTick = FirmwarePlaybackRole::None;
     // Preparation selects metadata before LayoutRenderer synchronizes the scene.
     // tick() then consumes exactly one render intent and invalidates it.
     enum class PreparedFrame : uint8_t { Unprepared, Hold, FirstFrame, Advance };
@@ -80,9 +78,7 @@ private:
     SynchronizedMode synchronizedMode = SynchronizedMode::None;
     bool timelineStarted = false;
     uint32_t baseLoopDuration = 0;
-    uint16_t baseFrame = 0;
     void prepareBasePlayback(unsigned long now);
-    PlaybackTickResult tickBasePlayback();
     bool sequenceLoops = false;
     uint32_t synchronizedPassMs[kMaxQueuedAnimations] = {};
     uint32_t synchronizedDurationMs[kMaxQueuedAnimations] = {};
@@ -99,7 +95,7 @@ private:
     unsigned long completePlaybackDuration(uint16_t frameCount, unsigned long frameIntervalMs) const;
     void updateElapsed(unsigned long elapsed);
     void completeActiveAnimation();
-    void renderPrepared();
+    PlaybackTickResult renderPrepared();
     void tryStartNextAnimation();
     unsigned long resolvedDuration(const Animation &animation) const;
     PlaybackResult validate(const Animation &animation) const;

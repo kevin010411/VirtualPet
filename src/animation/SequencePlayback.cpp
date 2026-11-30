@@ -5,8 +5,6 @@
 
 void AnimationController::prepareBasePlayback(unsigned long now)
 {
-    playbackFailedThisTick = false;
-    playbackFailedRoleThisTick = FirmwarePlaybackRole::None;
     uint32_t elapsed = (synchronizedMode == SynchronizedMode::Base) && timelineStarted ? audioPlayer.timelineMs(now) : 0;
     bool restart = synchronizedMode != SynchronizedMode::Base;
     if (!restart && timelineStarted && elapsed >= baseLoopDuration)
@@ -33,33 +31,14 @@ void AnimationController::prepareBasePlayback(unsigned long now)
         dirtyAnimation = false;
     }
     const uint16_t frame = uint16_t(elapsed / frameInterval + 1);
-    const bool frameDue = restart || dirtyAnimation || frame != baseFrame;
+    const bool frameDue = restart || dirtyAnimation || frame != synchronizedFrame;
     preparedFrame = frameDue ? PreparedFrame::Advance : PreparedFrame::Hold;
-    baseFrame = frame;
+    synchronizedFrame = frame;
     dirtyAnimation = false;
-}
-
-PlaybackTickResult AnimationController::tickBasePlayback()
-{
-    if (preparedFrame == PreparedFrame::Advance && !renderer.ShowAnimationFrame(showAnimation, showVersionIndex, baseFrame))
-        playbackFailedThisTick = true;
-    if (!timelineStarted)
-    {
-        // Buffer preparation and the first TFT transfer precede the sample clock.
-        // On SD failure the existing player preserves the visual millis timeline;
-        // retry happens at a full animation loop, never every update.
-        audioPlayer.start(millis());
-        timelineStarted = true;
-    }
-    preparedFrame = PreparedFrame::Unprepared;
-    return {playbackFailedThisTick ? PlaybackResult::PlaybackFailed : PlaybackResult::Accepted,
-            FirmwarePlaybackRole::None};
 }
 
 void AnimationController::prepareSynchronizedPlayback(unsigned long now)
 {
-    playbackFailedThisTick = false;
-    playbackFailedRoleThisTick = FirmwarePlaybackRole::None;
     uint32_t elapsed = timelineStarted ? audioPlayer.timelineMs(now) : 0;
     const uint32_t remaining = synchronizedDurationMs[synchronizedSegment] - synchronizedSegmentElapsedMs;
     const uint32_t passDuration = remaining < synchronizedPassMs[synchronizedSegment] ? remaining : synchronizedPassMs[synchronizedSegment];
@@ -113,12 +92,8 @@ void AnimationController::prepareSynchronizedPlayback(unsigned long now)
 
 PlaybackTickResult AnimationController::tickSynchronizedPlayback()
 {
-    if (preparedFrame == PreparedFrame::Advance && !renderer.ShowAnimationFrame(
-            showAnimation, showVersionIndex, synchronizedFrame))
-    {
-        playbackFailedThisTick = true;
-        playbackFailedRoleThisTick = showPlaybackRole;
-    }
+    const bool failed = preparedFrame == PreparedFrame::Advance &&
+        !renderer.ShowAnimationFrame(showAnimation, showVersionIndex, synchronizedFrame);
     if (!timelineStarted)
     {
         // Display transfer completes before the sample clock begins. Render
@@ -127,7 +102,7 @@ PlaybackTickResult AnimationController::tickSynchronizedPlayback()
         timelineStarted = true;
     }
     preparedFrame = PreparedFrame::Unprepared;
-    return {playbackFailedThisTick ? PlaybackResult::PlaybackFailed : PlaybackResult::Accepted,
-            playbackFailedRoleThisTick};
+    if (failed) return {PlaybackResult::PlaybackFailed, showPlaybackRole};
+    return {PlaybackResult::Accepted, FirmwarePlaybackRole::None};
 }
 #endif
