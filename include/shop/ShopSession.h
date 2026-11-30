@@ -34,7 +34,7 @@ public:
 
 private:
     using View = ShopSelection::View;
-    using Footer = ShopSelection::Footer;
+    using Receipt = ShopSelection::Receipt;
 
     Pet &pet;
     PetSaveController &saves;

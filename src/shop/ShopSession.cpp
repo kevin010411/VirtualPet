@@ -139,7 +139,7 @@ bool ShopSession::move(bool next)
     {
         if (selection.cancel == next) return true;
         selection.cancel = next;
-        return view().moveConfirmation();
+        return view().paintConfirmation(true);
     }
     if (selection.view != View::Browse) return true;
     selection.cursor = (selection.cursor + (next ? 1 : selection.count - 1)) % selection.count;
@@ -189,8 +189,8 @@ bool ShopSession::transact(AssetData::AnimationRef &animation)
         selection.view = View::Receipt;
         const uint16_t owned = pet.st.shopQuantities[slot];
         const uint16_t consumed = readU16(row + 4);
-        if (row[6]) { selection.receipt = Footer::Owned; return true; }
-        if (owned < consumed) { selection.receipt = Footer::Quantity; return true; }
+        if (row[6]) { selection.receipt = Receipt::Owned; return true; }
+        if (owned < consumed) { selection.receipt = Receipt::Quantity; return true; }
         nextQuantity = owned - consumed;
         const uint8_t *effect = row + 9;
         for (uint8_t index = 0; index < row[8]; ++index, effect += 10)
@@ -203,7 +203,7 @@ bool ShopSession::transact(AssetData::AnimationRef &animation)
         uint16_t animationId;
         if (!data.useAnimation(file, slot, pet.speciesSlot(), animationId)) return false;
         animation = {pet.speciesSlot(), pet.outfitSlot(), animationId};
-        selection.receipt = Footer::Used;
+        selection.receipt = Receipt::Used;
     }
     else
     {
@@ -213,13 +213,13 @@ bool ShopSession::transact(AssetData::AnimationRef &animation)
         slot = purchase.item;
         if (purchase.notice != ShopConfirmationNotice::None)
         {
-            constexpr Footer notices[]{Footer::Browse, Footer::Locked, Footer::Locked, Footer::Owned, Footer::Full, Footer::Funds};
-            selection.receipt = notices[static_cast<uint8_t>(purchase.notice)];
+            constexpr Receipt notices[]{Receipt::Locked, Receipt::Locked, Receipt::Owned, Receipt::Full, Receipt::Funds};
+            selection.receipt = notices[static_cast<uint8_t>(purchase.notice) - 1];
             return true;
         }
         values.customStats[data.wallet] -= purchase.price;
         nextQuantity = purchase.owned + purchase.quantity;
-        selection.receipt = Footer::Bought;
+        selection.receipt = Receipt::Bought;
     }
     file.close();
 
@@ -237,7 +237,7 @@ bool ShopSession::transact(AssetData::AnimationRef &animation)
     {
         pet.restoreState(previous);
         animation = {};
-        selection.receipt = Footer::SaveFailed;
+        selection.receipt = Receipt::SaveFailed;
     }
     return true;
 }

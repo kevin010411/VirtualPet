@@ -10,10 +10,7 @@ struct PetBehaviorConfig;
 struct ShopSelection
 {
     enum class View : uint8_t { Closed, Browse, Confirm, Receipt };
-    enum Footer : uint8_t {
-        Browse = 1, CancelBuy, Buy, CancelUse, Use, Bought, Used, Locked,
-        Funds, Full, Owned, Quantity, SaveFailed
-    };
+    enum class Receipt : uint8_t { Bought, Used, Locked, Funds, Full, Owned, Quantity, SaveFailed };
     static constexpr uint8_t navigation = 128;
     static constexpr uint8_t exitEntry = 129;
 
@@ -22,7 +19,7 @@ struct ShopSelection
     bool inventory = false;
     bool cancel = true;
     View view = View::Closed;
-    Footer receipt = Browse;
+    Receipt receipt = Receipt::Bought;
 
     uint8_t selected() const { return entries[cursor]; }
 };
@@ -36,7 +33,6 @@ struct ShopPaintCache
     uint16_t paintedQuantity = 0;
     bool paintedHasQuantity = false;
     ShopSelection::View paintedView = ShopSelection::View::Closed;
-    ShopSelection::Footer paintedFooter = ShopSelection::Footer::Browse;
 };
 
 class ShopView
@@ -47,12 +43,11 @@ public:
         : renderer(renderer), cache(cache), data(data), selection(selection), pet(pet), config(config) {}
 
     bool paint(bool full = false);
-    bool moveConfirmation();
+    bool paintConfirmation(bool buttonsOnly = false);
 
 private:
     using Rect = DisplayRect;
     using View = ShopSelection::View;
-    using Footer = ShopSelection::Footer;
     Renderer &renderer;
     ShopPaintCache &cache;
     const ShopData &data;
@@ -64,7 +59,4 @@ private:
     uint16_t confirmationFrame() const;
     bool show(uint16_t frame, Rect rect, const Rect *crop = nullptr);
     bool restoreBrowse(uint16_t frame, Rect dirty);
-    bool paintConfirmation(uint16_t frame, uint8_t entry);
-    bool paintConfiguredConfirmation(bool buttonsOnly = false);
-    bool paintFooter(bool full = false);
 };

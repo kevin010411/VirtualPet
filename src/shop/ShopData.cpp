@@ -65,34 +65,24 @@ bool ShopData::configure(bool enabled, const AssetData::BundleId &expectedBundle
     memcpy(&walletRect, row + 27, sizeof(DisplayRect));
     memcpy(&quantityRect, row + 31, sizeof(DisplayRect));
     memcpy(&listRect, row + 35, sizeof(DisplayRect));
-    // The optional trailer leaves the original Shop records at their old offsets.
-    const uint32_t recordsEnd = itemOffset(itemCount) + static_cast<uint32_t>(productSize) * productCount;
-    boundsOffset = !rowHeight && file.fileSize() > recordsEnd ? recordsEnd : 0;
-    const uint32_t boundsEnd = recordsEnd + (rowHeight ? 0 : sizeof(DisplayRect) * (itemCount + productCount + 3));
-    confirmationOffset = 0;
-    bandsOffset = 0;
-    styledBrowse = false;
-    listColumns = 1;
-    uint8_t signature[4];
-    if (file.fileSize() >= boundsEnd + sizeof(signature))
-    {
-        if (!read(file, boundsEnd, signature, sizeof(signature))) return false;
-        if (memcmp(signature, "SCF2", sizeof(signature)) == 0) confirmationOffset = boundsEnd;
-        else if (memcmp(signature, "SCF1", sizeof(signature)) == 0)
-        {
-            recordError();
-            return false;
-        }
-    }
+    boundsOffset = itemOffset(itemCount) + static_cast<uint32_t>(productSize) * productCount;
+    confirmationOffset = boundsOffset + (rowHeight ? 0 : sizeof(DisplayRect) * (itemCount + productCount + 3));
     const uint16_t bandBytes = 2 * bandCount * (rowHeight ? 1 : itemCount + productCount + 4);
-    if (confirmationOffset && file.fileSize() >= boundsEnd + bandBytes + sizeof(signature))
+    const uint32_t size = file.fileSize();
+    uint8_t signature[4];
+    if (size < confirmationOffset + 2 * sizeof(signature) + 1 + bandBytes ||
+        !read(file, confirmationOffset, signature, sizeof(signature)) || memcmp(signature, "SCF2", 4) ||
+        !read(file, size - 4, signature, sizeof(signature)) || memcmp(signature, "SBD2", 4))
     {
-        const uint32_t tagOffset = file.fileSize() - sizeof(signature);
-        if (!read(file, tagOffset, signature, sizeof(signature))) return false;
-        styledBrowse = memcmp(signature, "SBD2", sizeof(signature)) == 0;
-        if (styledBrowse || memcmp(signature, "SBD1", sizeof(signature)) == 0)
-            bandsOffset = tagOffset - bandBytes;
-        if (styledBrowse && !read(file, bandsOffset - 1, &listColumns, sizeof(listColumns))) return false;
+        recordError();
+        return false;
+    }
+    bandsOffset = size - sizeof(signature) - bandBytes;
+    if (!read(file, bandsOffset - 1, &listColumns, 1)) return false;
+    if (listColumns == 0 || listColumns > 4 || (rowHeight && rowHeight != 16))
+    {
+        recordError();
+        return false;
     }
     art = newArt;
     return true;
@@ -127,7 +117,6 @@ bool ShopData::useAnimation(SdBaseFile &file, uint8_t slot, uint8_t species, uin
 }
 bool ShopData::pageBounds(uint16_t page, DisplayRect &bounds) const
 {
-    if (!boundsOffset) return true;
     File file;
     return open(file) &&
            read(file, boundsOffset + sizeof(bounds) * page,

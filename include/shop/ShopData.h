@@ -28,8 +28,6 @@ public:
     bool useAnimation(SdBaseFile &file, uint8_t slot, uint8_t species, uint16_t &animationId) const;
     bool pageBounds(uint16_t page, DisplayRect &bounds) const;
     bool browseBands(uint16_t page, uint8_t first, uint8_t count, uint8_t *frameIds) const;
-    bool hasConfirmation() const { return confirmationOffset != 0; }
-    bool hasBrowseBands() const { return bandsOffset != 0; }
     uint32_t confirmationAddress() const { return confirmationOffset; }
     SdFat *sdCard() const;
     void recordError() const;
@@ -38,7 +36,6 @@ public:
     uint16_t art = 0;
     uint8_t wallet = 255, itemCount = 0, productCount = 0, rowHeight = 0;
     uint8_t listColumns = 1;
-    bool styledBrowse = false;
     DisplayRect walletRect = {}, quantityRect = {}, listRect = {};
 
 private:

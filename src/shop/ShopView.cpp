@@ -11,7 +11,6 @@
 #include "shop/ShopRules.h"
 
 using RuntimeTableInternal::readU16;
-using RuntimeTableInternal::readU32;
 
 namespace
 {
@@ -20,8 +19,6 @@ constexpr uint8_t bandHeight = 16;
 constexpr uint8_t receiptCount = 8;
 constexpr uint16_t selectedRow = 0x8000;
 constexpr DisplayRect screen{0, 0, 128, 160};
-constexpr DisplayRect confirmation{0, 88, 128, 48};
-constexpr DisplayRect navigationCard{0, 112, 128, 16};
 
 DisplayRect combine(DisplayRect a, DisplayRect b)
 {
@@ -77,11 +74,6 @@ void drawNumber(Renderer &renderer, DisplayRect rect, uint32_t value)
 
 }
 
-bool ShopView::moveConfirmation()
-{
-    return data.hasConfirmation() ? paintConfiguredConfirmation(true) : paintFooter();
-}
-
 bool ShopView::show(uint16_t frame, Rect rect, const Rect *crop)
 {
     return renderer.ShowDataFrame({0, 0, data.art, 0, frame}, rect.x, rect.y, 12, rect.w, rect.h, crop);
@@ -89,7 +81,6 @@ bool ShopView::show(uint16_t frame, Rect rect, const Rect *crop)
 
 bool ShopView::restoreBrowse(uint16_t frame, Rect dirty)
 {
-    if (!data.hasBrowseBands()) return show(frame, screen, &dirty);
     const uint16_t page = frame ? 1 + (frame - firstEntryFrame) / 2 : 0;
     const uint8_t first = dirty.y / bandHeight;
     const uint8_t end = (dirty.bottom() + bandHeight - 1) / bandHeight;
@@ -122,30 +113,29 @@ uint16_t ShopView::confirmationFrame() const
 bool ShopView::paint(bool full)
 {
     const uint8_t selected = selection.selected();
-    if (data.hasConfirmation() && selection.view == View::Confirm)
+    if (selection.view == View::Confirm)
     {
-        if (!paintConfiguredConfirmation()) return false;
+        if (!paintConfirmation()) return false;
         cache.paintedView = View::Confirm;
         return true;
     }
-    if (data.styledBrowse && selection.view == View::Receipt)
+    if (selection.view == View::Receipt)
     {
-        if (!show(confirmationFrame() + 1 + selection.receipt - Footer::Bought, screen)) return false;
+        if (!show(confirmationFrame() + 1 + static_cast<uint8_t>(selection.receipt), screen)) return false;
         cache.paintedView = View::Receipt;
         return true;
     }
     // Authored confirmation blocks can cover any part of the browse scene.
-    full |= (data.hasConfirmation() && cache.paintedView == View::Confirm) || (data.styledBrowse && cache.paintedView == View::Receipt);
+    full |= cache.paintedView == View::Confirm || cache.paintedView == View::Receipt;
     const uint16_t current = frameFor(selected);
     const bool pageChanged = full || current != cache.paintedFrame;
-    const bool restoring = cache.paintedView == View::Confirm && selection.view != View::Confirm;
     const bool hasQuantity = !data.rowHeight && data.quantityRect.w && selected < ShopSelection::navigation;
-    Rect dirty = restoring ? confirmation : Rect{};
+    Rect dirty{};
     if (!data.rowHeight && pageChanged)
     {
-        Rect nextBounds{0, 0, 128, 144}; // Earlier exports have no trailer.
+        Rect nextBounds;
         if (!data.pageBounds((current - firstEntryFrame) / 2, nextBounds)) return false;
-        dirty = combine(dirty, combine(cache.paintedBounds, nextBounds));
+        dirty = combine(cache.paintedBounds, nextBounds);
         cache.paintedBounds = nextBounds;
         if (cache.paintedHasQuantity && !hasQuantity) dirty = combine(dirty, data.quantityRect);
     }
@@ -154,9 +144,6 @@ bool ShopView::paint(bool full)
 
     const uint32_t balance = data.walletRect.w ? pet.customStat(data.wallet) : 0;
     bool walletDirty = full || balance != cache.paintedWallet || dirty.overlaps(data.walletRect);
-    const uint16_t firstNavigationFrame = firstEntryFrame + 2 * (data.itemCount + data.productCount);
-    walletDirty |= !data.styledBrowse && !data.rowHeight && pageChanged && cache.paintedFrame >= firstNavigationFrame &&
-                   navigationCard.overlaps(data.walletRect);
     if (data.rowHeight)
     {
         const uint8_t rows = data.listRect.h / data.rowHeight;
@@ -174,11 +161,8 @@ bool ShopView::paint(bool full)
             if (frame)
             {
                 const bool selectedCell = index == selection.cursor;
-                const uint16_t rowFrame = data.styledBrowse
-                    ? confirmationFrame() + 1 + receiptCount + frame - firstEntryFrame + selectedCell : frame;
+                const uint16_t rowFrame = confirmationFrame() + 1 + receiptCount + frame - firstEntryFrame + selectedCell;
                 if (!show(rowFrame, rect)) return false;
-                if (selectedCell && !data.styledBrowse)
-                    renderer.pixelDisplay().drawRect(rect.x, rect.y, rect.w, rect.h, 0x8758);
             }
             else if (!full && !restoreBrowse(0, rect)) return false;
             cache.paintedRows[cell] = key;
@@ -201,35 +185,14 @@ bool ShopView::paint(bool full)
             (walletDirty && data.walletRect.overlaps(data.quantityRect))) drawNumber(renderer, data.quantityRect, quantity);
         cache.paintedQuantity = quantity;
     }
-    if (selection.view == View::Confirm)
-    {
-        if (!paintConfirmation(current, selected)) return false;
-    }
-    else if (!data.styledBrowse && selected >= ShopSelection::navigation && !data.rowHeight &&
-             (pageChanged || (walletDirty && data.walletRect.overlaps(navigationCard))) &&
-             !show(current + 1, navigationCard))
-        return false;
-
     cache.paintedFrame = current;
     cache.paintedView = selection.view;
     cache.paintedWallet = balance;
     cache.paintedHasQuantity = hasQuantity;
-    return paintFooter(full);
+    return !full || show(1, {0, 144, 128, 16});
 }
 
-bool ShopView::paintConfirmation(uint16_t frame, uint8_t selected)
-{
-    ShopData::File file;
-    uint8_t row[ShopData::itemSize];
-    if (!data.open(file) || !(selection.inventory ? data.item(file, selected, row) : data.product(file, selected, row))) return false;
-    if (!show(frame + 1, {0, 88, 128, 16}) ||
-        !show(selection.inventory ? 15 : 14, {0, 104, 128, 16})) return false;
-    drawNumber(renderer, {0, 120, 60, 16}, selection.inventory ? pet.persistentState().shopQuantities[selected] : readU32(row));
-    drawNumber(renderer, {68, 120, 60, 16}, readU16(row + 4));
-    return true;
-}
-
-bool ShopView::paintConfiguredConfirmation(bool buttonsOnly)
+bool ShopView::paintConfirmation(bool buttonsOnly)
 {
     const uint8_t selected = selection.selected();
     const uint16_t background = confirmationFrame();
@@ -249,14 +212,4 @@ bool ShopView::paintConfiguredConfirmation(bool buttonsOnly)
     return false;
 }
 
-bool ShopView::paintFooter(bool full)
-{
-    Footer footer = Footer::Browse;
-    if (selection.view == View::Confirm)
-        footer = selection.inventory ? (selection.cancel ? Footer::CancelUse : Footer::Use) : (selection.cancel ? Footer::CancelBuy : Footer::Buy);
-    if (selection.view == View::Receipt) footer = selection.receipt;
-    if (!full && footer == cache.paintedFooter) return true;
-    cache.paintedFooter = footer;
-    return show(footer, {0, 144, 128, 16});
-}
 #endif
