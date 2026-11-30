@@ -10,6 +10,7 @@
 | `/asset_manifest.txt` | Web 匯出與檢查工具使用的素材包清單。 |
 | `/assets/frames0.data` | 所有動畫的索引，包含共用畫面、各物種造型與第一批影像。 |
 | `/assets/frames1.data` 等 | 超過分卷容量時匯出的其餘影像。每張影格的資料都位於同一檔案。 |
+| `/scenes.data` | 啟用專案選單或圖鑑時匯出的顯示清單。裝置會核對它與 `runtime.bin` 的 bundle ID。 |
 | `/audio.data` | 匯出的序列音訊。 |
 | `/shop.data` | 啟用商店時匯出的商店資料。 |
 | `/capture.data`、`/capture_NNN.data` | 抓取遊戲的 VPCG3 場景、目標權重、群組及像素。NNN 是有專屬素材的物種槽位。 |
