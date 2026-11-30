@@ -26,12 +26,24 @@ static_assert(kPreCaptureCrcOffset == (ENABLE_COLLECTION_GAME_EVENTS
 static_assert(sizeof(PersistedPetState) == kPreCaptureStateSize, "Unexpected pet state layout");
 #endif
 
-uint32_t calculateStateCrc(const PersistedPetState &state)
+// Each older save ends with its CRC where the next format adds a fingerprint.
+struct SaveFormat
 {
-    return Integrity::crc32(
-        reinterpret_cast<const uint8_t *>(&state),
-        offsetof(PersistedPetState, crc32));
-}
+    uint16_t bytes;
+    uint16_t version;
+    uint16_t crcOffset;
+};
+constexpr SaveFormat currentFormat = {
+    sizeof(PersistedPetState), Pet::kPetStateVersion, offsetof(PersistedPetState, crc32)};
+constexpr SaveFormat readableFormats[] = {
+    currentFormat,
+#if ENABLE_COLLECTION_GAME_EVENTS
+    {kLegacyStateSize, Pet::kPetStateBaseVersion, kLegacyCrcOffset},
+#endif
+#if ENABLE_CAPTURE_GAME
+    {kPreCaptureStateSize, Pet::kPetStatePreCaptureVersion, kPreCaptureCrcOffset},
+#endif
+};
 
 bool isSequenceNewer(uint32_t candidate, uint32_t current)
 {
@@ -40,65 +52,35 @@ bool isSequenceNewer(uint32_t candidate, uint32_t current)
 
 bool readStateSlot(SdFat *sd, const char *path, PersistedPetState &state)
 {
-    if (sd == nullptr)
-        return false;
-    SdBaseFile f;
-    if (!f.open(sd, path, FILE_READ))
-        return false;
-
-    const size_t stateSize = f.fileSize();
-    if (stateSize != sizeof(PersistedPetState)
-#if ENABLE_CAPTURE_GAME
-        && stateSize != kPreCaptureStateSize
-#endif
-#if ENABLE_COLLECTION_GAME_EVENTS
-        && stateSize != kLegacyStateSize
-#endif
-    )
+    SdBaseFile file;
+    if (!file.open(sd, path, FILE_READ)) return false;
+    const size_t size = file.fileSize();
+    for (const auto &format : readableFormats)
     {
-        f.close();
-        return false;
-    }
-
-    state = {};
-    const int readCount = f.read(&state, stateSize);
-    f.close();
-
-    if (readCount != static_cast<int>(stateSize))
-        return false;
-
-    if (state.magic != Pet::kPetStateMagic)
-        return false;
+        if (size != format.bytes) continue;
+        state = {};
+        const int count = file.read(&state, size);
+        file.close();
+        if (count != static_cast<int>(size) || state.magic != Pet::kPetStateMagic ||
+            state.version != format.version) return false;
+        auto *bytes = reinterpret_cast<uint8_t *>(&state);
+        uint32_t storedCrc;
+        memcpy(&storedCrc, bytes + format.crcOffset, sizeof(storedCrc));
+        if (Integrity::crc32(bytes, format.crcOffset) != storedCrc) return false;
+        if (format.version != Pet::kPetStateVersion)
+        {
+            state.version = Pet::kPetStateVersion;
+            memset(bytes + format.crcOffset, 0, sizeof(storedCrc));
 #if ENABLE_COLLECTION_GAME_EVENTS
-    if (stateSize == kLegacyStateSize)
-    {
-        // The old CRC occupies the new progress fingerprint's offset.
-        const uint32_t oldCrc = Integrity::crc32(
-            reinterpret_cast<const uint8_t *>(&state), kLegacyCrcOffset);
-        if (state.version != Pet::kPetStateBaseVersion || oldCrc != state.collectionProgressFingerprint)
-            return false;
-        state.version = Pet::kPetStateVersion;
-        state.collectionProgressFingerprint = 0;
-        memset(state.collectionProgress, 0, sizeof(state.collectionProgress));
+            // Legacy tail padding may overlap the first progress counter.
+            if (format.version == Pet::kPetStateBaseVersion)
+                memset(state.collectionProgress, 0, sizeof(state.collectionProgress));
+#endif
+        }
         return true;
     }
-#endif
-#if ENABLE_CAPTURE_GAME
-    if (stateSize == kPreCaptureStateSize)
-    {
-        const uint32_t oldCrc = Integrity::crc32(
-            reinterpret_cast<const uint8_t *>(&state), kPreCaptureCrcOffset);
-        if (state.version != Pet::kPetStatePreCaptureVersion || oldCrc != state.captureTargetFingerprint)
-            return false;
-        state.version = Pet::kPetStateVersion;
-        state.captureTargetFingerprint = 0;
-        return true;
-    }
-#endif
-    if (calculateStateCrc(state) != state.crc32)
-        return false;
-
-    return state.version == Pet::kPetStateVersion;
+    file.close();
+    return false;
 }
 
 #if ENABLE_DEBUG
@@ -137,8 +119,6 @@ void discardSave(SdFat *sd)
 
 bool writeStateSlot(SdFat *sd, const char *path, const PersistedPetState &state)
 {
-    if (sd == nullptr)
-        return false;
     SdBaseFile f;
     if (!f.open(sd, path, O_WRONLY | O_CREAT | O_TRUNC))
     {
@@ -152,12 +132,7 @@ bool writeStateSlot(SdFat *sd, const char *path, const PersistedPetState &state)
     }
 
     const size_t written = f.write(reinterpret_cast<const uint8_t *>(&state), sizeof(state));
-    if (written != sizeof(state))
-    {
-        f.close();
-        return false;
-    }
-    const bool synced = f.sync();
+    const bool synced = written == sizeof(state) && f.sync();
     f.close();
     return synced;
 }
@@ -175,7 +150,7 @@ bool PetStorage::save(const Pet &pet)
 
     PersistedPetState state = pet.persistentState();
     state.sequence = nextSequence;
-    state.crc32 = calculateStateCrc(state);
+    state.crc32 = Integrity::crc32(reinterpret_cast<const uint8_t *>(&state), currentFormat.crcOffset);
 
     const char *path = writeSlotA ? kStateSlotAPath : kStateSlotBPath;
     if (!writeStateSlot(sd, path, state))
@@ -225,9 +200,7 @@ bool PetStorage::load(Pet &pet, uint32_t schemaFingerprint)
     if (decidePetStateSchema(selected.schemaFingerprint, schemaFingerprint) ==
         PetStateSchemaDecision::Reset)
     {
-        discardSave(sd);
-        nextSequence = 1;
-        writeSlotA = true;
+        discard();
         return false;
     }
     const bool selectedSlotA = (&selected == &stateA);
