@@ -131,11 +131,9 @@ public:
 private:
     struct PackHeader;
 
-    bool validateAddress(const AssetData::AssetFrameAddress &address);
     bool buildPackPath(uint8_t speciesSlot, char *path, size_t pathSize) const;
-    bool openPack(uint8_t speciesSlot, SdBaseFile &file, PackHeader &header);
-    bool readHeader(SdBaseFile &file, PackHeader &header);
-    bool validateHeader(const PackHeader &header, uint8_t speciesSlot, uint32_t physicalSize) const;
+    bool openPack(const AssetData::AssetFrameAddress &address, SdBaseFile &file, PackHeader &header);
+    bool readHeader(SdBaseFile &file, uint8_t speciesSlot, PackHeader &header);
     bool findAnimation(SdBaseFile &file,
                        const PackHeader &header,
                        const AssetData::AssetFrameAddress &address,
