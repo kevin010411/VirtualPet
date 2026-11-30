@@ -145,6 +145,13 @@ bool Pet::commitPetDay(const uint32_t *customStats, size_t customStatCount, uint
     return true;
 }
 
+bool Pet::commitStatSnapshot(const PetStatSnapshot &snapshot, size_t count)
+{
+    if (count && !commitPetStats(snapshot.customStats, count)) return false;
+    setStageDays(snapshot.stage_days);
+    return true;
+}
+
 bool Pet::commitPetStats(const uint32_t *customStats, size_t customStatCount)
 {
     return commitPetDay(customStats, customStatCount, 0);

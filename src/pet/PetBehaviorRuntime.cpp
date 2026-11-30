@@ -13,25 +13,6 @@
 
 namespace
 {
-PetBehaviorStatValues readStats(const Pet &pet)
-{
-    PetBehaviorStatValues state = {};
-    const PetStatSnapshot snapshot = pet.statSnapshot();
-    for (uint8_t slot = 0; slot < kPetBehaviorSlotCount; ++slot)
-        state.values[slot] = snapshot.customStats[slot];
-    state.stageDays = snapshot.stage_days;
-    state.speciesSlot = snapshot.speciesSlot;
-    return state;
-}
-
-bool writeStats(const PetBehaviorStatValues &state,
-                Pet &pet)
-{
-    if (!pet.commitPetStats(state.values, kPetBehaviorSlotCount)) return false;
-    pet.setStageDays(state.stageDays);
-    return true;
-}
-
 PlaybackResult resolveActionAnimation(const PetBehaviorActionPlayback &playback,
                                       AssetResources &resources,
                                       Animation &animation)
@@ -108,39 +89,28 @@ bool PetBehaviorRuntime::hasAction(uint8_t actionSlot) const
 void PetBehaviorRuntime::initializeStats()
 {
     resetTransientState();
-    PetBehaviorStatValues state = readStats(pet);
+    PetStatSnapshot state = pet.statSnapshot();
     initializePetBehaviorStats(config, state);
-    writeStats(state, pet);
+    pet.commitStatSnapshot(state, kPetBehaviorSlotCount);
 }
 
 bool PetBehaviorRuntime::catchUpDays(AppearanceLoader &loader, uint32_t limit, uint32_t &days) const
 {
-    return loader.catchUpDays(config, readStats(pet), dailyChangePauses, limit, days);
+    return loader.catchUpDays(config, pet.statSnapshot(), dailyChangePauses, limit, days);
 }
 
-#if ENABLE_STAT_EVENTS
-bool PetBehaviorRuntime::commitStatMutation(const PetBehaviorStatValues &state, uint8_t actionSlot, bool advanceDay)
-{
-    PetStatSnapshot after = pet.statSnapshot();
-    for (uint8_t slot = 0; slot < kPetBehaviorSlotCount; ++slot)
-        after.customStats[slot] = state.values[slot];
-    after.stage_days = state.stageDays;
-    return settleStatMutation(saveContext, after, actionSlot, advanceDay);
-}
-#endif
-
-bool PetBehaviorRuntime::applyDayChanges(PetBehaviorStatValues &state, PetBehaviorDailyChangePauses &pauses,
+bool PetBehaviorRuntime::applyDayChanges(PetStatSnapshot &state, PetBehaviorDailyChangePauses &pauses,
                                          uint32_t days) const
 {
     applyPetBehaviorDailyChanges(config, state, pauses, days);
-    state.stageDays = applyStageDaysEffect(state.stageDays, PetBehaviorEffectOperation::Change, days);
+    state.stage_days = applyStageDaysEffect(state.stage_days, PetBehaviorEffectOperation::Change, days);
     for (uint8_t i = 0; i < config.dayResetCount; ++i)
     {
         const auto &effect = config.dayResets[i];
         if (effect.statSlot == kStageDaysEffectSlot)
-            state.stageDays = applyStageDaysEffect(state.stageDays, effect.operation, effect.value);
+            state.stage_days = applyStageDaysEffect(state.stage_days, effect.operation, effect.value);
         else if (effect.statSlot < config.statCount)
-            state.values[effect.statSlot] = static_cast<uint32_t>(
+            state.customStats[effect.statSlot] = static_cast<uint32_t>(
                 effect.value > config.stats[effect.statSlot].maxValue ? config.stats[effect.statSlot].maxValue : effect.value);
         else return false;
     }
@@ -150,7 +120,7 @@ bool PetBehaviorRuntime::applyDayChanges(PetBehaviorStatValues &state, PetBehavi
 bool PetBehaviorRuntime::advancePetDay(uint32_t days)
 {
     const PersistedPetState before = pet.persistentState();
-    PetBehaviorStatValues state = readStats(pet);
+    PetStatSnapshot state = pet.statSnapshot();
     PetBehaviorDailyChangePauses nextPauses = dailyChangePauses;
     if (!applyDayChanges(state, nextPauses, days) ||
         commitValues(state, UINT8_MAX, before, days != 0) != PetBehaviorActionResult::Applied)
@@ -164,7 +134,7 @@ PetBehaviorActionResult PetBehaviorRuntime::executeAction(uint8_t actionSlot)
     if (pet.isDead() || pet.pendingActionOutcome() != UINT8_MAX || !hasAction(actionSlot))
         return PetBehaviorActionResult::Rejected;
 
-    PetBehaviorStatValues state = readStats(pet);
+    PetStatSnapshot state = pet.statSnapshot();
     if (config.actionGateCount)
     {
         ActionEffectFile gateSource;
@@ -177,9 +147,9 @@ PetBehaviorActionResult PetBehaviorRuntime::executeAction(uint8_t actionSlot)
             if (file.read(record, sizeof(record)) != sizeof(record))
                 return PetBehaviorActionResult::ResourceReadFailed;
             if (record[0] != actionSlot) continue;
-            const uint32_t left = record[1] == 255 ? state.stageDays : state.values[record[1]];
+            const uint32_t left = record[1] == 255 ? state.stage_days : state.customStats[record[1]];
             uint32_t right = LittleEndian::readU32(record + 4);
-            if (record[3]) right = right == 255 ? state.stageDays : state.values[right];
+            if (record[3]) right = right == 255 ? state.stage_days : state.customStats[right];
             const bool accepted = record[2] == 0 ? left < right : record[2] == 1 ? left <= right :
                 record[2] == 2 ? left == right : record[2] == 3 ? left >= right : left > right;
             if (!accepted) return PetBehaviorActionResult::Rejected;
@@ -222,20 +192,20 @@ PetBehaviorActionResult PetBehaviorRuntime::executeAction(uint8_t actionSlot)
 }
 
 PetBehaviorActionResult PetBehaviorRuntime::commitValues(
-    const PetBehaviorStatValues &state, uint8_t actionSlot, const PersistedPetState &before, bool advanceDay)
+    const PetStatSnapshot &state, uint8_t actionSlot, const PersistedPetState &before, bool advanceDay)
 {
     const bool isAction = actionSlot != UINT8_MAX;
 #if ENABLE_STAT_EVENTS
     if (usesStatEvents())
     {
-        if (commitStatMutation(state, actionSlot, advanceDay)) return PetBehaviorActionResult::Applied;
+        if (settleStatMutation(saveContext, state, actionSlot, advanceDay)) return PetBehaviorActionResult::Applied;
         if (isAction) pet.restoreState(before);
         return PetBehaviorActionResult::ResourceReadFailed;
     }
 #else
     (void)advanceDay;
 #endif
-    if (!writeStats(state, pet))
+    if (!pet.commitStatSnapshot(state, kPetBehaviorSlotCount))
     {
         if (isAction) pet.restoreState(before);
         return PetBehaviorActionResult::Rejected;
@@ -315,7 +285,7 @@ PendingActionProgress PetBehaviorRuntime::continuePendingAction(uint8_t &species
         if (action.effectsAfterPlayback)
         {
             const PersistedPetState before = pet.persistentState();
-            auto state = readStats(pet);
+            auto state = pet.statSnapshot();
             auto nextPauses = dailyChangePauses;
             PetBehaviorActionPlayback selected = {};
             ActionEffectFile effectSource(resources.sdCard(), config.actionEffectsOffset);
@@ -347,13 +317,13 @@ PendingActionProgress PetBehaviorRuntime::continuePendingAction(uint8_t &species
 bool PetBehaviorRuntime::applyGuessOutcome(PetBehaviorGuessOutcome outcome)
 {
     if (pet.isDead()) return false;
-    PetBehaviorStatValues state = readStats(pet);
+    PetStatSnapshot state = pet.statSnapshot();
     if (!applyPetBehaviorGuessOutcome(config, outcome, state))
         return false;
 #if ENABLE_STAT_EVENTS
-    if (usesStatEvents()) return commitStatMutation(state, UINT8_MAX);
+    if (usesStatEvents()) return settleStatMutation(saveContext, state, UINT8_MAX, false);
 #endif
-    return writeStats(state, pet);
+    return pet.commitStatSnapshot(state, kPetBehaviorSlotCount);
 }
 #endif
 
@@ -384,11 +354,11 @@ ActivePetState PetBehaviorRuntime::activePetState(
 bool PetBehaviorRuntime::applyInstructionResults(const InstructionRuntimeSettings &settings, uint32_t correctMask, uint8_t count, TrainingMode trainingMode)
 {
     if (pet.isDead()) return false;
-    PetBehaviorStatValues state = readStats(pet);
+    PetStatSnapshot state = pet.statSnapshot();
     if (!applyPetBehaviorInstructionResults(config, settings, correctMask, count, trainingMode, state)) return false;
 #if ENABLE_STAT_EVENTS
-    if (usesStatEvents()) return commitStatMutation(state, UINT8_MAX);
+    if (usesStatEvents()) return settleStatMutation(saveContext, state, UINT8_MAX, false);
 #endif
-    return writeStats(state, pet);
+    return pet.commitStatSnapshot(state, kPetBehaviorSlotCount);
 }
 #endif

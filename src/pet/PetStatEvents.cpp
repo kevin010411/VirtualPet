@@ -90,7 +90,7 @@ bool applyNode(EventFile &file, const StatEventSettings &events, const PetBehavi
         if (!file.read(events.statEventEffectsOffset, firstEffect + offset, effect)) return false;
         const uint8_t slot = effect[0];
         if (slot != kStageDaysEffectSlot && slot >= config.statCount) return false;
-        applyPetBehaviorEffect(config, result.values.stage_days, result.values.customStats,
+        applyPetBehaviorEffect(config, result.values,
             {slot, static_cast<PetBehaviorEffectOperation>(effect[1]), readI64(effect + 4)});
     }
     if (node[10] > sizeof(result.pages) / sizeof(result.pages[0]) - result.pageCount) return false;

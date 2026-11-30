@@ -93,6 +93,7 @@ public:
     uint8_t outfitSlot() const;
     uint32_t stageDays() const;
     void setStageDays(uint32_t value);
+    bool commitStatSnapshot(const PetStatSnapshot &snapshot, size_t count);
     bool commitPetStats(const uint32_t *customStats, size_t customStatCount);
     bool commitPetDay(const uint32_t *customStats, size_t customStatCount, uint32_t days = 1);
     PetStatSnapshot statSnapshot() const;

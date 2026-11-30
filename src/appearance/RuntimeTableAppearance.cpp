@@ -6,7 +6,7 @@ using namespace RuntimeTableInternal;
 
 bool runtimeTableCatchUpDays(SdFat *sd, const AssetData::RuntimeManifest &manifest,
                             const PetBehaviorConfig &config,
-                            const PetBehaviorStatValues &state,
+                            const PetStatSnapshot &state,
                             const PetBehaviorDailyChangePauses &pauses,
                             uint32_t limit, uint32_t &days)
 {

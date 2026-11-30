@@ -108,36 +108,34 @@ bool decodePetStates(const ScopedAnimations &refs,
     return true;
 }
 
-bool decodeGuessEffects(const Source &source,
-                        uint32_t featureFlags,
-                        const Section *effects,
-                        PetBehaviorConfig &config)
+#if ENABLE_GUESS_GAME || ENABLE_LEGACY_INSTRUCTION_RESPONSE
+template <size_t Capacity>
+bool decodeGroupedEffects(const Source &source, const Section &section, uint8_t statCount,
+                          GroupedPetEffect (&effects)[Capacity], uint8_t &count)
 {
-    if ((featureFlags & kGuessGameFeature) == 0)
-        return effects == nullptr;
-#if !ENABLE_GUESS_GAME
-    return false;
-#else
-    if (effects == nullptr)
-        return false;
-    if (effects->count > kMaxPetBehaviorGuessEffects)
-        return false;
-
-    for (uint16_t index = 0; index < effects->count; ++index)
+    if (section.count > Capacity) return false;
+    for (uint16_t index = 0; index < section.count; ++index)
     {
-        uint8_t record[14] = {};
-        if (!readRecord(source, *effects, index, record) || (record[1] >= config.statCount && record[1] != UINT8_MAX))
-            return false;
-
-        PetBehaviorGuessEffectConfig &effect = config.guessEffects[index];
-        effect.active = true;
-        effect.outcome = static_cast<PetBehaviorGuessOutcome>(record[0]);
-        effect.statSlot = record[1];
-        effect.operation = static_cast<PetBehaviorEffectOperation>(record[2]);
-        effect.value = readI64(record + 4);
+        uint8_t record[14]; // Both formats share the first 12 bytes.
+        if (!readRecord(source, section, index, record) ||
+            (record[1] >= statCount && record[1] != UINT8_MAX)) return false;
+        effects[index] = {record[0], record[1], static_cast<PetBehaviorEffectOperation>(record[2]),
+                          readI64(record + 4)};
     }
-    config.guessEffectCount = static_cast<uint8_t>(effects->count);
+    count = static_cast<uint8_t>(section.count);
     return true;
+}
+#endif
+
+bool decodeGuessEffects(const RuntimeTable &table, PetBehaviorConfig &config)
+{
+    const Section *effects = table.find(GuessEffects);
+    if (!(table.featureFlags & kGuessGameFeature)) return effects == nullptr;
+#if ENABLE_GUESS_GAME
+    return effects && decodeGroupedEffects(table.source, *effects, config.statCount,
+                                          config.guessEffects, config.guessEffectCount);
+#else
+    return false;
 #endif
 }
 
@@ -472,21 +470,9 @@ bool decodeRuntimeTableBehavior(const RuntimeTable &table,
             if (!refs.resolve(readU16(record + 8 + item * 2), contract.instruction.instructionOptions[item])) return false;
         }
     }
-    const Section *instructionEffects = table.find(InstructionResponseEffects);
-    if (instructionEffects != nullptr)
-    {
-        for (uint16_t index = 0; index < instructionEffects->count; ++index)
-        {
-            uint8_t record[12];
-            if (!readRecord(source, *instructionEffects, index, record)) return false;
-            auto &effect = contract.instruction.instructionEffects[index];
-            effect.group = record[0];
-            effect.statSlot = record[1];
-            effect.operation = static_cast<PetBehaviorEffectOperation>(record[2]);
-            effect.value = readI64(record + 4);
-        }
-        contract.instruction.instructionEffectCount = static_cast<uint8_t>(instructionEffects->count);
-    }
+    if (const Section *effects = table.find(InstructionResponseEffects))
+        if (!decodeGroupedEffects(source, *effects, kPetBehaviorSlotCount, contract.instruction.instructionEffects,
+                                  contract.instruction.instructionEffectCount)) return false;
 #endif
     const Section *death = table.find(DeathConfig);
     uint8_t deathRecord[8] = {};
@@ -505,7 +491,7 @@ bool decodeRuntimeTableBehavior(const RuntimeTable &table,
            decodePetStates(refs, table.find(PetStates), table.find(DefaultPetState), config) &&
            decodeActions(table, refs, config) &&
            decodeAnimationAudio(table, *animations, contract.playback) &&
-           decodeGuessEffects(source, table.featureFlags, table.find(GuessEffects), config) &&
+           decodeGuessEffects(table, config) &&
            decodeButtons(source, *buttons, speciesSlot, config.actionCount, contract.buttons) &&
            indexIdleButtons(table, scope, contract.idleButtonOffsets) &&
            decodeStatus(refs, table.featureFlags, table.find(StatusSets),

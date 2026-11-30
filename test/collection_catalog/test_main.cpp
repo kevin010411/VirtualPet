@@ -318,8 +318,8 @@ static void verifyCatchUpCollectionWindow(const std::filesystem::path &root)
     config.behavior.stats[1] = {true, 0, 0, 100, 0};
     config.behavior.petStateCount = 0;
     config.behavior.deathEnabled = false;
-    PetBehaviorStatValues state = {};
-    state.values[0] = 100;
+    PetStatSnapshot state = {};
+    state.customStats[0] = 100;
     PetBehaviorDailyChangePauses pauses = {};
     Pet pet;
     uint32_t remaining = 100, batches = 0;
@@ -329,7 +329,7 @@ static void verifyCatchUpCollectionWindow(const std::filesystem::path &root)
         assert(runtimeTableCatchUpDays(&sd, config.table.assetManifest, config.behavior, state, pauses, remaining, days));
         if (batches == 0) assert(days == 5);
         applyPetBehaviorDailyChanges(config.behavior, state, pauses, days);
-        assert(pet.commitPetDay(state.values, kPetBehaviorSlotCount, days));
+        assert(pet.commitPetDay(state.customStats, kPetBehaviorSlotCount, days));
         bool changed = false;
         assert(evaluateCollectionCatalog(&sd, config.table, pet, changed));
         if (batches == 0) assert(pet.isCollectionOwned(0) && pet.customStat(0) == 95);

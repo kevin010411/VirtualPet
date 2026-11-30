@@ -50,8 +50,7 @@ bool Game::settleStatMutation(const PetStatSnapshot &after, uint8_t actionSlot, 
     if (events.pageCount > sizeof(events.pages) / sizeof(events.pages[0]) - statEventPageCount)
         return false;
 
-    if (!pet.commitPetStats(events.values.customStats, kPetCustomStatCount)) return false;
-    pet.setStageDays(events.values.stage_days);
+    if (!pet.commitStatSnapshot(events.values, kPetCustomStatCount)) return false;
     if (runtime.statEvents.persistentStatEvents) pet.setActiveStatEvent(events.values.activeStatEvent);
 #if ENABLE_COLLECTION_CATALOG
     for (uint8_t index = 0; index < runtime.behavior.trackedActionCount; ++index)

@@ -31,9 +31,9 @@ PetBehaviorConfig behaviorConfig()
 
 void assertRejected(const PetBehaviorConfig &config, uint8_t actionSlot = 2)
 {
-    PetBehaviorStatValues state = {};
+    PetStatSnapshot state = {};
     initializePetBehaviorStats(config, state);
-    const PetBehaviorStatValues before = state;
+    const PetStatSnapshot before = state;
     PetBehaviorDailyChangePauses pauses = {};
     pauses.remainingDays[0] = 8;
     const auto beforePauses = pauses;
@@ -46,13 +46,13 @@ void assertRejected(const PetBehaviorConfig &config, uint8_t actionSlot = 2)
 void testDailyChangesAndSparseStats()
 {
     const auto config = behaviorConfig();
-    PetBehaviorStatValues state = {};
+    PetStatSnapshot state = {};
     PetBehaviorDailyChangePauses pauses = {};
-    state.values[1] = 77;
+    state.customStats[1] = 77;
     initializePetBehaviorStats(config, state);
-    assert(state.values[0] == 10 && state.values[1] == 77 && state.values[3] == 100);
+    assert(state.customStats[0] == 10 && state.customStats[1] == 77 && state.customStats[3] == 100);
     applyPetBehaviorDailyChanges(config, state, pauses);
-    assert(state.values[0] == 3 && state.values[3] == 100);
+    assert(state.customStats[0] == 3 && state.customStats[3] == 100);
 }
 
 void testBatchDailyChangesAndBoundaries()
@@ -64,7 +64,7 @@ void testBatchDailyChangesAndBoundaries()
     for (uint32_t days : {1U, 3U, 255U, 100000U, UINT32_MAX})
     {
         config.stats[0] = {true, 10, 0, 20, static_cast<int16_t>(delta)};
-        PetBehaviorStatValues batch = {}, expected = {};
+        PetStatSnapshot batch = {}, expected = {};
         initializePetBehaviorStats(config, batch);
         expected = batch;
         PetBehaviorDailyChangePauses pauses = {}, reference = {};
@@ -78,23 +78,23 @@ void testBatchDailyChangesAndBoundaries()
                 const auto &stat = config.stats[slot];
                 if (!stat.active) continue;
                 if (reference.remainingDays[slot]) { --reference.remainingDays[slot]; continue; }
-                const int64_t next = expected.values[slot] + stat.dailyChange;
-                expected.values[slot] = next < stat.minValue ? stat.minValue :
+                const int64_t next = expected.customStats[slot] + stat.dailyChange;
+                expected.customStats[slot] = next < stat.minValue ? stat.minValue :
                     next > stat.maxValue ? stat.maxValue : next;
             }
-        assert(memcmp(batch.values, expected.values, sizeof(batch.values)) == 0);
+        assert(memcmp(batch.customStats, expected.customStats, sizeof(batch.customStats)) == 0);
         assert(memcmp(&pauses, &reference, sizeof(pauses)) == 0);
     }
 
     config.stats[0] = {true, 10, 0, 20, -1};
-    PetBehaviorStatValues state = {};
+    PetStatSnapshot state = {};
     initializePetBehaviorStats(config, state);
     PetBehaviorDailyChangePauses pauses = {};
     const RuntimeRangePredicate narrow = {runtimeValueIdForPetStat(0), 5, 5};
     assert(petBehaviorRangeChangeDays(config, state, pauses, narrow, 100) == 5);
-    state.values[0] = 5;
+    state.customStats[0] = 5;
     assert(petBehaviorRangeChangeDays(config, state, pauses, narrow, 100) == 1);
-    state.values[0] = 0;
+    state.customStats[0] = 0;
     assert(petBehaviorRangeChangeDays(config, state, pauses, narrow, 100) == 100);
     config.stats[0].dailyChange = 1;
     assert(petBehaviorRangeChangeDays(config, state, pauses, narrow, 100) == 5);
@@ -102,11 +102,11 @@ void testBatchDailyChangesAndBoundaries()
         {runtimeValueIdForPetStat(0), INT32_MIN, INT32_MAX}, 100) == 100);
     pauses.remainingDays[0] = 3;
     assert(petBehaviorCatchUpDays(config, state, pauses, 100) == 3);
-    state.stageDays = 0;
+    state.stage_days = 0;
     assert(petBehaviorRangeChangeDays(config, state, pauses, {0, 7, 7}, 100) == 7);
-    state.stageDays = 7;
+    state.stage_days = 7;
     assert(petBehaviorRangeChangeDays(config, state, pauses, {0, 7, 7}, 100) == 1);
-    state.stageDays = 864000;
+    state.stage_days = 864000;
     assert(petBehaviorRangeChangeDays(config, state, pauses, {0, 864000, INT32_MAX}, 100) == 100);
 }
 
@@ -114,12 +114,12 @@ void testAnimationOnlyAndOwnedEffects()
 {
     auto config = behaviorConfig();
     config.actions[2].suspendDailyChangeDays = 3;
-    PetBehaviorStatValues state = {};
+    PetStatSnapshot state = {};
     PetBehaviorDailyChangePauses pauses = {};
     initializePetBehaviorStats(config, state);
     PetBehaviorActionPlayback playback = {};
     assert(applyPetBehaviorAction(config, 2, state, pauses, playback));
-    assert(state.values[0] == 10 && playback.animation.animationId == 4 && playback.playbackCount == 5);
+    assert(state.customStats[0] == 10 && playback.animation.animationId == 4 && playback.playbackCount == 5);
     assert(pauses.remainingDays[0] == 0 && pauses.remainingDays[3] == 0);
 
     // Invalid effects outside the selected Outcome must never be visited.
@@ -133,11 +133,11 @@ void testAnimationOnlyAndOwnedEffects()
     config.actions[2].suspendDailyChangeDays = 3;
     pauses.remainingDays[0] = 8;
     assert(applyPetBehaviorAction(config, 2, state, pauses, playback));
-    assert(state.values[0] == 20 && state.values[3] == 0);
+    assert(state.customStats[0] == 20 && state.customStats[3] == 0);
     assert(pauses.remainingDays[0] == 8 && pauses.remainingDays[3] == 3);
     playback = {}; // Playback failure after commit cannot undo the effects.
     applyPetBehaviorDailyChanges(config, state, pauses);
-    assert(state.values[0] == 20 && state.values[3] == 0);
+    assert(state.customStats[0] == 20 && state.customStats[3] == 0);
     assert(pauses.remainingDays[0] == 7 && pauses.remainingDays[3] == 2);
 
     // A clamped effect still starts and refreshes the target's suspension.
@@ -152,12 +152,12 @@ void testAnimationOnlyAndOwnedEffects()
     config.actionEffects[1] = {0, Operation::Set, 20};
     pauses.remainingDays[0] = 1;
     assert(applyPetBehaviorAction(config, 2, state, pauses, playback));
-    assert(state.values[0] == 20 && pauses.remainingDays[0] == 3);
+    assert(state.customStats[0] == 20 && pauses.remainingDays[0] == 3);
     config.actionEffects[1] = {0, Operation::Change, -10};
-    state.values[0] = 0;
+    state.customStats[0] = 0;
     pauses.remainingDays[0] = 1;
     assert(applyPetBehaviorAction(config, 2, state, pauses, playback));
-    assert(state.values[0] == 0 && pauses.remainingDays[0] == 3);
+    assert(state.customStats[0] == 0 && pauses.remainingDays[0] == 3);
     config.actions[2].suspendDailyChangeDays = 0;
     assert(applyPetBehaviorAction(config, 2, state, pauses, playback));
     assert(pauses.remainingDays[0] == 3);
@@ -208,13 +208,13 @@ void testConditionalUsesOwnedRangePriorityAndPreEffectValues()
     config.actionEffects[0] = {0, Operation::Set, 5};
     config.actionEffectCount = 1;
     config.actionOutcomes[0].effectCount = 1;
-    PetBehaviorStatValues state = {};
+    PetStatSnapshot state = {};
     initializePetBehaviorStats(config, state);
     PetBehaviorDailyChangePauses pauses = {};
     PetBehaviorActionPlayback playback = {};
     assert(applyPetBehaviorAction(config, 2, state, pauses, playback));
     assert(playback.animation.animationId == 7 && playback.playbackCount == 3);
-    assert(state.values[0] == 5);
+    assert(state.customStats[0] == 5);
     applyPetBehaviorDailyChanges(config, state, pauses);
     assert(pauses.remainingDays[0] == 2);
     assert(applyPetBehaviorAction(config, 2, state, pauses, playback));
@@ -251,13 +251,13 @@ void testWeightedOutcomeBoundariesAndEffects()
     for (uint8_t index = 0; index < 6; ++index)
     {
         randomValue = samples[index];
-        PetBehaviorStatValues state = {};
+        PetStatSnapshot state = {};
         PetBehaviorDailyChangePauses pauses = {};
         PetBehaviorActionPlayback playback = {};
         assert(applyPetBehaviorAction(config, 2, state, pauses, playback, deterministicRandom));
         assert(randomBound == 60);
         assert(playback.animation.animationId == 10 + index / 2);
-        assert(state.values[0] == index / 2);
+        assert(state.customStats[0] == index / 2);
         assert(pauses.remainingDays[0] == 4 && pauses.remainingDays[3] == 0);
         applyPetBehaviorDailyChanges(config, state, pauses);
         assert(pauses.remainingDays[0] == 3);
@@ -321,7 +321,7 @@ void testMaximumStreamedLottery()
     for (uint8_t edge = 0; edge < 2; ++edge)
     {
         randomValue = option * (option + 1) / 2 + (edge ? option : 0);
-        PetBehaviorStatValues state = {};
+        PetStatSnapshot state = {};
         initializePetBehaviorStats(config, state);
         PetBehaviorDailyChangePauses pauses = {};
         PetBehaviorActionPlayback playback = {};
@@ -332,7 +332,7 @@ void testMaximumStreamedLottery()
         assert(randomBound == 406 && reads.count == kPetBehaviorSlotCount);
         assert(playback.animation.animationId == slot + 1 && playback.versionSelection == option + 1);
         for (uint8_t stat = 0; stat < kPetBehaviorSlotCount; ++stat)
-            assert(state.values[stat] == static_cast<uint32_t>(row + 1) && pauses.remainingDays[stat] == 7);
+            assert(state.customStats[stat] == static_cast<uint32_t>(row + 1) && pauses.remainingDays[stat] == 7);
         const auto before = state;
         const auto beforePauses = pauses;
         reads.count = 0;
@@ -351,31 +351,31 @@ int main()
     // Full uint32 values, signed changes, saturation and predicate crossings.
     auto wide = behaviorConfig();
     wide.stats[0] = {true, UINT32_MAX - 1U, 0, UINT32_MAX, 1};
-    PetBehaviorStatValues values = {};
+    PetStatSnapshot values = {};
     PetBehaviorDailyChangePauses pauses = {};
     initializePetBehaviorStats(wide, values);
     assert(petBehaviorRangeChangeDays(wide, values, pauses,
         {runtimeValueIdForPetStat(0), UINT32_MAX, UINT32_MAX}, 100) == 1);
     applyPetBehaviorDailyChanges(wide, values, pauses, UINT32_MAX);
-    assert(values.values[0] == UINT32_MAX);
+    assert(values.customStats[0] == UINT32_MAX);
     wide.stats[0].dailyChange = -static_cast<int64_t>(UINT32_MAX);
     applyPetBehaviorDailyChanges(wide, values, pauses, UINT32_MAX);
-    assert(values.values[0] == 0);
+    assert(values.customStats[0] == 0);
     wide.actionEffects[0] = {0, Operation::Set, UINT32_MAX};
     wide.actionEffectCount = wide.actionOutcomes[0].effectCount = 1;
     PetBehaviorActionPlayback playback = {};
     assert(applyPetBehaviorAction(wide, 2, values, pauses, playback));
-    assert(values.values[0] == UINT32_MAX);
+    assert(values.customStats[0] == UINT32_MAX);
     RuntimeValueContext context = {};
-    context.petStats = values.values;
+    context.petStats = values.customStats;
     context.activePetStatMask = 1;
     assert(matchesRuntimeRange({runtimeValueIdForPetStat(0), UINT32_MAX, UINT32_MAX}, context));
     wide.actionEffects[0] = {0, Operation::Change, 1};
     assert(applyPetBehaviorAction(wide, 2, values, pauses, playback));
-    assert(values.values[0] == UINT32_MAX);
+    assert(values.customStats[0] == UINT32_MAX);
     wide.actionEffects[0].value = -static_cast<int64_t>(UINT32_MAX);
     assert(applyPetBehaviorAction(wide, 2, values, pauses, playback));
-    assert(values.values[0] == 0);
+    assert(values.customStats[0] == 0);
     testDailyChangesAndSparseStats();
     testBatchDailyChangesAndBoundaries();
     testAnimationOnlyAndOwnedEffects();

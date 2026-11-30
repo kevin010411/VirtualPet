@@ -42,15 +42,15 @@ enum class PetBehaviorGuessOutcome : uint8_t
     GameLoss,
 };
 
-struct PetBehaviorGuessEffectConfig
+#endif
+
+struct GroupedPetEffect
 {
-    bool active;
-    PetBehaviorGuessOutcome outcome;
+    uint8_t group;
     uint8_t statSlot;
     PetBehaviorEffectOperation operation;
     int64_t value;
 };
-#endif
 
 struct PetBehaviorConfig
 {
@@ -71,7 +71,7 @@ struct PetBehaviorConfig
     PetBehaviorActionEffectConfig actionEffects[kStoredPetBehaviorActionEffects];
     uint32_t actionEffectsOffset;
 #if ENABLE_GUESS_GAME
-    PetBehaviorGuessEffectConfig guessEffects[kMaxPetBehaviorGuessEffects];
+    GroupedPetEffect guessEffects[kMaxPetBehaviorGuessEffects];
 #endif
     AssetData::AnimationRef idleAnimation;
     uint8_t statCount;

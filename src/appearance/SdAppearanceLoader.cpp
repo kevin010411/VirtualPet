@@ -9,7 +9,7 @@ SdAppearanceLoader::SdAppearanceLoader(SdFat *refSd)
 }
 
 bool SdAppearanceLoader::catchUpDays(const PetBehaviorConfig &config,
-                                    const PetBehaviorStatValues &state,
+                                    const PetStatSnapshot &state,
                                     const PetBehaviorDailyChangePauses &pauses,
                                     uint32_t limit, uint32_t &days)
 {

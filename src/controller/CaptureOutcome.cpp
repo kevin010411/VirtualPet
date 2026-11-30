@@ -18,7 +18,7 @@ namespace
 void applyDelta(const PetBehaviorConfig &config, PetStatSnapshot &values, uint8_t slot, int32_t delta)
 {
     if (slot == CaptureAssets::stageDaysSlot) slot = kStageDaysEffectSlot;
-    applyPetBehaviorEffect(config, values.stage_days, values.customStats,
+    applyPetBehaviorEffect(config, values,
                            {slot, PetBehaviorEffectOperation::Change, delta});
 }
 }
@@ -64,12 +64,7 @@ bool Game::onCaptureOutcome(CaptureAssets &assets, const CaptureAssets::Target *
         changed |= values.customStats[slot] != before.customStats[slot];
         if (values.customStats[slot] > before.customStats[slot]) gained |= 1U << slot;
     }
-    if (changed)
-    {
-        if (runtime.behavior.statCount &&
-            !capturePet.commitPetStats(values.customStats, runtime.behavior.statCount)) return false;
-        capturePet.setStageDays(values.stage_days);
-    }
+    if (changed && !capturePet.commitStatSnapshot(values, runtime.behavior.statCount)) return false;
     if (target != nullptr)
     {
         result.firstCatch = capturePet.recordFirstCapture(assets.targetFingerprint(), target->slot);

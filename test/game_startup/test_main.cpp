@@ -155,7 +155,7 @@ void copyName(char *destination, size_t capacity, const char *source)
 class FakeAppearanceLoader : public AppearanceLoader
 {
 public:
-    bool catchUpDays(const PetBehaviorConfig &config, const PetBehaviorStatValues &state,
+    bool catchUpDays(const PetBehaviorConfig &config, const PetStatSnapshot &state,
                      const PetBehaviorDailyChangePauses &pauses, uint32_t limit, uint32_t &days) override
     {
         ++scenario->catchUpQueries;
@@ -2545,7 +2545,7 @@ bool loadInitialRuntimeContract(SdFat *, AppearanceSelection &selection,
                          FirmwarePlaybackRole::GuessLoss})
             config.playback.systemAnimations[static_cast<size_t>(role)] = {1, 1, static_cast<uint16_t>(40 + static_cast<uint8_t>(role))};
         config.behavior.guessEffectCount = 1;
-        config.behavior.guessEffects[0] = {true, PetBehaviorGuessOutcome::RoundCorrect, 0, PetBehaviorEffectOperation::Change, 1};
+        config.behavior.guessEffects[0] = {static_cast<uint8_t>(PetBehaviorGuessOutcome::RoundCorrect), 0, PetBehaviorEffectOperation::Change, 1};
     }
 #endif
     return true;

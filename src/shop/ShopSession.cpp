@@ -197,7 +197,7 @@ bool ShopSession::transact(AssetData::AnimationRef &animation)
         {
             const uint8_t stat = effect[0];
             const auto operation = effect[1] ? PetBehaviorEffectOperation::Set : PetBehaviorEffectOperation::Change;
-            applyPetBehaviorEffect(config, values.stage_days, values.customStats,
+            applyPetBehaviorEffect(config, values,
                                    {stat, operation, readI64(effect + 2)});
         }
         uint16_t animationId;

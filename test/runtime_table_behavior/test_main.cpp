@@ -340,14 +340,14 @@ void testSdCatchUpThresholds(const std::vector<uint8_t> &exported)
         config.behavior.stats[1] = {true, 0, 0, 100, 0};
         SdAppearanceLoader loader(&sd);
         loader.configureRuntimeContract(config.table.assetManifest, config.behavior);
-        PetBehaviorStatValues state = {};
-        state.values[0] = 100;
+        PetStatSnapshot state = {};
+        state.customStats[0] = 100;
         PetBehaviorDailyChangePauses pauses = {};
         uint32_t days = 0;
         assert(loader.catchUpDays(config.behavior, state, pauses, 100, days) && days == 5);
-        state.values[0] = 95;
+        state.customStats[0] = 95;
         assert(loader.catchUpDays(config.behavior, state, pauses, 100, days) && days == 1);
-        state.values[0] = 94;
+        state.customStats[0] = 94;
         assert(loader.catchUpDays(config.behavior, state, pauses, 100, days) && days == 100);
         HostSd::mountedData = nullptr;
         assert(!loader.catchUpDays(config.behavior, state, pauses, 100, days));
@@ -364,22 +364,22 @@ void testDecodedActionRanges(const std::vector<uint8_t> &exported)
     assert(config.behavior.actionCount == 3 && config.behavior.actionOutcomeCount == 4);
     assert(config.behavior.actionEffectCount == 4 && config.behavior.actionConditionCount == 1);
     assert(config.behavior.actions[2].firstOutcome == 2 && config.behavior.actions[2].outcomeCount == 2);
-    PetBehaviorStatValues state = {};
+    PetStatSnapshot state = {};
     PetBehaviorDailyChangePauses pauses = {};
     PetBehaviorActionPlayback playback = {};
     assert(config.behavior.stats[0].minValue <= 1 && config.behavior.stats[0].maxValue >= 10);
-    state.values[0] = 10;
+    state.customStats[0] = 10;
     assert(applyPetBehaviorAction(config.behavior, 0, state, pauses, playback));
-    assert(state.values[0] == 1 && playback.playbackCount == 1);
-    state.values[0] = 10;
+    assert(state.customStats[0] == 1 && playback.playbackCount == 1);
+    state.customStats[0] = 10;
     assert(applyPetBehaviorAction(config.behavior, 1, state, pauses, playback));
-    assert(state.values[0] == 2 && playback.playbackCount == 5);
+    assert(state.customStats[0] == 2 && playback.playbackCount == 5);
     assert(applyPetBehaviorAction(config.behavior, 1, state, pauses, playback));
-    assert(state.values[0] == 2 && playback.playbackCount == 1);
+    assert(state.customStats[0] == 2 && playback.playbackCount == 1);
     assert(applyPetBehaviorAction(config.behavior, 2, state, pauses, playback, selectFirstOutcome));
-    assert(state.values[0] == 3);
+    assert(state.customStats[0] == 3);
     assert(applyPetBehaviorAction(config.behavior, 2, state, pauses, playback, selectLastOutcome));
-    assert(state.values[0] == 4);
+    assert(state.customStats[0] == 4);
 
     // A projected child range must still fit the available effect storage.
     for (size_t entry = 64; entry < 64U + fixture[24] * 16U; entry += 16)
@@ -394,7 +394,7 @@ void testDecodedActionRanges(const std::vector<uint8_t> &exported)
 }
 struct StatusContext
 {
-    const PetBehaviorStatValues *stats;
+    const PetStatSnapshot *stats;
     uint32_t stageDays;
 };
 
@@ -413,7 +413,7 @@ bool statusValue(const StatusSetCondition &condition,
     if (!isRuntimeValueIdPetStat(condition.valueId) ||
         runtimePetStatSlot(condition.valueId) >= 10)
         return false;
-    value = context.stats->values[runtimePetStatSlot(condition.valueId)];
+    value = context.stats->customStats[runtimePetStatSlot(condition.valueId)];
     return true;
 }
 
@@ -434,7 +434,7 @@ void testBehaviorFullFixture(const std::vector<uint8_t> &fixture)
     assert(config.buttons.buttons[0].kind == PetBehaviorButtonKind::UserAction);
     assert(config.buttons.buttons[0].actionSlot == 0);
 
-    PetBehaviorStatValues state = {};
+    PetStatSnapshot state = {};
     PetBehaviorDailyChangePauses pauses = {};
     initializePetBehaviorStats(config.behavior, state);
     PetBehaviorActionPlayback playback = {};
@@ -443,17 +443,17 @@ void testBehaviorFullFixture(const std::vector<uint8_t> &fixture)
     assert(applyPetBehaviorAction(config.behavior, 0, state, pauses, playback, selectFirstOutcome));
     assert(playback.animation.animationId == 1);
     assert(playback.playbackCount == 5);
-    assert(state.values[0] == 51);
-    assert(state.values[9] == 60);
+    assert(state.customStats[0] == 51);
+    assert(state.customStats[9] == 60);
     assert(pauses.remainingDays[0] == 255);
     applyPetBehaviorDailyChanges(config.behavior, state, pauses);
-    assert(state.values[0] == 51);
+    assert(state.customStats[0] == 51);
     assert(pauses.remainingDays[0] == 254);
 
     // Dropping an otherwise valid playback request models a missing or full
     // animation queue at the rules seam; committed values are not rolled back.
     playback = {};
-    assert(state.values[0] == 51);
+    assert(state.customStats[0] == 51);
     assert(pauses.remainingDays[0] == 254);
 
     // Conditional mode chooses from pre-effect values, then commits its
@@ -464,7 +464,7 @@ void testBehaviorFullFixture(const std::vector<uint8_t> &fixture)
     assert(applyPetBehaviorAction(config.behavior, 1, state, pauses, playback, selectFirstOutcome));
     assert(playback.animation.animationId == 4);
     assert(playback.playbackCount == 1);
-    assert(state.values[0] == 51);
+    assert(state.customStats[0] == 51);
 
     // Random mode uses the bounded source to select the first weighted Outcome.
     state = {};
@@ -473,7 +473,7 @@ void testBehaviorFullFixture(const std::vector<uint8_t> &fixture)
     assert(applyPetBehaviorAction(config.behavior, 3, state, pauses, playback, selectFirstOutcome));
     assert(playback.animation.animationId == 10);
     assert(playback.playbackCount == 5);
-    assert(state.values[9] == 60);
+    assert(state.customStats[9] == 60);
 
     StatusSetResolution resolution = {};
     const StatusContext context = {&state, 100};
@@ -806,7 +806,7 @@ int main(int argc, char **argv)
     assert(config.buttons.buttons[1].actionSlot == 15);
     for (uint8_t slot = 0; slot < 16; ++slot)
     {
-        PetBehaviorStatValues values = {};
+        PetStatSnapshot values = {};
         initializePetBehaviorStats(config.behavior, values);
         PetBehaviorDailyChangePauses pauses = {};
         PetBehaviorActionPlayback playback = {};
@@ -864,7 +864,7 @@ int main(int argc, char **argv)
         for (uint8_t option = 0; option < 28; ++option)
         {
             const auto &outcome = config.behavior.actionOutcomes[action.firstOutcome + option];
-            PetBehaviorStatValues values = {};
+            PetStatSnapshot values = {};
             initializePetBehaviorStats(config.behavior, values);
             auto expected = values;
             for (uint8_t effect = 0; effect < 12; ++effect)
@@ -872,8 +872,8 @@ int main(int argc, char **argv)
                 const auto *record = bytes.data() + config.behavior.actionEffectsOffset + (outcome.firstEffect + effect) * 16;
                 const uint8_t stat = record[0];
                 const auto delta = RuntimeTableInternal::readI64(record + 8);
-                const int64_t value = (record[1] == 1 ? 0 : expected.values[stat]) + delta;
-                expected.values[stat] = value < 0 ? 0 : value > config.behavior.stats[stat].maxValue ? config.behavior.stats[stat].maxValue : value;
+                const int64_t value = (record[1] == 1 ? 0 : expected.customStats[stat]) + delta;
+                expected.customStats[stat] = value < 0 ? 0 : value > config.behavior.stats[stat].maxValue ? config.behavior.stats[stat].maxValue : value;
             }
             PetBehaviorDailyChangePauses pauses = {};
             PetBehaviorActionPlayback playback = {};
@@ -881,7 +881,7 @@ int main(int argc, char **argv)
             draw = weight;
             assert(applyPetBehaviorAction(config.behavior, actionSlot, values, pauses, playback, random, reader, &effects));
             assert(effects.reads == 12 && playback.versionSelection == option + 1);
-            assert(memcmp(values.values, expected.values, sizeof(values.values)) == 0);
+            assert(memcmp(values.customStats, expected.customStats, sizeof(values.customStats)) == 0);
             weight += outcome.weight;
         }
     }

@@ -7,7 +7,6 @@
 #include "resources/AssetRuntimeContract.h"
 
 struct PetBehaviorConfig;
-struct PetBehaviorStatValues;
 struct PetBehaviorDailyChangePauses;
 
 enum class EvolutionAnimationMode : uint8_t
@@ -49,7 +48,7 @@ class AppearanceLoader
 public:
     virtual ~AppearanceLoader() = default;
     // Adapters without a boundary query retain the exact single-day path.
-    virtual bool catchUpDays(const PetBehaviorConfig &, const PetBehaviorStatValues &,
+    virtual bool catchUpDays(const PetBehaviorConfig &, const PetStatSnapshot &,
                              const PetBehaviorDailyChangePauses &, uint32_t, uint32_t &days)
     { days = 1; return true; }
     virtual void configureRuntimeContract(const AssetData::RuntimeManifest &manifest, const PetBehaviorConfig &config) = 0;

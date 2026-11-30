@@ -77,15 +77,14 @@ private:
     bool pendingPlaybackStarted = false;
     PlaybackResult playAction(const PetBehaviorActionConfig &action, const PetBehaviorActionPlayback &playback);
     PendingActionProgress startPendingPlayback(const PetBehaviorActionConfig &action, const PetBehaviorActionPlayback &playback);
-    bool applyDayChanges(PetBehaviorStatValues &state, PetBehaviorDailyChangePauses &pauses, uint32_t days) const;
-    PetBehaviorActionResult commitValues(const PetBehaviorStatValues &state, uint8_t slot,
+    bool applyDayChanges(PetStatSnapshot &state, PetBehaviorDailyChangePauses &pauses, uint32_t days) const;
+    PetBehaviorActionResult commitValues(const PetStatSnapshot &state, uint8_t slot,
                                                const PersistedPetState &before, bool advanceDay = false);
     bool (*saveMutation)(void *, bool settleActionEffects) = nullptr;
     void *saveContext = nullptr;
 #if ENABLE_STAT_EVENTS
     bool (*settleStatMutation)(void *, const PetStatSnapshot &, uint8_t, bool) = nullptr;
     bool usesStatEvents() const { return settleStatMutation != nullptr; }
-    bool commitStatMutation(const PetBehaviorStatValues &state, uint8_t actionSlot, bool advanceDay = false);
 #endif
 };
 

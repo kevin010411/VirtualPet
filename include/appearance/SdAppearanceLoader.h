@@ -9,7 +9,7 @@ class SdAppearanceLoader : public AppearanceLoader
 {
 public:
     explicit SdAppearanceLoader(SdFat *refSd);
-    bool catchUpDays(const PetBehaviorConfig &config, const PetBehaviorStatValues &state,
+    bool catchUpDays(const PetBehaviorConfig &config, const PetStatSnapshot &state,
                      const PetBehaviorDailyChangePauses &pauses, uint32_t limit, uint32_t &days) override;
 
     void configureRuntimeContract(const AssetData::RuntimeManifest &manifest, const PetBehaviorConfig &config) override;
