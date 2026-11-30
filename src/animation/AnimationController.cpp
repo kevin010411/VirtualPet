@@ -2,8 +2,6 @@
 #include "common/FirmwareRandom.h"
 #include "animation/AnimationController.h"
 
-#include <limits.h>
-#include <string.h>
 #include "display/Renderer.h"
 #include "animation/RuntimePlaybackConfig.h"
 
@@ -11,7 +9,6 @@ namespace
 {
 constexpr uint8_t kMaxRepeatedActionPlaybackCount = 5;
 constexpr uint8_t kBaseLoopsPerSelection = 10;
-constexpr unsigned long kCompletePlaybackSafetyMs = 3000;
 } // namespace
 
 
@@ -51,7 +48,7 @@ void AnimationController::setup(const AssetData::AnimationRef &baseAnimation)
     baseAudio = {};
 #endif
     base = {};
-    displayDuration = 0;
+    remainingDisplayMs = 0;
     animateDone = true;
     frameInterval = frameIntervalSlow;
     lastFrameTime = 0;
@@ -250,11 +247,13 @@ bool AnimationController::hasAnimationPending(FirmwarePlaybackRole id) const
 
 void AnimationController::updateElapsed(unsigned long elapsed)
 {
-    if (!hasActiveAnimation)
+    if (!hasActiveAnimation || activeAnimation.playsToEnd())
         return;
-    displayDuration -= static_cast<long>(elapsed);
-    if (displayDuration > 0 && (activeAnimation.isFixedFrame() || !animateDone))
+    if (elapsed < remainingDisplayMs && (activeAnimation.isFixedFrame() || !animateDone))
+    {
+        remainingDisplayMs -= elapsed;
         return;
+    }
     completeActiveAnimation();
 }
 
@@ -263,7 +262,7 @@ void AnimationController::completeActiveAnimation()
     if (activeAnimation.playOnce && activeRepeatsRemaining > 1)
     {
         --activeRepeatsRemaining;
-        displayDuration = static_cast<long>(resolvedDuration(activeAnimation));
+        remainingDisplayMs = activeAnimation.durationMs;
         dirtyAnimation = true;
         animateDone = false;
         return;
@@ -281,28 +280,7 @@ void AnimationController::tryStartNextAnimation()
     --animationQueueCount;
     hasActiveAnimation = true;
     activeRepeatsRemaining = activeAnimation.repeatCount;
-    displayDuration = static_cast<long>(resolvedDuration(activeAnimation));
-}
-
-unsigned long AnimationController::resolvedDuration(const Animation &animation) const
-{
-    if (!animation.usesAutomaticDuration())
-        return animation.durationMs;
-    const AssetData::AnimationRef reference = resolvedAnimation(animation);
-    return completePlaybackDuration(
-        resources.frameCountFor(reference, animation.versionIndex),
-        resources.frameIntervalFor(
-            reference, animation.versionIndex, frameIntervalSlow));
-}
-
-unsigned long AnimationController::completePlaybackDuration(
-    uint16_t frameCount, unsigned long frameIntervalMs) const
-{
-    const unsigned long transitions = static_cast<unsigned long>(frameCount) + 1UL;
-    const unsigned long maximum = static_cast<unsigned long>(LONG_MAX);
-    if (frameIntervalMs > (maximum - kCompletePlaybackSafetyMs) / transitions)
-        return maximum;
-    return frameIntervalMs * transitions + kCompletePlaybackSafetyMs;
+    remainingDisplayMs = activeAnimation.durationMs;
 }
 
 void AnimationController::selectPlaybackTarget()

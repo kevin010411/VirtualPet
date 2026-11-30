@@ -22,7 +22,7 @@
 
 - 逐項驗證 bounded sequence，只保留可播放項目。
 - 以固定容量 8 的 FIFO 保存普通播放項目，不使用動態配置。
-- 負責 frame timing、完整播放的 safety duration、重複播放、取消與 base/idle fallback。
+- 負責影格間隔、播放完成判定、重複播放、取消與待機恢復。
 - 回報 submission 與 runtime playback 結果，不決定產品錯誤政策。
 
 ## Sequence replacement
@@ -42,7 +42,7 @@ replace(sequence)
 ## Animation 描述
 
 - `Animation(id, durationMs, playOnce)` 表示固定持續時間或 looping playback。
-- `Animation::complete(id)`／`Animation::complete(name)` 表示完整播放一次；實際 safety duration 由播放模組依 manifest frame count 與 interval 計算。
+- `Animation::complete(role)`／`Animation::complete(ref)` 表示完整播放一次。逐幀播放會在最後一格顯示完畢後結束。同步配樂播放依音訊時間軸推進。
 - `repeatCount` 表示同一完整動畫的 bounded 重複次數。
 - 條件式 Status 由 owning flow 指定零起算 Animation Version，並以 `Animation::complete` 完整播放該 Version 一次；不再指定或停留於固定 frame。
 

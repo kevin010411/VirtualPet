@@ -56,7 +56,7 @@ private:
     } base;
     bool chooseBaseVersion(const AssetData::AnimationRef &animation);
     bool rotateBaseAfterLoop();
-    long displayDuration = 0;
+    unsigned long remainingDisplayMs = 0;
     bool dirtyAnimation = true;
     bool animateDone = true;
     unsigned long frameInterval = frameIntervalSlow;
@@ -93,12 +93,10 @@ private:
 #endif
     void finishSegment();
     void selectPlaybackTarget();
-    unsigned long completePlaybackDuration(uint16_t frameCount, unsigned long frameIntervalMs) const;
     void updateElapsed(unsigned long elapsed);
     void completeActiveAnimation();
     PlaybackTickResult renderPrepared();
     void tryStartNextAnimation();
-    unsigned long resolvedDuration(const Animation &animation) const;
     PlaybackResult validate(const Animation &animation) const;
     AssetData::AnimationRef systemAnimation(FirmwarePlaybackRole id) const;
     AssetData::AnimationRef resolvedAnimation(const Animation &animation) const;

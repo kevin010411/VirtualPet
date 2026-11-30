@@ -115,7 +115,7 @@ struct Animation
     }
 
     bool isFixedFrame() const { return frameIndex != 0; }
-    bool usesAutomaticDuration() const { return playOnce && durationMs == 0 && !isFixedFrame(); }
+    bool playsToEnd() const { return playOnce && durationMs == 0 && !isFixedFrame(); }
 };
 
 struct AnimationSequence

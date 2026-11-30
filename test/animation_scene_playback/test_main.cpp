@@ -46,10 +46,16 @@ void recordEvent(RenderEventChannel channel, RenderEventKind kind,
 {
     events.push_back({channel, kind, animationId, version, frame});
 }
+constexpr uint16_t statusAnimationId = 14;
+constexpr uint16_t statusFrameCount = 3;
+constexpr unsigned long statusFrameMs = 167;
 uint16_t selectedAnimationId = 0;
+uint16_t selectedFrame = 0;
+uint16_t selectedFrameCount = 0;
 uint8_t selectedVersion = 0;
 uint8_t selectedLayoutId = 0;
 bool selectedFullScreen = false;
+bool selectedPlayOnce = false;
 uint8_t fixtureLayoutIds[2] = {};
 
 AssetData::AnimationRef animation(uint16_t id) { return {1, 1, id}; }
@@ -145,13 +151,16 @@ Renderer::~Renderer() = default;
 void Renderer::setAnimationArea(uint8_t, uint8_t, uint8_t, uint8_t) {}
 void AssetResources::recordAssetDataErrorResource(const char *) {}
 bool Renderer::setAnimation(
-    const AssetData::AnimationRef &reference, uint8_t versionIndex, bool)
+    const AssetData::AnimationRef &reference, uint8_t versionIndex, bool playOnce)
 {
     recordEvent(RenderEventChannel::SdRead, RenderEventKind::AnimationRecord,
                 reference.animationId, versionIndex, 0);
     selectedAnimationId = reference.animationId;
+    selectedFrame = 0;
+    selectedFrameCount = resources.frameCountFor(reference, versionIndex);
     selectedVersion = versionIndex;
     selectedLayoutId = fixtureLayoutIds[versionIndex < 2 ? versionIndex : 0];
+    selectedPlayOnce = playOnce;
     return true;
 }
 bool Renderer::currentLayoutId(uint8_t &layoutId, bool *fullScreen) const
@@ -167,11 +176,17 @@ AssetData::BundleError AssetResources::firstAssetDataError() const
 }
 bool Renderer::advanceAnimationFrame()
 {
+    if (selectedFrame == selectedFrameCount)
+    {
+        if (selectedPlayOnce) return true;
+        selectedFrame = 0;
+    }
+    ++selectedFrame;
     recordEvent(RenderEventChannel::SdRead, RenderEventKind::AnimationFrame,
-                selectedAnimationId, selectedVersion, 1);
+                selectedAnimationId, selectedVersion, selectedFrame);
     recordEvent(RenderEventChannel::TftDraw, RenderEventKind::AnimationFrame,
-                selectedAnimationId, selectedVersion, 1);
-    return true;
+                selectedAnimationId, selectedVersion, selectedFrame);
+    return false;
 }
 bool Renderer::ShowAnimationFrame(
     const AssetData::AnimationRef &reference, uint8_t versionIndex,
@@ -185,15 +200,15 @@ bool Renderer::ShowAnimationFrame(
 }
 bool Renderer::willRestartAnimationLoop() const { return false; }
 bool Renderer::animationFrameFailed() const { return false; }
-uint16_t AssetResources::frameCountFor(const AssetData::AnimationRef &, uint8_t)
+uint16_t AssetResources::frameCountFor(const AssetData::AnimationRef &reference, uint8_t)
 {
-    return 1;
+    return reference.animationId == statusAnimationId ? statusFrameCount : 1;
 }
 uint16_t AssetResources::versionCountFor(const AssetData::AnimationRef &) { return 1; }
 unsigned long AssetResources::frameIntervalFor(
-    const AssetData::AnimationRef &, uint8_t, unsigned long)
+    const AssetData::AnimationRef &reference, uint8_t, unsigned long)
 {
-    return 1;
+    return reference.animationId == statusAnimationId ? statusFrameMs : 1;
 }
 
 void testAppearanceRedraw()
@@ -350,9 +365,44 @@ void testPreparedFrameLifecycle()
     assert(events.size() == 2 && events.back().animationId == 3);
 }
 
+void testCompleteStatusWaitsForFrames()
+{
+    AssetResources resources(nullptr);
+    Renderer renderer(nullptr, resources);
+    AnimationController animations(renderer, resources);
+    const auto idle = animation(1);
+    animations.setup(idle);
+    Animation status = Animation::complete(animation(statusAnimationId), 1, FirmwarePlaybackRole::Status);
+    assert(animations.replace({&status, 1}) == PlaybackResult::Accepted);
+
+    unsigned long now = 1000;
+    for (uint16_t frame = 1; frame <= statusFrameCount; ++frame)
+    {
+        events.clear();
+        assert(animations.tick(now).result == PlaybackResult::Accepted);
+        assert(!events.empty() && events.back().channel == RenderEventChannel::TftDraw);
+        assert(events.back().animationId == statusAnimationId && events.back().frame == frame);
+        assert(animations.hasFinitePlayback());
+        if (frame < statusFrameCount) now += 4000;
+    }
+    animations.tick(now + statusFrameMs - 1);
+    assert(animations.hasFinitePlayback());
+    animations.tick(now + statusFrameMs);
+    assert(!animations.hasFinitePlayback());
+
+    status.durationMs = 200;
+    assert(animations.replace({&status, 1}) == PlaybackResult::Accepted);
+    animations.tick(10000);
+    assert(animations.hasFinitePlayback());
+    animations.tick(10200);
+    assert(!animations.hasFinitePlayback());
+    assert(events.back().animationId == idle.animationId);
+}
+
 int main(int argc, char **argv)
 {
     testPreparedFrameLifecycle();
+    testCompleteStatusWaitsForFrames();
     if (argc == 2 && strcmp(argv[1], "--appearance-redraw") == 0)
     {
         testAppearanceRedraw();
