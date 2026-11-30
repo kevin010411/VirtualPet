@@ -155,9 +155,8 @@ bool PetSession::restoreSavedState(uint32_t fingerprint)
 
 bool PetSession::startNewLife(const RuntimeContract &config, PetBehaviorRuntime &runtime)
 {
-    pet.setDefaultState();
+    pet.setDefaultState(config.schemaFingerprint);
     pet.configureDeath(config.behavior.deathEnabled, config.behavior.deathStatMask);
-    pet.setSchemaFingerprint(config.schemaFingerprint);
     runtime.initializeStats();
     return pet.setSpeciesSlot(initialSpeciesSlot) && pet.setOutfitSlot(initialOutfitSlot);
 }

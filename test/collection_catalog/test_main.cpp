@@ -145,7 +145,7 @@ static void verifyTransactions()
     {
         SdFat sd;
         Pet pet;
-        pet.setSchemaFingerprint(123);
+        pet.setDefaultState(123);
         pet.setCustomStat(0, 17); pet.setStageDays(9);
         pet.configureCollection(456); pet.acquireCollection(63);
         pet.configureTrackedActions(789); pet.incrementActionCount(7);
@@ -166,7 +166,7 @@ static void verifyTransactions()
         assert(memcmp(&committed, &recovered.persistentState(), sizeof(committed)) == 0);
     }
     SdFat sd;
-    Pet pet; pet.setSchemaFingerprint(123); pet.configureCollection(456);
+    Pet pet; pet.setDefaultState(123); pet.configureCollection(456);
     pet.configureTrackedActions(789); pet.acquireCollection(0);
     pet.setCustomStat(0, 17); pet.incrementActionCount(0);
     PetStorage storage(&sd); assert(storage.save(pet));

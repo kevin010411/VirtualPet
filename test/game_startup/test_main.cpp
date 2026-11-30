@@ -291,7 +291,7 @@ void testPetSession()
         scenario = &data;
         data.commandAction = true;
         data.hasSave = mode != 0;
-        data.savedPet.setSchemaFingerprint(mode == 3 ? 456 : 123);
+        data.savedPet.setDefaultState(mode == 3 ? 456 : 123);
         data.savedPet.setSpeciesSlot(mode == 2 ? 2 : 1);
         data.savedPet.setStageDays(9);
         data.savedPet.setCustomStat(0, 8);
@@ -349,7 +349,7 @@ void testPetSession()
         data.bundleSucceeds = mode != 2;
         data.initialSpecies = mode == 3 ? 0 : 1;
         data.hasSave = mode == 4;
-        data.savedPet.setSchemaFingerprint(123);
+        data.savedPet.setDefaultState(123);
         data.savedPet.setSpeciesSlot(2);
         data.reloadSucceeds = mode != 4;
         data.unlockSucceeds = mode != 5;
@@ -657,8 +657,7 @@ void testRestoredAppearance(bool different)
     SdFat sd;
     Pet pet;
     PetStorage storage(&sd);
-    data.savedPet.setDefaultState();
-    data.savedPet.setSchemaFingerprint(123);
+    data.savedPet.setDefaultState(123);
     assert(data.savedPet.setSpeciesSlot(different ? 2 : 1));
     assert(data.savedPet.setOutfitSlot(1));
     data.hasSave = true;
@@ -685,8 +684,7 @@ void testInvalidSaveFallsBackToFresh()
     scenario = &data;
     data.hasSave = true;
     data.previewSucceeds = false;
-    data.savedPet.setDefaultState();
-    data.savedPet.setSchemaFingerprint(123);
+    data.savedPet.setDefaultState(123);
     assert(data.savedPet.setSpeciesSlot(2));
     assert(data.savedPet.setOutfitSlot(1));
     SdFat sd;
@@ -709,8 +707,7 @@ void testFingerprintMismatchStartsFresh()
     Scenario data;
     scenario = &data;
     data.hasSave = true;
-    data.savedPet.setDefaultState();
-    data.savedPet.setSchemaFingerprint(456);
+    data.savedPet.setDefaultState(456);
     assert(data.savedPet.setSpeciesSlot(2));
     assert(data.savedPet.setOutfitSlot(1));
     SdFat sd;
@@ -868,8 +865,7 @@ void testRestoredReloadFailure()
     scenario = &data;
     data.hasSave = true;
     data.reloadSucceeds = false;
-    data.savedPet.setDefaultState();
-    data.savedPet.setSchemaFingerprint(123);
+    data.savedPet.setDefaultState(123);
     assert(data.savedPet.setSpeciesSlot(2));
     assert(data.savedPet.setOutfitSlot(1));
     SdFat sd;

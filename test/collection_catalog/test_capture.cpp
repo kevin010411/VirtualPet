@@ -326,7 +326,7 @@ void verifyPreCaptureSave()
 {
     SdFat sd;
     Pet old;
-    old.setSchemaFingerprint(123);
+    old.setDefaultState(123);
     old.setStageDays(42);
     old.configureCollection(456);
     old.acquireCollection(63);

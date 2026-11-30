@@ -1,7 +1,6 @@
 #include "pet/Pet.h"
 
 #include <string.h>
-#include "common/CanonicalDecimal.h"
 
 namespace
 {
@@ -16,10 +15,14 @@ constexpr uint32_t kStatEventMask = 0x1ffUL << kStatEventShift;
 
 uint8_t parseAppearanceSlot(const char *text)
 {
-    uint32_t value = 0;
-    if (!CanonicalDecimal::parseUnsigned(text, UINT8_MAX, value, false))
-        return 0;
-    return static_cast<uint8_t>(value);
+    if (*text == '0') return 0;
+    uint16_t value = 0;
+    for (; *text >= '0' && *text <= '9'; ++text)
+    {
+        value = value * 10 + (*text - '0');
+        if (value > UINT8_MAX) return 0;
+    }
+    return *text == '\0' ? static_cast<uint8_t>(value) : 0;
 }
 
 template <typename Progress>
@@ -157,18 +160,14 @@ bool Pet::commitPetStats(const uint32_t *customStats, size_t customStatCount)
     return commitPetDay(customStats, customStatCount, 0);
 }
 
-void Pet::setDefaultState()
+void Pet::setDefaultState(uint32_t fingerprint)
 {
     st = {};
     st.magic = kPetStateMagic;
     st.version = kPetStateVersion;
+    st.schemaFingerprint = fingerprint;
     strcpy(st.speciesSlotText, "1");
     strcpy(st.outfitSlotText, "1");
-}
-
-void Pet::setSchemaFingerprint(uint32_t fingerprint)
-{
-    st.schemaFingerprint = fingerprint;
 }
 
 const PersistedPetState &Pet::persistentState() const

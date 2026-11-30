@@ -1,5 +1,4 @@
 #include "pet/PetStorage.h"
-#include "pet/PetStateSchemaDecision.h"
 #include "common/Crc32.h"
 
 #include <stddef.h>
@@ -197,8 +196,7 @@ bool PetStorage::load(Pet &pet, uint32_t schemaFingerprint)
     const PersistedPetState &selected = (!hasB || (hasA && isSequenceNewer(stateA.sequence, stateB.sequence)))
                                            ? stateA
                                            : stateB;
-    if (decidePetStateSchema(selected.schemaFingerprint, schemaFingerprint) ==
-        PetStateSchemaDecision::Reset)
+    if (selected.schemaFingerprint != schemaFingerprint)
     {
         discard();
         return false;
