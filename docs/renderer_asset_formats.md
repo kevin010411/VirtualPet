@@ -12,7 +12,7 @@
 | `/assets/frames1.data` 等 | 超過分卷容量時匯出的其餘影像。每張影格的資料都位於同一檔案。 |
 | `/audio.data` | 匯出的序列音訊。 |
 | `/shop.data` | 啟用商店時匯出的商店資料。 |
-| `/capture.data` | 啟用抓取遊戲時匯出的資料。 |
+| `/capture.data`、`/capture_NNN.data` | 抓取遊戲的 VPCG3 場景、目標權重、群組及像素。NNN 是有專屬素材的物種槽位。 |
 
 從較舊的韌體升級時，以相同的 Web 專案及功能組態重新匯出完整 SD ZIP，並搭配該組態的韌體。相同的邏輯專案維持原有存檔 schema fingerprint。Web 的離線工具可檢視歷史素材與執行表。
 

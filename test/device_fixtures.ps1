@@ -18,6 +18,13 @@ function Test-DeviceFixture([string]$Path) {
     if ([IO.File]::Exists($Path)) { return (Get-FixtureVersion $Path) -eq 43 }
     $table = Join-Path $Path 'runtime.bin'
     if ([IO.File]::Exists($table) -and (Get-FixtureVersion $table) -ne 43) { return $false }
+    $capture = Join-Path $Path 'capture.data'
+    if ([IO.File]::Exists($capture)) {
+        $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($capture))
+        try {
+            if ([Text.Encoding]::ASCII.GetString($reader.ReadBytes(4)) -cne 'VPCG' -or $reader.ReadUInt16() -ne 3) { return $false }
+        } finally { $reader.Dispose() }
+    }
     $frames = Join-Path $Path 'assets/frames0.data'
     if (![IO.File]::Exists($frames)) { return $false }
     $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($frames))

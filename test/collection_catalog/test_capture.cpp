@@ -19,35 +19,53 @@
 
 static std::vector<uint8_t> captureLifetimeBundle(uint8_t targetCount)
 {
-    constexpr size_t headerSize = 40, targetSize = 18;
-    const size_t sprites = headerSize + targetCount * targetSize + 2 * 128 * 160 + 2;
-    std::vector<uint8_t> bundle(sprites + 2 * targetCount);
+    constexpr size_t headerSize = 152, targetSize = 24;
+    const size_t background = headerSize + targetCount * targetSize;
+    const size_t hook = background + 2 * 128 * 160;
+    const size_t sprites = hook + 2, cards = sprites + 2 * targetCount;
+    std::vector<uint8_t> bundle(cards + 8 * targetCount);
     const auto write16 = [&](size_t offset, uint16_t value) {
         bundle[offset] = value & 0xff;
         bundle[offset + 1] = value >> 8;
     };
+    const auto write32 = [&](size_t offset, uint32_t value) {
+        write16(offset, value);
+        write16(offset + 2, value >> 16);
+    };
     memcpy(bundle.data(), "VPCG", 4);
-    bundle[4] = 1;
-    bundle[6] = 1; // Density
-    bundle[7] = targetCount;
-    bundle[8] = 2; // Swim right
-    bundle[10] = 64;
-    bundle[11] = 20;
-    bundle[12] = 120;
-    bundle[13] = bundle[14] = 1;
-    write16(16, 20);
-    write16(18, 810);
+    write16(4, 3);
+    write32(24, hook);
+    bundle[30] = bundle[31] = 1;
+    bundle[32] = CaptureAssets::noSlot;
+    write16(36, 1); // Reward denominator
+    write16(42, 20);
+    write16(44, 810);
+    bundle[48] = 1; // Density
+    bundle[49] = 2; // Swim right
+    bundle[51] = 64;
+    bundle[52] = 20;
+    bundle[53] = 120;
+    bundle[54] = 1;
+    write32(60, background); // Empty groups and effects
+    write32(64, background);
+    write32(68, background);
+    write32(72, cards);
+    write16(80, targetCount);
+    bundle[82] = targetCount;
     for (size_t slot = 0; slot < targetCount; ++slot)
     {
+        bundle[83 + slot] = 1;
         const size_t record = headerSize + slot * targetSize;
-        bundle[record] = slot == 0 ? 10 : 64;
-        bundle[record + 1] = slot == 0 ? 40 : 80;
-        bundle[record + 2] = bundle[record + 3] = 4;
-        bundle[record + 4] = 5;
-        bundle[record + 5] = bundle[record + 6] = 10;
-        bundle[record + 7] = bundle[record + 8] = bundle[record + 9] = 1;
-        write16(record + 12, slot + 1);
-        write16(record + 14, sprites + 2 * slot);
+        write32(record, sprites + 2 * slot);
+        bundle[record + 6] = bundle[record + 7] = 1;
+        write16(record + 8, slot + 1);
+        bundle[record + 10] = slot == 0 ? 10 : 64;
+        bundle[record + 11] = slot == 0 ? 40 : 80;
+        bundle[record + 12] = bundle[record + 13] = 4;
+        bundle[record + 14] = 5;
+        bundle[record + 15] = bundle[record + 16] = 10;
+        bundle[record + 18] = slot;
+        bundle[record + 19] = bundle[record + 20] = CaptureAssets::noSlot;
         write16(sprites + 2 * slot, slot == 0 ? 0xf800 : 0x07e0);
     }
     return bundle;
@@ -55,6 +73,45 @@ static std::vector<uint8_t> captureLifetimeBundle(uint8_t targetCount)
 
 void verifyCaptureFishLifetime()
 {
+    {
+        auto bytes = captureLifetimeBundle(64);
+        uint16_t total = 0;
+        for (unsigned slot = 0; slot < 64; ++slot) total += bytes[83 + slot] = 1 + slot % 10;
+        bytes[80] = total & 255;
+        bytes[81] = total >> 8;
+        SdFat host;
+        CaptureAssets assets;
+        CaptureAssets::Target chosen;
+        assert(!assets.open(&host));
+        host.seedReadOnly("/capture.data", std::vector<uint8_t>(bytes.begin(), bytes.begin() + 151));
+        assert(!assets.open(&host));
+        auto oldVersion = bytes;
+        oldVersion[4] = 2;
+        host.seedReadOnly("/capture.data", oldVersion);
+        assert(!assets.open(&host));
+        host.seedReadOnly("/capture.data", bytes);
+        host.failReadAt("/capture.data", 72);
+        assert(!assets.open(&host));
+        host.seedReadOnly("/capture.data", bytes);
+        assert(assets.open(&host));
+        uint64_t seen = 0;
+        uint8_t previous = CaptureAssets::noSlot;
+        FirmwareRandom::seed(2026);
+        for (unsigned i = 0; i < 4096; ++i)
+        {
+            assert(assets.pickTarget(chosen, previous) && chosen.slot != previous);
+            previous = chosen.slot;
+            seen |= UINT64_C(1) << chosen.slot;
+        }
+        assert(seen == UINT64_MAX);
+        bytes = captureLifetimeBundle(1);
+        host.seedReadOnly("/capture.data", bytes);
+        assert(assets.open(&host));
+        host.failReadAt("/capture.data", 152);
+        assert(!assets.pickTarget(chosen, 0));
+        host.seedReadOnly("/capture.data", bytes);
+        assert(assets.open(&host) && assets.pickTarget(chosen, 0) && chosen.slot == 0);
+    }
     constexpr uint16_t red = 0xf800, green = 0x07e0;
     struct Outcomes : CaptureOutcomeHost
     {
