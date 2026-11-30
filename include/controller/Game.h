@@ -30,6 +30,7 @@ class LayoutRenderer;
 class AppearanceSelectionController;
 class Pet;
 class PetBehaviorRuntime;
+enum class PetBehaviorGuessOutcome : uint8_t;
 class PetStorage;
 class Renderer;
 class AssetResources;
@@ -38,9 +39,6 @@ class CollectionCatalog;
 class Game : private EvolutionHost, private PetSessionHost
 #if ENABLE_CAPTURE_GAME
            , private CaptureOutcomeHost
-#endif
-#if ENABLE_GUESS_GAME
-           , private MinigameOutcomeHost
 #endif
 {
 public:
@@ -136,8 +134,10 @@ private:
 #if ENABLE_APPEARANCE_SELECTION
     std::unique_ptr<AppearanceSelectionController> appearanceSelection;
 #endif
-#if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
+#if ENABLE_GUESS_GAME || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
     std::unique_ptr<Minigames> games;
+#endif
+#if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
     void resetMinigames();
 #endif
 
@@ -208,6 +208,10 @@ private:
     void handleKey(ForegroundKey key);
     void executeCommand(CommandBinding command);
     bool queueStatusAnimation();
+#if ENABLE_COMMAND_PREDICT
+    bool canPredict() const;
+    bool startPrediction();
+#endif
     enum class Settlement : uint8_t { GuessOutcome, InstructionCompletion, DailyProgress };
     EvolutionResult settleMutation(Settlement source);
     void enterCommandForeground(CommandBinding command);
@@ -228,7 +232,13 @@ private:
     bool finishCollectionSave(PetSaveResult result);
 #endif
 #if ENABLE_GUESS_GAME
-    void onGuessOutcomeApplied() override;
+    bool canGuess() const;
+    void startGuess();
+    void updateGuess();
+    void chooseGuess(bool right);
+    void presentGuessPrompt();
+    void recoverGuessPlayback();
+    bool applyGuessOutcome(PetBehaviorGuessOutcome outcome);
 #endif
 };
 

@@ -46,12 +46,12 @@ void Game::executeCommand(CommandBinding command)
         break;
 #if ENABLE_COMMAND_PREDICT
     case CommandResultKind::Predict:
-        if (!PredictGame::canStart(*animations)) command.kind = CommandResultKind::None;
+        if (!canPredict()) command.kind = CommandResultKind::None;
         break;
 #endif
 #if ENABLE_GUESS_GAME
     case CommandResultKind::Guess:
-        if (!games->guess.canStart()) command.kind = CommandResultKind::None;
+        if (!canGuess()) command.kind = CommandResultKind::None;
         break;
 #endif
     default:

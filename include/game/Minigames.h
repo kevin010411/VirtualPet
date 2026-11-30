@@ -2,11 +2,17 @@
 
 #include "common/AppProfile.h"
 
-#if ENABLE_COMMAND_PREDICT
-#include "game/PredictGame.h"
-#endif
 #if ENABLE_GUESS_GAME
-#include "game/GuessItemGame.h"
+#include "animation/Animation.h"
+
+enum class GuessPhase : uint8_t { Finished, Intro, Reveal, Choose, Result, Ending, Cancel };
+struct GuessRound
+{
+    GuessPhase phase = GuessPhase::Finished;
+    uint8_t correct = 0, guesses = 0, prompt = 0, promptCount = 0;
+    bool itemRight = false;
+    unsigned long began = 0;
+};
 #endif
 #if ENABLE_CAPTURE_GAME
 #include "game/CaptureGame.h"
@@ -17,11 +23,8 @@
 
 struct Minigames
 {
-#if ENABLE_COMMAND_PREDICT
-    PredictGame predict;
-#endif
 #if ENABLE_GUESS_GAME
-    GuessItemGame guess;
+    GuessRound guess;
 #endif
 #if ENABLE_CAPTURE_GAME
     CaptureGame capture;

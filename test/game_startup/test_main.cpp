@@ -59,6 +59,7 @@ struct Scenario
     const RuntimeContract *commandFixture = nullptr;
     uint8_t statusVersion = UINT8_MAX;
     bool commandPredict = false;
+    bool predictAudio = false;
     bool commandInstruction = false;
     bool instructionCustomArea = false;
     bool instructionEffects = false;
@@ -2396,6 +2397,8 @@ bool loadInitialRuntimeContract(SdFat *, AppearanceSelection &selection,
         config.layout.screenBlocks[0].source = 1;
     }
 #if ENABLE_SEQUENCE_AUDIO
+    if (scenario->predictAudio)
+        for (uint8_t id = 10; id <= 21; ++id) config.playback.animationAudio[id - 1] = {0, 800};
     if (scenario->idleMusic) config.playback.animationAudio[config.behavior.idleAnimation.animationId - 1] = {0, 16000};
 #endif
     config.behavior.deathEnabled = scenario->deathEnabled;
@@ -2852,65 +2855,66 @@ void testPredictMinigame()
         assert(pet.customStat(0) == 8); // Completion, failure and reset all release minigame routing.
     }
 
-    // Preserve the same PRNG choice and all eleven result roles.
-    Scenario data;
-    scenario = &data;
-    data.commandPredict = true;
-    SdFat sd;
-    AssetResources resources(&sd);
-    Renderer renderer(nullptr, resources);
-    RuntimeContract config = {};
-    AppearanceSelection selection;
-    bool resolved = false;
-    char resource[20] = {};
-    assert(loadInitialRuntimeContract(&sd, selection, config, resolved, resource, sizeof(resource)));
-    AnimationController animations(renderer, resources);
-    animations.configureRuntimeContract(config.playback);
-    animations.setup(config.behavior.idleAnimation);
-    PredictGame predict(animations);
     uint16_t seen = 0;
     for (uint32_t seed : {1U, 33U, 48U, 49U, 66U, 96U, 98U, 99U, 113U, 114U, 180U})
     {
-        animations.cancelAll();
+        hostMillis = 0;
+        Scenario data;
+        scenario = &data;
+        data.commandAction = data.commandPredict = data.navigationButtons = true;
+        SdFat sd;
+        Pet pet;
+        PetStorage storage(&sd);
+        AssetResources resources(&sd);
+        Renderer renderer(nullptr, resources);
+        FakeAppearanceLoader appearance;
+        Game game(pet, storage, renderer, resources, appearance);
+        assert(game.setup_game());
         FirmwareRandom::seed(seed);
         const uint16_t expected = FirmwareRandom::below(11);
+        data.heldAnimationId = 10;
         FirmwareRandom::seed(seed);
-        assert(PredictGame::canStart(animations) && predict.start());
-        assert(animations.hasAnimationPending(static_cast<FirmwarePlaybackRole>(
-            static_cast<uint8_t>(FirmwarePlaybackRole::Predict1) + expected)));
+        game.OnConfirmKey();
+        game.loop_game();
+        assert(data.displayedAnimation.animationId == 10);
+        data.heldAnimationId = 0;
+        hostMillis = 700;
+        game.loop_game();
+        hostMillis = 701;
+        game.loop_game();
+        assert(data.displayedAnimation.animationId == 11 + expected);
         seen |= static_cast<uint16_t>(1U << expected);
-        predict.onPlaybackFailed();
-        assert(!predict.isActive() && !animations.isBusy());
     }
     assert(seen == 0x7ff);
 #if ENABLE_SEQUENCE_AUDIO
-    // Timed system animations use their own v21 BGM and keep the original
-    // 40-second introduction / 4.8-second result across animation loop boundaries.
-    for (uint8_t id = 10; id <= 21; ++id) config.playback.animationAudio[id - 1] = {0, 800};
-    AnimationController musical(renderer, resources);
-    musical.configureRuntimeContract(config.playback);
-    musical.setup(config.behavior.idleAnimation);
-    PredictGame musicalPredict(musical);
-    assert(musicalPredict.start());
-    auto tick = [&](unsigned long now) {
-        hostMillis = now;
-        musical.preparePlayback(now);
-        musical.tick(now);
-        musicalPredict.update();
-    };
+    // The authored result begins exactly 40 seconds after the introduction and lasts 4.8 seconds.
+    hostMillis = 0;
+    Scenario data;
+    scenario = &data;
+    data.commandAction = data.commandPredict = data.navigationButtons = data.predictAudio = true;
+    SdFat sd;
+    Pet pet;
+    PetStorage storage(&sd);
+    AssetResources resources(&sd);
+    Renderer renderer(nullptr, resources);
+    FakeAppearanceLoader appearance;
+    Game game(pet, storage, renderer, resources, appearance);
+    assert(game.setup_game());
+    game.OnConfirmKey();
+    auto tick = [&](unsigned long now) { hostMillis = now; game.loop_game(); };
     tick(1000);
-    assert(musical.audioActive() && musical.currentPlaybackRole() == FirmwarePlaybackRole::PredAnim);
+    assert(game.audioActive() && data.displayedAnimation.animationId == 10);
     for (unsigned long now = 1600; now <= 40600; now += 600) tick(now);
     tick(40999);
-    assert(musicalPredict.isActive() && musical.currentPlaybackRole() == FirmwarePlaybackRole::PredAnim);
+    assert(game.hasTransientAnimation() && data.displayedAnimation.animationId == 10);
     tick(41000);
-    assert(musicalPredict.isActive() && musical.currentPlaybackRole() >= FirmwarePlaybackRole::Predict1 &&
-           musical.currentPlaybackRole() <= FirmwarePlaybackRole::Predict11);
+    assert(game.hasTransientAnimation() && data.displayedAnimation.animationId >= 11 &&
+           data.displayedAnimation.animationId <= 21);
     for (unsigned long now = 41600; now <= 45200; now += 600) tick(now);
     tick(45799);
-    assert(musicalPredict.isActive());
+    assert(game.hasTransientAnimation());
     tick(45800);
-    assert(!musicalPredict.isActive() && !musical.audioActive());
+    assert(!game.hasTransientAnimation() && !game.audioActive());
 #endif
     puts("[PASS] Predict minigame: availability, 11 seeded results, routing, duration, clock pause, failure and reset");
 }

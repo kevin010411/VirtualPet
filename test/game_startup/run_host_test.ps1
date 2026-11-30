@@ -45,8 +45,7 @@ $sources = @(
 if ($EnableAppearanceSelection) { $sources += 'src/appearance/AppearanceSelectionController.cpp' }
 if ($EnableSequenceAudio) { $sources += @('src/audio/SequenceAudio.cpp', 'src/animation/SequencePlayback.cpp') }
 if ($EnableInstructionResponse) { $sources += @('src/game/InstructionResponse.cpp', 'src/game/InstructionPresentation.cpp', 'src/game/TrainingCourse.cpp') }
-if ($EnablePredict) { $sources += 'src/game/PredictGame.cpp' }
-if ($EnableGuessGame) { $sources += 'src/game/GuessItemGame.cpp' }
+if ($EnableGuessGame -or $EnablePredict) { $sources += 'src/controller/GameRoundPlayback.cpp' }
 
 Push-Location $repoRoot
 try {

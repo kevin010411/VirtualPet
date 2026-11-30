@@ -392,10 +392,13 @@ void Game::handleKey(ForegroundKey key)
 #if ENABLE_GUESS_GAME
     case AppStage::Guess:
     {
-        if (!confirm) { games->guess.guess(forward ? GuessItemSide::Right : GuessItemSide::Left); return; }
-        const uint32_t previousDays = pet.stageDays();
-        games->guess.onMid();
-        cheatEvolutionPending |= pet.stageDays() != previousDays;
+        if (!confirm) chooseGuess(forward);
+        else if (games->guess.phase != GuessPhase::Finished)
+        {
+            animations->cancelAll();
+            games->guess.phase = GuessPhase::Cancel;
+            games->guess.began = millis();
+        }
         return;
     }
 #endif
@@ -616,7 +619,7 @@ void Game::enterCommandForeground(CommandBinding command)
     if (command.kind == CommandResultKind::Predict)
     {
         resetMinigames();
-        if (games->predict.start()) flow.enter(AppStage::Predict);
+        if (startPrediction()) flow.enter(AppStage::Predict);
         return;
     }
 #endif
@@ -624,7 +627,7 @@ void Game::enterCommandForeground(CommandBinding command)
     if (command.kind == CommandResultKind::Guess)
     {
         resetMinigames();
-        games->guess.start();
+        startGuess();
         flow.enter(AppStage::Guess);
     }
 #endif
@@ -640,10 +643,7 @@ void Game::resetMinigames()
     games->instruction.cancel();
 #endif
 #if ENABLE_GUESS_GAME
-    games->guess.reset();
-#endif
-#if ENABLE_COMMAND_PREDICT
-    games->predict.reset();
+    games->guess = {};
 #endif
     // The next game tick restores the command layout after a cancel or terminal event.
     if (flow.isMinigame()) flow.enter(AppStage::MinigameExit);

@@ -56,21 +56,8 @@ Game::Game(Pet &petRef, PetStorage &petStorageRef, Renderer &rendererRef, AssetR
       ,
       appearanceSelection(std::make_unique<AppearanceSelectionController>(renderer, resources, appearanceLoader, *layout))
 #endif
-#if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
-      , games(new Minigames{
-#if ENABLE_COMMAND_PREDICT
-            PredictGame(*animations),
-#endif
-#if ENABLE_GUESS_GAME
-            GuessItemGame(*animations, *petBehaviorRuntime, static_cast<MinigameOutcomeHost &>(*this)),
-#endif
-#if ENABLE_CAPTURE_GAME
-            {},
-#endif
-#if ENABLE_INSTRUCTION_RESPONSE
-            {},
-#endif
-        })
+#if ENABLE_GUESS_GAME || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
+      , games(std::make_unique<Minigames>())
 #endif
 {
 }
@@ -120,16 +107,12 @@ void Game::loop_game(bool confirmPending)
 #if ENABLE_GUESS_GAME
         if (flow.is(AppStage::Guess))
         {
-            games->guess.update();
-            active = games->guess.isActive();
+            updateGuess();
+            active = games->guess.phase != GuessPhase::Finished;
         }
 #endif
 #if ENABLE_COMMAND_PREDICT
-        if (flow.is(AppStage::Predict))
-        {
-            games->predict.update();
-            active = games->predict.isActive();
-        }
+        if (flow.is(AppStage::Predict)) active = animations->isBusy();
 #endif
 #if ENABLE_CAPTURE_GAME
         if (flow.is(AppStage::Capture)) games->capture.update(confirmPending);
@@ -359,12 +342,6 @@ bool Game::finishCollectionSave(PetSaveResult result)
 }
 #endif
 
-#if ENABLE_GUESS_GAME
-void Game::onGuessOutcomeApplied()
-{
-    settleMutation(Settlement::GuessOutcome);
-}
-#endif
 
 void Game::refreshBaseAnimation()
 {
@@ -721,10 +698,10 @@ void Game::handlePlaybackResult(PlaybackResult playbackResult)
     {
         if (flow.is(AppStage::Predict) || flow.is(AppStage::Instruction)) renderer.showResourceError();
 #if ENABLE_GUESS_GAME
-        if (flow.is(AppStage::Guess)) games->guess.onPlaybackFailed();
+        if (flow.is(AppStage::Guess)) recoverGuessPlayback();
 #endif
 #if ENABLE_COMMAND_PREDICT
-        if (flow.is(AppStage::Predict)) games->predict.onPlaybackFailed();
+        if (flow.is(AppStage::Predict)) animations->cancelAll();
 #endif
         return;
     }

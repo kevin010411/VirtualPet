@@ -53,7 +53,7 @@ char heap_catalog[sizeof(CollectionCatalog)];
 #if ENABLE_APPEARANCE_SELECTION
 char heap_appearance[sizeof(AppearanceSelectionController)];
 #endif
-#if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
+#if ENABLE_GUESS_GAME || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
 char heap_minigame[sizeof(Minigames)];
 #endif
 "@ | Set-Content -LiteralPath $probe -Encoding utf8
