@@ -35,7 +35,7 @@ $sources = @(
     'src/controller/StatusSetSelection.cpp',
     'src/pet/PetSaveController.cpp',
     'src/pet/PetSession.cpp',
-    'src/appearance/AppearanceChangeController.cpp',
+    'src/pet/PetSessionAppearance.cpp',
     'src/pet/Pet.cpp',
     'src/pet/PetBehaviorRuntime.cpp',
     'src/pet/PetBehaviorRuntimeRules.cpp',

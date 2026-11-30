@@ -27,8 +27,7 @@ bool Game::prepare_game()
         return false;
     initialized = false;
     cheatEvolutionPending = false;
-    if (runtimeLoadState == RuntimeLoadState::Failed ||
-        !petSession.prepare())
+    if (!petSession.prepare(runtime, *petBehaviorRuntime))
     {
         enterFatalState();
         return false;
@@ -118,7 +117,7 @@ bool Game::finish_setup_game()
 
 bool Game::resetPet()
 {
-    if (runtimeLoadState != RuntimeLoadState::Ready || flow.is(AppStage::FatalError))
+    if (petSession.state() != PetSession::State::Ready || flow.is(AppStage::FatalError))
         return false;
     const bool wasDead = pet.isDead();
     initialized = false;
@@ -130,7 +129,7 @@ bool Game::resetPet()
     evolution->cancel();
     flow.endEvolution();
     pendingFirstStartCompletion = false;
-    const AppearanceChangeResult resetResult = petSession.reset();
+    const AppearanceChangeResult resetResult = petSession.reset(runtime, *petBehaviorRuntime);
     if (resetResult != AppearanceChangeResult::Applied)
     {
         if (resetResult == AppearanceChangeResult::ConfigurationFailed ||

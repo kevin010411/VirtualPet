@@ -87,7 +87,7 @@ bool Game::settleStatMutation(const PetStatSnapshot &after, uint8_t actionSlot, 
         }
         else target = {};
     }
-    if (ready && !pet.isDead()) ready = appearanceChanges.resolveOutfitUnlocks(activatedTarget);
+    if (ready && !pet.isDead()) ready = petSession.resolveOutfitUnlocks(activatedTarget);
 #if ENABLE_COLLECTION_GAME_EVENTS
     if (ready) ready = recordCollectionGameEvent(resources.sdCard(), runtime.table, pet, previous,
                                                  CollectionGameEvent::StatTransition);

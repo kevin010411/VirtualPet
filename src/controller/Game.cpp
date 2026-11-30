@@ -29,8 +29,6 @@ Game::Game(Pet &petRef, PetStorage &petStorageRef, Renderer &rendererRef, AssetR
                , renderer.debugDisplay()
 #endif
       ),
-      appearanceChanges(pet, petSaves, petStorageRef, resources, appearanceLoader,
-                        static_cast<AppearanceChangeHost &>(*this)),
       animations(std::make_unique<AnimationController>(renderer, resources)),
       evolution(std::make_unique<EvolutionController>(
           pet, *animations, appearanceLoader, resources, static_cast<EvolutionHost &>(*this))),
@@ -39,8 +37,7 @@ Game::Game(Pet &petRef, PetStorage &petStorageRef, Renderer &rendererRef, AssetR
                                                             , runtime.table
 #endif
                                                             )),
-      petSession(pet, petStorageRef, resources, appearanceLoader, runtime,
-                 *petBehaviorRuntime, appearanceChanges, static_cast<PetSessionHost &>(*this)),
+      petSession(pet, petSaves, petStorageRef, resources, appearanceLoader, *this),
       commandExecutor(std::make_unique<CommandExecutor>(
           pet, *animations, *petBehaviorRuntime)),
       commands(std::make_unique<CommandController>()),
@@ -49,7 +46,7 @@ Game::Game(Pet &petRef, PetStorage &petStorageRef, Renderer &rendererRef, AssetR
       , projectMenu(renderer, resources, runtime.table.assetManifest)
 #endif
 #if ENABLE_SHOP
-      , shop(pet, petSaves, appearanceChanges, renderer, resources, runtime.behavior
+      , shop(pet, petSaves, petSession, renderer, resources, runtime.behavior
 #if ENABLE_COLLECTION_GAME_EVENTS
              , runtime.table
 #endif
@@ -172,7 +169,7 @@ void Game::loop_game(bool confirmPending)
         if (enterDeathIfNeeded()) return;
         if (!active)
         {
-            if (!refreshOutfitUnlockMask(false))
+            if (!petSession.refreshUnlockState(false))
                 renderer.showResourceError();
             enterCommand();
             layout->begin();
@@ -286,10 +283,10 @@ bool Game::configureActiveAppearance(uint8_t speciesSlot, uint8_t outfitSlot)
         resources.recordAssetDataErrorResource(errorResource);
         return false;
     }
-    return activateLoadedAppearance(speciesSlot, outfitSlot);
+    return activateLoadedAppearance();
 }
 
-bool Game::activateLoadedAppearance(uint8_t speciesSlot, uint8_t outfitSlot)
+bool Game::activateLoadedAppearance()
 {
     pet.configureDeath(runtime.behavior.deathEnabled, runtime.behavior.deathStatMask);
     if (!resources.configureBundle(runtime.table.assetManifest.bundleId))
@@ -306,7 +303,7 @@ bool Game::activateLoadedAppearance(uint8_t speciesSlot, uint8_t outfitSlot)
     petSaves.configureRuntimeContract(runtime.table);
     petBehaviorRuntime->setPersistence([](void *context, bool settleActionEffects) {
         auto &game = *static_cast<Game *>(context);
-        if (settleActionEffects && !game.pet.isDead() && !game.appearanceChanges.resolveOutfitUnlocks(false))
+        if (settleActionEffects && !game.pet.isDead() && !game.petSession.resolveOutfitUnlocks(false))
             return false;
         if (game.petSaves.saveCollectionProgress(true, true) != PetSaveResult::Persisted)
             return false;
@@ -328,21 +325,12 @@ bool Game::activateLoadedAppearance(uint8_t speciesSlot, uint8_t outfitSlot)
     commands->configure(runtime.buttons, runtime.layout);
     activeIdleButtonsOffset = 0;
     layout->configureRuntimeContract(runtime.layout, runtime.behavior, runtime.table.assetManifest.bundleId);
-    runtimeLoadState = RuntimeLoadState::Ready;
     return true;
-}
-
-bool Game::refreshOutfitUnlockMask(bool initialize, bool persist)
-{
-#if !ENABLE_COLLECTION_CATALOG
-    persist = true;
-#endif
-    return appearanceChanges.refreshUnlockState(initialize, persist);
 }
 
 AppearanceChangeResult Game::enterSpecies(uint8_t speciesSlot, uint8_t entryOutfitSlot)
 {
-    const AppearanceChangeResult result = appearanceChanges.changeSpecies(speciesSlot, entryOutfitSlot);
+    const AppearanceChangeResult result = petSession.changeSpecies(speciesSlot, entryOutfitSlot);
     enterDeathIfNeeded();
     return result;
 }
@@ -421,7 +409,7 @@ void Game::onGuessOutcomeApplied()
 void Game::refreshBaseAnimation()
 {
     animations->setBaseAnimation(petBehaviorRuntime->baseAnimation());
-    if (runtimeLoadState != RuntimeLoadState::Ready || pet.isDead())
+    if (petSession.state() != PetSession::State::Ready || flow.is(AppStage::FatalError) || pet.isDead())
         return;
     const ActivePetState state = petBehaviorRuntime->activePetState();
     const uint32_t offset = runtime.idleButtonOffsets[state.isDefault ? 0 : state.slot + 1];
@@ -447,7 +435,7 @@ bool Game::setStageDaysForCheat(uint32_t value)
     if (isRoundComplete()) return false;
 #endif
     if (pet.isDead()) return false;
-    if (!initialized || runtimeLoadState != RuntimeLoadState::Ready || flow.is(AppStage::FatalError) ||
+    if (!initialized || flow.is(AppStage::FatalError) ||
         evolution->isActive())
         return false;
 
@@ -461,7 +449,7 @@ bool Game::setStageDaysForCheat(uint32_t value)
         pet.setStageDays(previous);
         return false;
     }
-    if (!refreshOutfitUnlockMask(false))
+    if (!petSession.refreshUnlockState(false))
         return false;
     // A one-shot may be playing during the hold. Check the new day as soon as
     // normal command playback is idle, before the next daily change.
@@ -537,7 +525,7 @@ EvolutionResult Game::settleMutation(Settlement source)
 #if !ENABLE_COLLECTION_CATALOG
     if (daily) (void)petSaves.maybeSave();
 #endif
-    if (!refreshOutfitUnlockMask(false, false))
+    if (!petSession.refreshUnlockState(false, !ENABLE_COLLECTION_CATALOG))
     {
         renderer.showResourceError();
         // Instruction still saves committed arithmetic on unlock failure.
@@ -701,7 +689,6 @@ void Game::handleEvolutionResult(EvolutionResult result)
 void Game::enterFatalState()
 {
     initialized = false;
-    runtimeLoadState = RuntimeLoadState::Failed;
     pendingFirstStartCompletion = false;
     cheatEvolutionPending = false;
     cancelForeground();

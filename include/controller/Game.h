@@ -7,7 +7,6 @@
 #include "animation/Animation.h"
 #include "appearance/AppearanceLoader.h"
 #include "appearance/EvolutionController.h"
-#include "appearance/AppearanceChangeController.h"
 #include "pet/PetSaveController.h"
 #include "resources/RuntimeContractLoader.h"
 #include "pet/PetSession.h"
@@ -109,13 +108,6 @@ private:
     enum class ForegroundKey : uint8_t { Previous, Next, Confirm };
     enum class RedrawMode : uint8_t { Deferred, Wake };
 
-    enum class RuntimeLoadState : uint8_t
-    {
-        Unloaded,
-        Ready,
-        Failed,
-    };
-
     static constexpr unsigned long startupSegmentMs = 2000;
 
     Pet &pet;
@@ -126,7 +118,6 @@ private:
     RuntimeContract runtime = {};
     uint32_t activeIdleButtonsOffset = 0;
     PetSaveController petSaves;
-    AppearanceChangeController appearanceChanges;
     std::unique_ptr<AnimationController> animations;
     std::unique_ptr<EvolutionController> evolution;
     std::unique_ptr<PetBehaviorRuntime> petBehaviorRuntime;
@@ -191,10 +182,8 @@ private:
     bool enterDeathIfNeeded(bool = false) { return isDead(); }
     void retryDeathSave() {}
 #endif
-    RuntimeLoadState runtimeLoadState = RuntimeLoadState::Unloaded;
     bool configureActiveAppearance(uint8_t speciesSlot, uint8_t outfitSlot) override;
-    bool activateLoadedAppearance(uint8_t speciesSlot, uint8_t outfitSlot) override;
-    bool refreshOutfitUnlockMask(bool initialize, bool persist = true);
+    bool activateLoadedAppearance() override;
     AppearanceChangeResult enterSpecies(uint8_t speciesSlot, uint8_t entryOutfitSlot) override;
     void refreshBaseAnimation() override;
     PlaybackTickResult tickPlayback(unsigned long now);

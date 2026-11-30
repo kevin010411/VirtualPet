@@ -349,7 +349,7 @@ void Game::handleKey(ForegroundKey key)
             uint8_t species = 0, outfit = 0;
             if (collectionCatalog->takeActivation(species, outfit))
             {
-                const AppearanceChangeResult result = appearanceChanges.applyCollectionTarget(species, outfit);
+                const AppearanceChangeResult result = petSession.changeSpecies(species, outfit, PetSession::SpeciesChange::Collection);
                 if (enterDeathIfNeeded()) return;
                 if (result == AppearanceChangeResult::ConfigurationFailed ||
                     result == AppearanceChangeResult::UnlockFailed ||
@@ -383,7 +383,7 @@ void Game::handleKey(ForegroundKey key)
         if (confirmed)
         {
             const AppearanceChangeResult result =
-                appearanceChanges.applyOutfit(selectedOutfit, requiresUnlock);
+                petSession.applyOutfit(selectedOutfit, requiresUnlock);
             if (enterDeathIfNeeded()) return;
             if (result == AppearanceChangeResult::Applied)
             {

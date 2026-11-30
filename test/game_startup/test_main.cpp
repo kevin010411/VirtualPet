@@ -239,9 +239,10 @@ public:
     }
 };
 
-class ChangeHost : public AppearanceChangeHost
+class ChangeHost : public PetSessionHost
 {
 public:
+    bool activateLoadedAppearance() override { assert(false); return false; }
     bool configureActiveAppearance(uint8_t, uint8_t outfit) override
     {
         scenario->appearanceEvents += 'L';
@@ -257,7 +258,7 @@ public:
     SessionHost(RuntimeContract &configRef, AssetResources &resourcesRef,
                 AnimationController &animationsRef, AppearanceLoader &loaderRef)
         : config(configRef), resources(resourcesRef), animations(animationsRef), loader(loaderRef) {}
-    bool activateLoadedAppearance(uint8_t species, uint8_t outfit) override
+    bool activateLoadedAppearance() override
     {
         if (!resources.configureBundle(config.table.assetManifest.bundleId)) return false;
         loader.configureRuntimeContract(config.table.assetManifest, config.behavior);
@@ -267,7 +268,7 @@ public:
     bool configureActiveAppearance(uint8_t species, uint8_t outfit) override
     {
         return loadRuntimeContract(resources.sdCard(), species, outfit, config) &&
-               activateLoadedAppearance(species, outfit);
+               activateLoadedAppearance();
     }
 private:
     RuntimeContract &config;
@@ -305,12 +306,11 @@ void testPetSession()
         PetBehaviorRuntime runtime(config.behavior, pet, animations, resources);
         PetSaveController saves(pet, storage, resources);
         SessionHost host(config, resources, animations, loader);
-        AppearanceChangeController changes(pet, saves, storage, resources, loader, host);
-        PetSession session(pet, storage, resources, loader, config, runtime, changes, host);
+        PetSession session(pet, saves, storage, resources, loader, host);
         assert(session.state() == PetSession::State::NotPrepared &&
-               session.reset() == AppearanceChangeResult::PetStateRejected);
+               session.reset(config, runtime) == AppearanceChangeResult::PetStateRejected);
         assert(data.initialLoads == 0 && data.saves == 0);
-        assert(session.prepare() && session.state() == PetSession::State::Ready);
+        assert(session.prepare(config, runtime) && session.state() == PetSession::State::Ready);
         const bool restored = mode == 1 || mode == 2 || mode == 5;
         assert(pet.stageDays() == (restored ? 9u : 0u));
         assert(pet.customStat(0) == (restored ? 8 : 2));
@@ -320,7 +320,7 @@ void testPetSession()
         assert(data.discards == (mode == 4 ? 1 : 0));
         const int reloads = data.reloads;
         const int saveCount = data.saves;
-        assert(session.reset() == AppearanceChangeResult::Applied);
+        assert(session.reset(config, runtime) == AppearanceChangeResult::Applied);
         assert(pet.speciesSlot() == 1 && pet.outfitSlot() == 1);
         assert(pet.stageDays() == 0 && pet.customStat(0) == 2);
         assert(pet.persistentState().schemaFingerprint == 123);
@@ -328,7 +328,7 @@ void testPetSession()
         assert(data.lastUnlockInitialize);
         data.reloadSucceeds = false;
         const int messages = data.resourceShows;
-        assert(session.reset() == AppearanceChangeResult::ConfigurationFailed);
+        assert(session.reset(config, runtime) == AppearanceChangeResult::ConfigurationFailed);
         assert(data.resourceShows == messages); // Game owns fatal presentation.
     }
     const PetSession::State expected[] = {
@@ -362,21 +362,20 @@ void testPetSession()
         PetBehaviorRuntime runtime(config.behavior, pet, animations, resources);
         PetSaveController saves(pet, storage, resources);
         SessionHost host(config, resources, animations, loader);
-        AppearanceChangeController changes(pet, saves, storage, resources, loader, host);
-        PetSession session(pet, storage, resources, loader, config, runtime, changes, host);
-        assert(!session.prepare() && session.state() == expected[mode]);
+        PetSession session(pet, saves, storage, resources, loader, host);
+        assert(!session.prepare(config, runtime) && session.state() == expected[mode]);
         assert(session.errorStage() != nullptr &&
-               session.reset() == AppearanceChangeResult::PetStateRejected);
+               session.reset(config, runtime) == AppearanceChangeResult::PetStateRejected);
         const int loads = data.initialLoads;
         if (mode != 3)
         {
-            assert(!session.prepare());
+            assert(!session.prepare(config, runtime));
             assert(data.initialLoads == loads); // Terminal runtime failure.
         }
         else
         {
             data.initialSpecies = 1;
-            assert(session.prepare()); // Pet-state failure remains retryable.
+            assert(session.prepare(config, runtime)); // Pet-state failure remains retryable.
         }
     }
 }
@@ -513,10 +512,10 @@ void testAppearanceChanges()
         FakeAppearanceLoader loader;
         PetSaveController saves(pet, storage, resources);
         ChangeHost host;
-        AppearanceChangeController changes(pet, saves, storage, resources, loader, host);
+        PetSession changes(pet, saves, storage, resources, loader, host);
         const auto result = changes.changeSpecies(2, failure == 1 ? 0 : 1,
-            failure == 5 ? AppearanceChangeController::ContractState::AlreadyActivated
-                         : AppearanceChangeController::ContractState::Reload);
+            failure == 5 ? PetSession::SpeciesChange::Initial
+                         : PetSession::SpeciesChange::Enter);
         const AppearanceChangeResult expected[] = {
             AppearanceChangeResult::ConfigurationFailed, AppearanceChangeResult::PetStateRejected,
             AppearanceChangeResult::UnlockFailed, AppearanceChangeResult::SaveFailed,
@@ -561,7 +560,7 @@ void testAppearanceChanges()
         FakeAppearanceLoader loader;
         PetSaveController saves(pet, storage, resources);
         ChangeHost host;
-        AppearanceChangeController changes(pet, saves, storage, resources, loader, host);
+        PetSession changes(pet, saves, storage, resources, loader, host);
         const auto result = changes.applyOutfit(2, failure < 5);
         const AppearanceChangeResult expected[] = {
             AppearanceChangeResult::ConfigurationFailed, AppearanceChangeResult::UnlockFailed,
@@ -595,7 +594,7 @@ void testUnlockRefreshAndSaveCadence()
     FakeAppearanceLoader loader;
     PetSaveController saves(pet, storage, resources);
     ChangeHost host;
-    AppearanceChangeController changes(pet, saves, storage, resources, loader, host);
+    PetSession changes(pet, saves, storage, resources, loader, host);
     assert(changes.refreshUnlockState(false) && data.saves == 0);
     saves.maybeSave();
     assert(data.saves == 0);

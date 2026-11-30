@@ -7,7 +7,7 @@
 
 class Pet;
 class PetSaveController;
-class AppearanceChangeController;
+class PetSession;
 class AssetResources;
 class Renderer;
 struct PetBehaviorConfig;
@@ -16,7 +16,7 @@ struct RuntimeTableConfig;
 class ShopSession
 {
 public:
-    ShopSession(Pet &pet, PetSaveController &saves, AppearanceChangeController &appearance,
+    ShopSession(Pet &pet, PetSaveController &saves, PetSession &appearance,
                 Renderer &renderer, AssetResources &resources, const PetBehaviorConfig &config
 #if ENABLE_COLLECTION_GAME_EVENTS
                 , const RuntimeTableConfig &collectionSource
@@ -38,7 +38,7 @@ private:
 
     Pet &pet;
     PetSaveController &saves;
-    AppearanceChangeController &appearance;
+    PetSession &appearance;
 #if ENABLE_COLLECTION_GAME_EVENTS
     const RuntimeTableConfig &collectionSource;
 #endif

@@ -2,7 +2,7 @@
 #if ENABLE_SHOP
 
 #include <string.h>
-#include "appearance/AppearanceChangeController.h"
+#include "pet/PetSession.h"
 #include "collection/CollectionGameEvent.h"
 #include "pet/Pet.h"
 #include "pet/PetBehaviorRuntimeRules.h"
@@ -15,7 +15,7 @@ using RuntimeTableInternal::readU16;
 using RuntimeTableInternal::readU32;
 using RuntimeTableInternal::readI64;
 
-ShopSession::ShopSession(Pet &pet, PetSaveController &saves, AppearanceChangeController &appearance,
+ShopSession::ShopSession(Pet &pet, PetSaveController &saves, PetSession &appearance,
                          Renderer &renderer, AssetResources &resources, const PetBehaviorConfig &config
 #if ENABLE_COLLECTION_GAME_EVENTS
                          , const RuntimeTableConfig &collectionSource

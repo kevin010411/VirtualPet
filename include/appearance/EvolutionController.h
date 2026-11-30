@@ -3,7 +3,7 @@
 
 #include "animation/Animation.h"
 #include "appearance/AppearanceLoader.h"
-#include "appearance/AppearanceChangeController.h"
+#include "appearance/AppearanceChangeResult.h"
 
 class AnimationController;
 class Pet;
