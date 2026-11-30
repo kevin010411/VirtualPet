@@ -45,7 +45,10 @@ private:
     const PetBehaviorConfig &config;
     ShopData data;
     ShopSelection selection;
-    ShopView display;
+    Renderer &renderer;
+    ShopPaintCache paintCache;
+
+    ShopView view() { return {renderer, paintCache, data, selection, pet, config}; }
 
     bool buildEntries();
     bool transact(AssetData::AnimationRef &animation);

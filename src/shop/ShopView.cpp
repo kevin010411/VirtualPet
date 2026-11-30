@@ -77,54 +77,17 @@ void drawNumber(Renderer &renderer, DisplayRect rect, uint32_t value)
 
 }
 
-class ShopView::Painter
+bool ShopView::moveConfirmation()
 {
-public:
-    Painter(ShopView &cache, const ShopData &data, const ShopSelection &selection,
-            const Pet &pet, const PetBehaviorConfig &config)
-        : cache(cache), data(data), selection(selection), pet(pet), config(config), renderer(cache.renderer) {}
-
-    bool paint(bool full);
-    bool paintFooter(bool full = false);
-    bool paintConfiguredConfirmation(uint8_t selected, bool buttonsOnly = false);
-
-private:
-    ShopView &cache;
-    const ShopData &data;
-    const ShopSelection &selection;
-    const Pet &pet;
-    const PetBehaviorConfig &config;
-    Renderer &renderer;
-
-    uint16_t frameFor(uint8_t entry) const;
-    uint16_t confirmationFrame() const;
-    bool paintConfirmation(uint16_t frame, uint8_t selected);
-    bool show(uint16_t frame, Rect rect, const Rect *crop = nullptr);
-    bool restoreBrowse(uint16_t frame, Rect dirty);
-    void number(Rect rect, uint32_t value);
-};
-
-bool ShopView::paint(const ShopData &data, const ShopSelection &selection, const Pet &pet,
-                     const PetBehaviorConfig &config, bool full)
-{
-    return Painter(*this, data, selection, pet, config).paint(full);
+    return data.hasConfirmation() ? paintConfiguredConfirmation(true) : paintFooter();
 }
 
-bool ShopView::moveConfirmation(const ShopData &data, const ShopSelection &selection, const Pet &pet,
-                                const PetBehaviorConfig &config)
-{
-    Painter painter(*this, data, selection, pet, config);
-    if (data.hasConfirmation())
-        return painter.paintConfiguredConfirmation(selection.entries[selection.cursor], true);
-    return painter.paintFooter();
-}
-
-bool ShopView::Painter::show(uint16_t frame, Rect rect, const Rect *crop)
+bool ShopView::show(uint16_t frame, Rect rect, const Rect *crop)
 {
     return renderer.ShowDataFrame({0, 0, data.art, 0, frame}, rect.x, rect.y, 12, rect.w, rect.h, crop);
 }
 
-bool ShopView::Painter::restoreBrowse(uint16_t frame, Rect dirty)
+bool ShopView::restoreBrowse(uint16_t frame, Rect dirty)
 {
     if (!data.hasBrowseBands()) return show(frame, screen, &dirty);
     const uint16_t page = frame ? 1 + (frame - firstEntryFrame) / 2 : 0;
@@ -143,12 +106,7 @@ bool ShopView::Painter::restoreBrowse(uint16_t frame, Rect dirty)
     return true;
 }
 
-void ShopView::Painter::number(Rect rect, uint32_t value)
-{
-    drawNumber(renderer, rect, value);
-}
-
-uint16_t ShopView::Painter::frameFor(uint8_t entry) const
+uint16_t ShopView::frameFor(uint8_t entry) const
 {
     const uint16_t slot = entry >= ShopSelection::navigation
         ? data.itemCount + data.productCount + (entry == ShopSelection::exitEntry ? 2 : selection.inventory ? 1 : 0)
@@ -156,17 +114,17 @@ uint16_t ShopView::Painter::frameFor(uint8_t entry) const
     return firstEntryFrame + 2 * slot;
 }
 
-uint16_t ShopView::Painter::confirmationFrame() const
+uint16_t ShopView::confirmationFrame() const
 {
     return firstEntryFrame + 2 * (data.itemCount + data.productCount + 3);
 }
 
-bool ShopView::Painter::paint(bool full)
+bool ShopView::paint(bool full)
 {
-    const uint8_t selected = selection.entries[selection.cursor];
+    const uint8_t selected = selection.selected();
     if (data.hasConfirmation() && selection.view == View::Confirm)
     {
-        if (!paintConfiguredConfirmation(selected)) return false;
+        if (!paintConfiguredConfirmation()) return false;
         cache.paintedView = View::Confirm;
         return true;
     }
@@ -215,23 +173,19 @@ bool ShopView::Painter::paint(bool full)
             if (!full && key == cache.paintedRows[cell] && (!frame || !dirty.overlaps(rect))) continue;
             if (frame)
             {
-                if (data.styledBrowse)
-                {
-                    const uint16_t styledFrame = confirmationFrame() + 1 + receiptCount + frame - firstEntryFrame;
-                    if (!show(styledFrame + (index == selection.cursor), rect)) return false;
-                }
-                else
-                {
-                    if (!show(frame, rect)) return false;
-                    if (index == selection.cursor) renderer.pixelDisplay().drawRect(rect.x, rect.y, rect.w, rect.h, 0x8758);
-                }
+                const bool selectedCell = index == selection.cursor;
+                const uint16_t rowFrame = data.styledBrowse
+                    ? confirmationFrame() + 1 + receiptCount + frame - firstEntryFrame + selectedCell : frame;
+                if (!show(rowFrame, rect)) return false;
+                if (selectedCell && !data.styledBrowse)
+                    renderer.pixelDisplay().drawRect(rect.x, rect.y, rect.w, rect.h, 0x8758);
             }
             else if (!full && !restoreBrowse(0, rect)) return false;
             cache.paintedRows[cell] = key;
             walletDirty |= rect.overlaps(data.walletRect);
         }
     }
-    if (walletDirty) number(data.walletRect, balance);
+    if (walletDirty) drawNumber(renderer, data.walletRect, balance);
     if (hasQuantity)
     {
         uint8_t slot = selected;
@@ -244,7 +198,7 @@ bool ShopView::Painter::paint(bool full)
         }
         const uint16_t quantity = pet.persistentState().shopQuantities[slot];
         if (full || !cache.paintedHasQuantity || quantity != cache.paintedQuantity || dirty.overlaps(data.quantityRect) ||
-            (walletDirty && data.walletRect.overlaps(data.quantityRect))) number(data.quantityRect, quantity);
+            (walletDirty && data.walletRect.overlaps(data.quantityRect))) drawNumber(renderer, data.quantityRect, quantity);
         cache.paintedQuantity = quantity;
     }
     if (selection.view == View::Confirm)
@@ -263,44 +217,39 @@ bool ShopView::Painter::paint(bool full)
     return paintFooter(full);
 }
 
-bool ShopView::Painter::paintConfirmation(uint16_t frame, uint8_t selected)
+bool ShopView::paintConfirmation(uint16_t frame, uint8_t selected)
 {
     ShopData::File file;
     uint8_t row[ShopData::itemSize];
     if (!data.open(file) || !(selection.inventory ? data.item(file, selected, row) : data.product(file, selected, row))) return false;
     if (!show(frame + 1, {0, 88, 128, 16}) ||
         !show(selection.inventory ? 15 : 14, {0, 104, 128, 16})) return false;
-    number({0, 120, 60, 16}, selection.inventory ? pet.persistentState().shopQuantities[selected] : readU32(row));
-    number({68, 120, 60, 16}, readU16(row + 4));
+    drawNumber(renderer, {0, 120, 60, 16}, selection.inventory ? pet.persistentState().shopQuantities[selected] : readU32(row));
+    drawNumber(renderer, {68, 120, 60, 16}, readU16(row + 4));
     return true;
 }
 
-bool ShopView::Painter::paintConfiguredConfirmation(uint8_t selected, bool buttonsOnly)
+bool ShopView::paintConfiguredConfirmation(bool buttonsOnly)
 {
+    const uint8_t selected = selection.selected();
     const uint16_t background = confirmationFrame();
     ShopData::File file;
     if (!data.open(file)) return false;
 
-    ShopConfirmationValues values{};
-    ShopConfirmationNotice notice = ShopConfirmationNotice::None;
+    ShopPurchase purchase{};
     if (selection.inventory)
-        values.owned = pet.persistentState().shopQuantities[selected];
-    else
-    {
-        uint8_t offer[ShopData::productSize], row[ShopData::itemSize];
-        if (!data.product(file, selected, offer) || !data.item(file, offer[6], row)) return false;
-        values = {readU32(offer), readU16(offer + 4), pet.persistentState().shopQuantities[offer[6]]};
-        notice = shopPurchaseNotice(pet, config.stats[data.wallet].minValue, offer, row, values.owned, pet.customStat(data.wallet));
-    }
+        purchase.owned = pet.persistentState().shopQuantities[selected];
+    else if (!readShopPurchase(data, file, selected, pet, config.stats[data.wallet].minValue, purchase))
+        return false;
 
     const uint16_t entry = selection.inventory ? selected : data.itemCount + selected;
-    if (drawShopConfirmation(file, data.confirmationAddress(), entry, selection.cancel, values, notice, renderer,
+    if (drawShopConfirmation(file, data.confirmationAddress(), entry, selection.cancel, purchase, purchase.notice, renderer,
                              {0, 0, data.art, 0, background}, buttonsOnly)) return true;
     data.recordError();
     return false;
 }
 
-bool ShopView::Painter::paintFooter(bool full)
+bool ShopView::paintFooter(bool full)
 {
     Footer footer = Footer::Browse;
     if (selection.view == View::Confirm)

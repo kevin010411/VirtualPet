@@ -3,8 +3,13 @@
 #include "shop/ShopConfirmation.h"
 
 class Pet;
+class ShopData;
 
-ShopConfirmationNotice shopUnlockNotice(const Pet &pet, const uint8_t *offer);
-ShopConfirmationNotice shopPurchaseNotice(const Pet &pet, uint32_t minimumBalance,
-                                          const uint8_t *offer, const uint8_t *item,
-                                          uint16_t owned, uint32_t balance);
+struct ShopPurchase : ShopConfirmationValues
+{
+    uint8_t item;
+    ShopConfirmationNotice notice;
+};
+
+bool readShopPurchase(const ShopData &data, SdBaseFile &file, uint8_t product,
+                      const Pet &pet, uint32_t minimumBalance, ShopPurchase &purchase);
