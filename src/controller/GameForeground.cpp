@@ -610,7 +610,7 @@ void Game::enterCommandForeground(CommandBinding command)
         petClock.pause(latestRtcSeconds);
         resetMinigames();
         animations->cancelAll();
-        games->instruction.start(renderer, resources, runtime.instruction, runtime.playback, training);
+        games->instruction.startScreen(runtime.instruction, training);
         flow.enter(AppStage::Instruction);
         return;
     }

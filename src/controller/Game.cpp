@@ -118,7 +118,7 @@ void Game::loop_game(bool confirmPending)
         if (flow.is(AppStage::Capture)) games->capture.update(confirmPending);
 #endif
 #if ENABLE_INSTRUCTION_RESPONSE
-        if (flow.is(AppStage::Instruction)) games->instruction.update();
+        if (flow.is(AppStage::Instruction)) games->instruction.updateScreen(renderer, resources, runtime);
 #endif
         cheatEvolutionPending |= pet.stageDays() != previousDays;
 #if ENABLE_CAPTURE_GAME
@@ -127,12 +127,11 @@ void Game::loop_game(bool confirmPending)
 #if ENABLE_INSTRUCTION_RESPONSE
         uint32_t instructionMask = 0;
         uint8_t instructionCount = 0;
-        TrainingMode trainingMode = TrainingMode::None;
-        if (flow.is(AppStage::Instruction) && games->instruction.consumeCompletion(instructionMask, instructionCount, trainingMode))
+        if (flow.is(AppStage::Instruction) && games->instruction.consumeCompletion(instructionMask, instructionCount))
         {
             const uint32_t previousDays = pet.stageDays();
             // Consume before commit/save: a failed disk write must never replay arithmetic.
-            if (!petBehaviorRuntime->applyInstructionResults(runtime.instruction, instructionMask, instructionCount, trainingMode))
+            if (!petBehaviorRuntime->applyInstructionResults(runtime.instruction, instructionMask, instructionCount, games->instruction.trainingMode()))
                 renderer.showResourceError("pet state");
             else
             {

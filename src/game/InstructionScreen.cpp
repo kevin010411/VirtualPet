@@ -1,66 +1,54 @@
-#include "animation/RuntimePlaybackConfig.h"
-#include "game/InstructionPresentation.h"
+#include "game/InstructionResponse.h"
 #if ENABLE_INSTRUCTION_RESPONSE
 #include "resources/AssetResources.h"
 #include "display/Renderer.h"
-#include "game/InstructionRuntimeSettings.h"
+#include "resources/RuntimeContract.h"
 #include "common/FirmwareRandom.h"
 
-void InstructionPresentation::start(Renderer &renderer, AssetResources &resources, const InstructionRuntimeSettings &config,
-                                    const RuntimePlaybackConfig &playback, const TrainingRuntimeCourse *training)
+void InstructionResponse::startScreen([[maybe_unused]] const InstructionRuntimeSettings &config, [[maybe_unused]] const TrainingRuntimeCourse *course)
 {
-    instructionRenderer = &renderer;
-#if ENABLE_LEGACY_INSTRUCTION_RESPONSE
-    instructionPlayback = &playback;
-    instructionConfig = &config;
-#else
-    (void)playback;
-    (void)config;
-#endif
 #if ENABLE_TRAINING_COURSES
-    activeTraining = training;
-    if (activeTraining != nullptr)
+    if (course)
     {
-        startCourse(activeTraining->settings, FirmwareRandom::belowWide);
+        activeCourse = course;
+        startCourse(course->settings, FirmwareRandom::belowWide);
         return;
     }
-#else
-    (void)training;
 #endif
 #if ENABLE_LEGACY_INSTRUCTION_RESPONSE
-    instructionResources = &resources;
-    drawnPhase = InstructionResponse::Phase::Idle;
+    drawnPhase = Phase::Idle;
     auto settings = config.instructionSettings;
     settings.feedbackMs = 500;
-    InstructionResponse::start(settings, FirmwareRandom::belowWide);
-#else
-    (void)resources;
+    start(settings, FirmwareRandom::belowWide);
 #endif
 }
 
-void InstructionPresentation::update()
+void InstructionResponse::updateScreen(Renderer &renderer, [[maybe_unused]] AssetResources &assets, [[maybe_unused]] const RuntimeContract &runtime)
 {
-    InstructionResponse::update(millis());
+    update(millis());
     if (!active()) return;
-    bool drawn = true;
 #if ENABLE_TRAINING_COURSES
-    if (activeTraining != nullptr) drawn = !redraw || renderCourse();
-#endif
-#if ENABLE_LEGACY_INSTRUCTION_RESPONSE
-    if (trainingMode() == TrainingMode::None) drawn = render();
-#endif
-    if (!drawn)
+    if (trainingMode() != TrainingMode::None)
     {
-        cancel();
-        instructionRenderer->showResourceError();
+        if (!redraw || renderCourse(renderer)) return;
     }
+    else
+#endif
+    {
+#if ENABLE_LEGACY_INSTRUCTION_RESPONSE
+        if (renderClassic(renderer, assets, runtime)) return;
+#else
+        return;
+#endif
+    }
+    cancel();
+    renderer.showResourceError();
 }
 
 #if ENABLE_TRAINING_COURSES
-bool InstructionPresentation::renderCourse()
+bool InstructionResponse::renderCourse(Renderer &renderer)
 {
-    Renderer &renderer = *instructionRenderer;
-    const auto &settings = activeTraining->settings;
+    const auto &settings = activeCourse->settings;
     const bool answerArtwork = settings.hasAnswerArtwork();
     if (phase() == Phase::Result)
         renderer.showTrainingResult(score, completedRounds(), score >= settings.passScore);
@@ -68,7 +56,7 @@ bool InstructionPresentation::renderCourse()
         renderer.showInstructionFeedback(correct());
     else
     {
-        if (!renderer.ShowAnimationFrame(activeTraining->frames, 0, frame + 1,
+        if (!renderer.ShowAnimationFrame(activeCourse->frames, 0, frame + 1,
                                          0, 0, 12, 128, 160))
             return false;
         if (answerArtwork && (phase() == Phase::Answer || phase() == Phase::Feedback))
@@ -82,7 +70,7 @@ bool InstructionPresentation::renderCourse()
                 const uint8_t patch = cell * kOrderedMemoryAnswerChoices + (choices & 3) + 1;
                 const uint8_t x = settings.customRecall ? settings.recallPositions[cell][0] : 18 + 19 * cell;
                 const uint8_t y = settings.customRecall ? settings.recallPositions[cell][1] : 80;
-                if (!renderer.ShowAnimationFrame(activeTraining->frames, 1, patch,
+                if (!renderer.ShowAnimationFrame(activeCourse->frames, 1, patch,
                                                  x, y, 4, patchSize, patchSize))
                     return false;
                 choices >>= 2;
@@ -96,18 +84,11 @@ bool InstructionPresentation::renderCourse()
 }
 #endif
 
-bool InstructionPresentation::consumeCompletion(uint32_t &mask, uint8_t &count, TrainingMode &mode)
-{
-    mode = trainingMode();
-    return InstructionResponse::consumeCompletion(mask, count);
-}
-
 #if ENABLE_LEGACY_INSTRUCTION_RESPONSE
-bool InstructionPresentation::render()
+bool InstructionResponse::renderClassic(Renderer &renderer, AssetResources &assets, const RuntimeContract &runtime)
 {
     const auto phase = InstructionResponse::phase();
     const uint32_t now = millis();
-    Renderer &renderer = *instructionRenderer;
     const bool changed = drawnPhase != phase &&
         !(drawnPhase == InstructionResponse::Phase::Preparing && phase == InstructionResponse::Phase::Answer);
     const auto feedbackRole = correct() ? FirmwarePlaybackRole::InstructionCorrect :
@@ -121,22 +102,22 @@ bool InstructionPresentation::render()
             renderer.clearInstructionOptions();
             for (uint8_t position = 0; position < 3; ++position)
                 if (!renderer.ShowAnimationFrame(
-                        instructionConfig->instructionOptions[itemAt(position)],
+                        runtime.instruction.instructionOptions[itemAt(position)],
                         0, 1, position * 43, 128, 12, 42, 32))
                     return false;
-            prompt = instructionPlayback->systemAnimations[
+            prompt = runtime.playback.systemAnimations[
                 static_cast<uint8_t>(isNoGo() ? FirmwarePlaybackRole::InstructionNoGo1 : FirmwarePlaybackRole::InstructionPrompt1) + targetItem()];
         }
         else if (phase == InstructionResponse::Phase::Feedback)
         {
             renderer.clearInstructionPromptTop();
             renderer.setAnimationArea(0, 32, 128, 96);
-            prompt = instructionPlayback->systemAnimations[static_cast<uint8_t>(feedbackRole)];
+            prompt = runtime.playback.systemAnimations[static_cast<uint8_t>(feedbackRole)];
         }
         if (prompt.valid())
         {
-            promptVersion = static_cast<uint8_t>(FirmwareRandom::below(instructionResources->versionCountFor(prompt)));
-            frameMs = instructionResources->frameIntervalFor(prompt, promptVersion, 167);
+            const auto promptVersion = static_cast<uint8_t>(FirmwareRandom::below(assets.versionCountFor(prompt)));
+            frameMs = assets.frameIntervalFor(prompt, promptVersion, 167);
             if (phase == InstructionResponse::Phase::Feedback)
                 waitForFeedbackAnimation();
             if (!renderer.setAnimation(prompt, promptVersion, phase == InstructionResponse::Phase::Feedback))
@@ -157,7 +138,7 @@ bool InstructionPresentation::render()
     }
     drawnPhase = phase;
     const bool animated = phase != InstructionResponse::Phase::Feedback ||
-        instructionPlayback->systemAnimations[static_cast<uint8_t>(feedbackRole)].valid();
+        runtime.playback.systemAnimations[static_cast<uint8_t>(feedbackRole)].valid();
     if (animated && static_cast<uint32_t>(now - frameAt) >= frameMs)
     {
         const bool complete = renderer.advanceAnimationFrame();

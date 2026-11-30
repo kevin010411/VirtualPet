@@ -4,12 +4,22 @@
 #include "game/TrainingCourse.h"
 
 #if ENABLE_INSTRUCTION_RESPONSE || ENABLE_TRAINING_COURSES
+class Renderer;
+class AssetResources;
+struct RuntimeContract;
+struct InstructionRuntimeSettings;
+struct TrainingRuntimeCourse;
+
 // Input masks follow screen positions: left=1, centre=2, right=4.
 class InstructionResponse
 {
 public:
     enum class Phase : uint8_t { Idle, Preparing, Prompt, Answer, Feedback, Result, Finished, Cancelled };
     using RandomBelow = uint32_t (*)(uint32_t);
+#if ENABLE_INSTRUCTION_RESPONSE
+    void startScreen(const InstructionRuntimeSettings &settings, const TrainingRuntimeCourse *course);
+    void updateScreen(Renderer &renderer, AssetResources &assets, const RuntimeContract &runtime);
+#endif
 
 #if ENABLE_LEGACY_INSTRUCTION_RESPONSE
     void start(const InstructionResponseSettings &settings, RandomBelow random);
@@ -40,8 +50,6 @@ public:
     bool correct() const { return hit; }
     uint8_t completedRounds() const { return completed; }
 
-protected:
-    uint8_t heldButtons = 7;
     TrainingMode trainingMode() const
     {
 #if ENABLE_TRAINING_COURSES
@@ -51,9 +59,13 @@ protected:
 #endif
     }
 private:
+    uint8_t heldButtons = 7;
     void begin(RandomBelow source);
     void recordAnswer(bool correct);
 #if ENABLE_LEGACY_INSTRUCTION_RESPONSE
+    bool renderClassic(Renderer &renderer, AssetResources &assets, const RuntimeContract &runtime);
+    Phase drawnPhase = Phase::Idle;
+    uint32_t frameAt = 0, frameMs = 167;
     void nextRound();
     void classicInput(uint8_t pressed, uint32_t now);
     void updateClassic(uint32_t now);
@@ -64,6 +76,10 @@ private:
     bool feedbackAnimation = false, feedbackAnimationDone = false;
 #endif
 #if ENABLE_TRAINING_COURSES
+#if ENABLE_INSTRUCTION_RESPONSE
+    bool renderCourse(Renderer &renderer);
+    const TrainingRuntimeCourse *activeCourse = nullptr;
+#endif
     void beginQuestion();
     void enter(Phase next, uint8_t nextFrame, uint16_t duration = 0);
     void answer(bool correct);

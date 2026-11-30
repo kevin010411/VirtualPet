@@ -18,7 +18,7 @@ struct GuessRound
 #include "game/CaptureGame.h"
 #endif
 #if ENABLE_INSTRUCTION_RESPONSE
-#include "game/InstructionPresentation.h"
+#include "game/InstructionResponse.h"
 #endif
 
 struct Minigames
@@ -30,6 +30,6 @@ struct Minigames
     CaptureGame capture;
 #endif
 #if ENABLE_INSTRUCTION_RESPONSE
-    InstructionPresentation instruction;
+    InstructionResponse instruction;
 #endif
 };
