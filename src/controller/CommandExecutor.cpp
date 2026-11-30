@@ -55,109 +55,64 @@ CommandExecutor::CommandExecutor(
 
 CommandResult CommandExecutor::execute(const CommandController &commands)
 {
-    if (!commands.isSlotVisible(commands.selectedSlot()))
-        return {};
-    return execute(commands.currentCommandId(), commands.currentTargetSlot());
+    return execute(commands.selectedCommand());
 }
 
 #if ENABLE_PROJECT_MENUS
 CommandResult CommandExecutor::executeSystemCommand(RuntimeSystemCommandId command)
 {
-    const auto slot = CommandController::systemCommandSlot(command);
-    return execute(slot.id, slot.targetSlot);
+    const auto *binding = findCompiledSystemCommand(command);
+    return binding ? execute(*binding) : CommandResult{};
 }
 
 CommandResult CommandExecutor::executeUserAction(uint8_t actionSlot)
 {
-    return execute(AppCommandId::UserAction, actionSlot);
+    return execute({CommandResultKind::UserAction, actionSlot});
 }
 #endif
 
-CommandResult CommandExecutor::execute(AppCommandId id, uint8_t targetSlot)
+CommandResult CommandExecutor::execute(CommandBinding binding)
 {
     CommandResult result = {};
-    switch (id)
+    result.kind = binding.kind;
+    switch (binding.kind)
     {
-#if ENABLE_PROJECT_MENUS
-    case AppCommandId::Menu:
-        result.kind = CommandResultKind::Menu;
-        result.menuSlot = targetSlot;
-        break;
-#endif
-    case AppCommandId::UserAction:
+    case CommandResultKind::UserAction:
     {
-        const auto action = petBehaviorRuntime.executeAction(targetSlot);
+        const auto action = petBehaviorRuntime.executeAction(binding.parameter);
         if (action == PetBehaviorActionResult::AwaitingCompletion)
             result.kind = CommandResultKind::Playback;
-        else if (action != PetBehaviorActionResult::Rejected && action != PetBehaviorActionResult::ResourceReadFailed)
-            result.kind = CommandResultKind::UserAction;
+        else if (action == PetBehaviorActionResult::Rejected || action == PetBehaviorActionResult::ResourceReadFailed)
+            result.kind = CommandResultKind::None;
         result.resourceError = action == PetBehaviorActionResult::AppliedAnimationMissing ||
             action == PetBehaviorActionResult::ResourceReadFailed;
         break;
     }
-#if ENABLE_INSTRUCTION_RESPONSE
-    case AppCommandId::InstructionResponse:
-        result.kind = CommandResultKind::Instruction;
-        break;
-#endif
-#if ENABLE_LEGACY_INSTRUCTION_RESPONSE
-    case AppCommandId::InstructionResponseGame:
-        result.kind = CommandResultKind::InstructionGame;
-        break;
-#endif
-#if ENABLE_TRAINING_COURSES
-    case AppCommandId::TrainingTiming:
-        result.kind = CommandResultKind::Instruction;
-        result.trainingMode = TrainingMode::Timing;
-        break;
-    case AppCommandId::OrderedMemory:
-        result.kind = CommandResultKind::Instruction;
-        result.trainingMode = TrainingMode::OrderedMemory;
-        break;
-    case AppCommandId::TrainingMatching:
-        result.kind = CommandResultKind::Instruction;
-        result.trainingMode = TrainingMode::Matching;
-        break;
-#endif
-#if ENABLE_SHOP
-    case AppCommandId::Shop:
-        result.kind = CommandResultKind::Shop;
-        break;
-    case AppCommandId::Inventory:
-        result.kind = CommandResultKind::Inventory;
-        break;
-#endif
-#if ENABLE_CAPTURE_GAME
-    case AppCommandId::CaptureGame:
-        result.kind = CommandResultKind::CaptureGame;
-        break;
-#endif
-    case AppCommandId::Status:
+    case CommandResultKind::Status:
         result.kind = CommandResultKind::Playback;
         result.resourceError = !queueStatusSetsAnimation();
         break;
-    case AppCommandId::AdvanceDay:
-        if (manualDays)
-            result.kind = CommandResultKind::AdvanceDay;
+    case CommandResultKind::AdvanceDay:
+        if (!manualDays) result.kind = CommandResultKind::None;
         break;
-#if ENABLE_COLLECTION_CATALOG
-    case AppCommandId::CollectionCatalog:
-        result.kind = CommandResultKind::Collection;
-        break;
-#endif
 #if ENABLE_COMMAND_PREDICT
-    case AppCommandId::Predict:
-        if (PredictGame::canStart(animations)) result.kind = CommandResultKind::Predict;
+    case CommandResultKind::Predict:
+        if (!PredictGame::canStart(animations)) result.kind = CommandResultKind::None;
         break;
 #endif
 #if ENABLE_GUESS_GAME
-    case AppCommandId::GuessGame:
-        if (canPlayGuessItemGame()) result.kind = CommandResultKind::Guess;
+    case CommandResultKind::Guess:
+        if (!canPlayGuessItemGame()) result.kind = CommandResultKind::None;
         break;
 #endif
-#if ENABLE_COMMAND_OUTFIT
-    case AppCommandId::ChangeOutfit:
-        result.kind = CommandResultKind::Outfit;
+#if ENABLE_TRAINING_COURSES
+    case CommandResultKind::Instruction:
+        result.trainingMode = static_cast<TrainingMode>(binding.parameter);
+        break;
+#endif
+#if ENABLE_PROJECT_MENUS
+    case CommandResultKind::Menu:
+        result.menuSlot = binding.parameter;
         break;
 #endif
     default:

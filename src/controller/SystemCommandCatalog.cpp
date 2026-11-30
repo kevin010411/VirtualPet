@@ -1,47 +1,56 @@
 #include "controller/SystemCommandCatalog.h"
+#if ENABLE_TRAINING_COURSES
+#include "game/TrainingCourse.h"
+#endif
 
 namespace
 {
+struct CompiledSystemCommand
+{
+    RuntimeSystemCommandId runtimeId;
+    CommandBinding binding;
+};
+
 constexpr CompiledSystemCommand kCompiledSystemCommands[] = {
 #if ENABLE_INSTRUCTION_RESPONSE
-    {AppCommandId::InstructionResponse, RuntimeSystemCommandId::InstructionResponse},
+    {RuntimeSystemCommandId::InstructionResponse, {CommandResultKind::Instruction, 0}},
 #endif
 #if ENABLE_LEGACY_INSTRUCTION_RESPONSE
-    {AppCommandId::InstructionResponseGame, RuntimeSystemCommandId::InstructionResponseGame},
+    {RuntimeSystemCommandId::InstructionResponseGame, {CommandResultKind::InstructionGame, 0}},
 #endif
 #if ENABLE_TRAINING_COURSES
-    {AppCommandId::TrainingTiming, RuntimeSystemCommandId::TrainingTiming},
-    {AppCommandId::OrderedMemory, RuntimeSystemCommandId::OrderedMemory},
-    {AppCommandId::TrainingMatching, RuntimeSystemCommandId::TrainingMatching},
+    {RuntimeSystemCommandId::TrainingTiming, {CommandResultKind::Instruction, static_cast<uint8_t>(TrainingMode::Timing)}},
+    {RuntimeSystemCommandId::OrderedMemory, {CommandResultKind::Instruction, static_cast<uint8_t>(TrainingMode::OrderedMemory)}},
+    {RuntimeSystemCommandId::TrainingMatching, {CommandResultKind::Instruction, static_cast<uint8_t>(TrainingMode::Matching)}},
 #endif
 #if ENABLE_COMMAND_PREDICT
-    {AppCommandId::Predict, RuntimeSystemCommandId::Predict},
+    {RuntimeSystemCommandId::Predict, {CommandResultKind::Predict, 0}},
 #endif
 #if ENABLE_GUESS_GAME
-    {AppCommandId::GuessGame, RuntimeSystemCommandId::GuessGame},
+    {RuntimeSystemCommandId::GuessGame, {CommandResultKind::Guess, 0}},
 #endif
-    {AppCommandId::Status, RuntimeSystemCommandId::Status},
-    {AppCommandId::AdvanceDay, RuntimeSystemCommandId::AdvanceDay},
+    {RuntimeSystemCommandId::Status, {CommandResultKind::Status, 0}},
+    {RuntimeSystemCommandId::AdvanceDay, {CommandResultKind::AdvanceDay, 0}},
 #if ENABLE_CAPTURE_GAME
-    {AppCommandId::CaptureGame, RuntimeSystemCommandId::CaptureGame},
+    {RuntimeSystemCommandId::CaptureGame, {CommandResultKind::CaptureGame, 0}},
 #endif
 #if ENABLE_COLLECTION_CATALOG
-    {AppCommandId::CollectionCatalog, RuntimeSystemCommandId::CollectionCatalog},
+    {RuntimeSystemCommandId::CollectionCatalog, {CommandResultKind::Collection, 0}},
 #endif
 #if ENABLE_COMMAND_OUTFIT
-    {AppCommandId::ChangeOutfit, RuntimeSystemCommandId::ChangeOutfit},
+    {RuntimeSystemCommandId::ChangeOutfit, {CommandResultKind::Outfit, 0}},
 #endif
 #if ENABLE_SHOP
-    {AppCommandId::Shop, RuntimeSystemCommandId::Shop},
-    {AppCommandId::Inventory, RuntimeSystemCommandId::Inventory},
+    {RuntimeSystemCommandId::Shop, {CommandResultKind::Shop, 0}},
+    {RuntimeSystemCommandId::Inventory, {CommandResultKind::Inventory, 0}},
 #endif
 };
 } // namespace
 
-const CompiledSystemCommand *findCompiledSystemCommand(RuntimeSystemCommandId id)
+const CommandBinding *findCompiledSystemCommand(RuntimeSystemCommandId id)
 {
     for (const CompiledSystemCommand &command : kCompiledSystemCommands)
         if (command.runtimeId == id)
-            return &command;
+            return &command.binding;
     return nullptr;
 }

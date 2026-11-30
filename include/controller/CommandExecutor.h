@@ -15,24 +15,6 @@ struct PetBehaviorConfig;
 struct StatusSetsConfig;
 class PetBehaviorRuntime;
 
-enum class CommandResultKind : uint8_t
-{
-    None,
-    UserAction,
-    Playback,
-    Outfit,
-    Collection,
-    Guess,
-    Predict,
-    Instruction,
-    Shop,
-    Inventory,
-    AdvanceDay,
-    Menu,
-    CaptureGame,
-    InstructionGame,
-};
-
 struct CommandResult
 {
     CommandResultKind kind = CommandResultKind::None;
@@ -66,7 +48,7 @@ private:
     const StatusSetsConfig *statusSets = nullptr;
     uint16_t activeStatMask = 0;
     bool manualDays = false;
-    CommandResult execute(AppCommandId id, uint8_t targetSlot);
+    CommandResult execute(CommandBinding binding);
 #if ENABLE_SEQUENTIAL_STATUS_SET_SELECTION
     uint8_t nextStatusSetIndex = 0;
 #endif
