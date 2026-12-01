@@ -6,6 +6,9 @@
 #include <string.h>
 #include <string>
 
+#define SD_FAT_VERSION 20301
+#define ENABLE_DEDICATED_SPI 1
+
 constexpr uint8_t FILE_READ = 0;
 
 namespace BundleReaderHostSd
@@ -16,6 +19,12 @@ inline size_t openCalls = 0;
 inline std::string lastOpenPath;
 inline size_t readCalls = 0;
 inline size_t liveHandles = 0;
+inline size_t directoryOpens = 0;
+inline size_t liveDirectories = 0;
+inline bool failRelativeOpen = false;
+inline size_t streamStarts = 0;
+inline size_t streamStops = 0;
+inline bool failStreamStop = false;
 inline const uint8_t *shardData = nullptr;
 inline size_t shardSize = 0;
 }
@@ -23,7 +32,9 @@ inline size_t shardSize = 0;
 class File
 {
 public:
-    explicit operator bool() const { return data_ != nullptr; }
+    explicit operator bool() const { return isOpen(); }
+    bool isOpen() const { return data_ != nullptr || directory_; }
+    bool isDir() const { return directory_; }
     int read(void *destination, size_t count)
     {
         ++BundleReaderHostSd::readCalls;
@@ -45,9 +56,16 @@ public:
     uint32_t fileSize() const { return static_cast<uint32_t>(size_); }
     bool open(const char *path, uint8_t)
     {
+        close();
+        if (strcmp(path, "/assets") == 0)
+        {
+            ++BundleReaderHostSd::directoryOpens;
+            ++BundleReaderHostSd::liveDirectories;
+            directory_ = true;
+            return true;
+        }
         ++BundleReaderHostSd::openCalls;
         BundleReaderHostSd::lastOpenPath = path;
-        close();
         if (strcmp(path, "/assets/frames0.data") == 0)
         {
             data_ = BundleReaderHostSd::mountedData;
@@ -62,9 +80,18 @@ public:
         position_ = 0;
         return data_ != nullptr;
     }
+    bool open(File *parent, const char *name, uint8_t flags)
+    {
+        if (!parent->isDir() || BundleReaderHostSd::failRelativeOpen)
+            return false;
+        const std::string path = std::string("/assets/") + name;
+        return open(path.c_str(), flags);
+    }
     void close()
     {
         if (data_) --BundleReaderHostSd::liveHandles;
+        if (directory_) --BundleReaderHostSd::liveDirectories;
+        directory_ = false;
         data_ = nullptr;
         size_ = 0;
         position_ = 0;
@@ -74,6 +101,7 @@ private:
     const uint8_t *data_ = nullptr;
     size_t size_ = 0;
     size_t position_ = 0;
+    bool directory_ = false;
 };
 
 class SdFat
@@ -86,6 +114,30 @@ public:
         BundleReaderHostSd::shardData = nullptr;
         BundleReaderHostSd::shardSize = 0;
     }
+
+    bool hasDedicatedSpi() const { return true; }
+    bool isDedicatedSpi() const { return dedicated_; }
+    bool setDedicatedSpi(bool dedicated)
+    {
+        if (dedicated)
+        {
+            ++BundleReaderHostSd::streamStarts;
+        }
+        else
+        {
+            ++BundleReaderHostSd::streamStops;
+            if (BundleReaderHostSd::failStreamStop)
+            {
+                BundleReaderHostSd::failStreamStop = false;
+                return false;
+            }
+        }
+        dedicated_ = dedicated;
+        return true;
+    }
+
+private:
+    bool dedicated_ = false;
 };
 
 using SdBaseFile = File;

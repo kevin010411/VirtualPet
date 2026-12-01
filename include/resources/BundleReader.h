@@ -93,6 +93,9 @@ class BundleReader
 {
 public:
     explicit BundleReader(SdFat *sd) : sd_(sd) {}
+#if defined(SD_FAT_VERSION)
+    ~BundleReader() { assetDirectory_.close(); }
+#endif
 
     bool configureBundle(const AssetData::BundleId &bundleId);
     bool resolveAnimation(const AssetData::AssetFrameAddress &address,
@@ -102,6 +105,7 @@ public:
     uint16_t animationVersionCount(AssetData::AssetFrameAddress address);
     bool openFrame(const AssetData::AssetFrameAddress &address,
                    AssetData::OpenFrame &frame);
+    SdFat *storage() const { return sd_; }
     void rejectDecodedFrame(const AssetData::AssetFrameAddress &address, uint16_t volume = 0);
     void rejectInvalidLayout(uint8_t layoutId);
 
@@ -122,6 +126,9 @@ private:
     bool recordError(AssetData::BundleError error, uint16_t volume = 0);
 
     SdFat *sd_;
+#if defined(SD_FAT_VERSION)
+    SdBaseFile assetDirectory_;
+#endif
     AssetData::BundleId bundleId_;
     bool bundleConfigured_ = false;
     AssetData::AssetFrameAddress resolvedAddress_ = {};

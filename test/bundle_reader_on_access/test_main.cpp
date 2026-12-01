@@ -87,9 +87,11 @@ bool decodePayload(const AssetData::BundleId &bundleId,
     if (pixelSpi == nullptr)
         pixelSpi = &localSpi;
 #endif
-    return FrameDecoder::showDataFrame(
+    const bool decoded = FrameDecoder::showDataFrame(
         reader, address, &display, readBuffer, sizeof(readBuffer),
         lineBuffer, width * size_t{12}, 0, 0, 12, width, height, pixelSpi);
+    assert(!sd.isDedicatedSpi());
+    return decoded;
 }
 
 void assertVersionCount(AssetResources &resources, const AssetData::AnimationRef &ref,
@@ -116,6 +118,55 @@ void testMaximumVersion(const AssetData::BundleId &bundleId, const std::vector<u
     assert(resources.frameCountFor(ref, 255) == 1);
     assertVersionCount(resources, {0, 0, 2}, 0);
     assert(resources.firstAssetDataError() == AssetData::BundleError::None);
+}
+
+void testAssetDirectoryReuse(const AssetData::BundleId &id, const std::vector<uint8_t> &payload)
+{
+    using namespace BundleReaderHostSd;
+    auto bytes = packForPayload(id, AssetData::kCodecRgb565RunLiteral, payload, 32, 32);
+    SdFat sd(bytes.data(), bytes.size());
+    const auto initialOpens = directoryOpens;
+    const auto initialHandles = liveDirectories;
+    {
+        BundleReader reader(&sd);
+        AssetData::OpenFrame frame;
+        const AssetData::AssetFrameAddress address{0, 0, 1, 0, 0};
+        assert(reader.configureBundle(id));
+        assert(reader.openFrame(address, frame));
+        frame.file.close();
+        assert(reader.openFrame(address, frame));
+        frame.file.close();
+        assert(directoryOpens == initialOpens + 1);
+
+        // A failed relative lookup uses the original absolute path.
+        failRelativeOpen = true;
+        assert(reader.openFrame(address, frame));
+        frame.file.close();
+        failRelativeOpen = false;
+        assert(liveDirectories == initialHandles);
+        assert(lastOpenPath == "/assets/frames0.data");
+
+        assert(reader.openFrame(address, frame));
+        frame.file.close();
+        assert(reader.configureBundle(id));
+        assert(liveDirectories == initialHandles);
+        assert(reader.openFrame(address, frame));
+        frame.file.close();
+    }
+    assert(liveDirectories == initialHandles);
+    assert(liveHandles == 0);
+
+    BundleReader reader(&sd);
+    AssetData::OpenFrame frame;
+    const AssetData::AssetFrameAddress address{0, 0, 1, 0, 0};
+    assert(reader.configureBundle(id));
+    assert(reader.openFrame(address, frame));
+    frame.file.close();
+    bytes[0] = 0;
+    assert(!reader.openFrame(address, frame));
+    assert(reader.firstError() == AssetData::BundleError::InvalidPack);
+    assert(liveDirectories == initialHandles);
+    assert(liveHandles == 0);
 }
 
 void testPixelVolume(const AssetData::BundleId &id, const std::vector<uint8_t> &payload)
@@ -286,6 +337,7 @@ int main(int argc, char **argv)
     }
     assert(decodePayload(bundleId, AssetData::kCodecRgb565RunLiteral, validPayload));
     testMaximumVersion(bundleId, validPayload);
+    testAssetDirectoryReuse(bundleId, validPayload);
     testPixelVolume(bundleId, validPayload);
 #if defined(STM32F103xB)
     std::vector<uint8_t> fullScreenPayload;
@@ -306,6 +358,38 @@ int main(int argc, char **argv)
         assert(pixelSpi.bytes[index] == 0x12);
         assert(pixelSpi.bytes[index + 1] == index / (128 * 2));
     }
+    assert(BundleReaderHostSd::streamStarts == 0 && BundleReaderHostSd::streamStops == 0);
+
+    std::vector<uint8_t> fullScreenLiterals;
+    for (uint16_t row = 0; row < 160; ++row)
+    {
+        fullScreenLiterals.push_back(0x7F);
+        for (uint16_t column = 0; column < 128; ++column)
+        {
+            fullScreenLiterals.push_back(column);
+            fullScreenLiterals.push_back(row);
+        }
+    }
+    SPIClass streamedSpi;
+    assert(decodePayload(bundleId, AssetData::kCodecRgb565RunLiteral,
+                         fullScreenLiterals, &streamedSpi, 128, 160));
+    assert(streamedSpi.bytes.size() == 128 * 160 * 2);
+    for (size_t pixel = 0; pixel < 128 * 160; ++pixel)
+    {
+        assert(streamedSpi.bytes[pixel * 2] == pixel / 128);
+        assert(streamedSpi.bytes[pixel * 2 + 1] == pixel % 128);
+    }
+    assert(BundleReaderHostSd::streamStarts == 1 && BundleReaderHostSd::streamStops == 1);
+
+    BundleReaderHostSd::failStreamStop = true;
+    assert(!decodePayload(bundleId, AssetData::kCodecRgb565RunLiteral,
+                          fullScreenLiterals, nullptr, 128, 160));
+    assert(BundleReaderHostSd::streamStarts == 2 && BundleReaderHostSd::streamStops == 3);
+
+    fullScreenLiterals.pop_back();
+    assert(!decodePayload(bundleId, AssetData::kCodecRgb565RunLiteral,
+                          fullScreenLiterals, nullptr, 128, 160));
+    assert(BundleReaderHostSd::streamStarts == 3 && BundleReaderHostSd::streamStops == 4);
 #endif
 
     std::vector<uint8_t> trailingPayload = validPayload;
@@ -314,6 +398,40 @@ int main(int argc, char **argv)
     assert(!decodePayload(bundleId, AssetData::kCodecRgb565RunLiteral, {0xFF, 0x34}));
     assert(!decodePayload(bundleId, AssetData::kCodecPal8RunLiteral,
                           {0, 0x34, 0x12, 0xFF, 1}));
+
+    std::vector<uint8_t> rgbLiterals;
+    std::vector<uint8_t> expectedWire;
+    for (uint16_t packet = 0; packet < 8; ++packet)
+    {
+        rgbLiterals.push_back(0x7F);
+        for (uint16_t pixel = 0; pixel < 128; ++pixel)
+        {
+            const uint8_t low = static_cast<uint8_t>(pixel * 3 + packet);
+            const uint8_t high = static_cast<uint8_t>(packet * 29 + pixel);
+            rgbLiterals.push_back(low);
+            rgbLiterals.push_back(high);
+            expectedWire.push_back(high);
+            expectedWire.push_back(low);
+        }
+    }
+    SPIClass literalSpi;
+    assert(decodePayload(bundleId, AssetData::kCodecRgb565RunLiteral, rgbLiterals, &literalSpi));
+#if defined(STM32F103xB)
+    assert(literalSpi.bytes == expectedWire);
+#endif
+    rgbLiterals.pop_back();
+    assert(!decodePayload(bundleId, AssetData::kCodecRgb565RunLiteral, rgbLiterals));
+
+    std::vector<uint8_t> indexedLiterals{0, 0x34, 0x12};
+    for (int packet = 0; packet < 8; ++packet)
+    {
+        indexedLiterals.push_back(0x7F);
+        indexedLiterals.insert(indexedLiterals.end(), 128, 0);
+    }
+    assert(decodePayload(bundleId, AssetData::kCodecPal8RunLiteral, indexedLiterals));
+    // The final packet is in a later SD read and uses a one-entry palette.
+    indexedLiterals.back() = 1;
+    assert(!decodePayload(bundleId, AssetData::kCodecPal8RunLiteral, indexedLiterals));
     if (argc == 2)
         testWebFixture(argv[1]);
     return 0;

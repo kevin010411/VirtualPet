@@ -37,6 +37,9 @@ void formatVolumeName(char (&target)[Capacity], const char (&prefix)[PrefixSize]
 
 bool BundleReader::configureBundle(const AssetData::BundleId &bundleId)
 {
+#if defined(SD_FAT_VERSION)
+    assetDirectory_.close();
+#endif
     if (sd_ == nullptr)
     {
         return recordError(AssetData::BundleError::NotConfigured, 0);
@@ -187,7 +190,18 @@ bool BundleReader::openVolume(const AssetData::AssetFrameAddress &address, uint1
     if (!AssetData::isValidFrameAddress(address)) return recordError(AssetData::BundleError::InvalidAddress);
     char path[32];
     formatVolumeName(path, "/assets/frames", shard);
-    if (!file.open(path, FILE_READ)) return recordError(AssetData::BundleError::MissingPack, shard);
+    bool opened = false;
+#if defined(SD_FAT_VERSION)
+    // The read-only directory belongs to the mounted bundle. Each pack
+    // still opens by name and has its header checked on every access.
+    if (!assetDirectory_.isOpen())
+        assetDirectory_.open("/assets", FILE_READ);
+    if (assetDirectory_.isDir())
+        opened = file.open(&assetDirectory_, path + sizeof("/assets/") - 1, FILE_READ);
+    if (!opened)
+        assetDirectory_.close();
+#endif
+    if (!opened && !file.open(path, FILE_READ)) return recordError(AssetData::BundleError::MissingPack, shard);
     const uint32_t size = file.fileSize();
     uint8_t header[kHeader];
     if (readSdAt(file, 0, header, sizeof(header)) && memcmp(header, "VPFRAME4", 8) == 0 &&
@@ -257,6 +271,9 @@ bool BundleReader::recordError(AssetData::BundleError error, uint16_t volume)
     if (firstError_ != AssetData::BundleError::None)
         return false;
 
+#if defined(SD_FAT_VERSION)
+    assetDirectory_.close();
+#endif
     firstError_ = error;
 #if ENABLE_DEBUG
     debugFirstErrorAddress_ = debugAttemptAddress_;
