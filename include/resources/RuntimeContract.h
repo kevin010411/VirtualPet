@@ -1,5 +1,6 @@
 #pragma once
 
+#include <new>
 #include "animation/RuntimePlaybackConfig.h"
 #include "controller/ButtonBindings.h"
 #include "controller/StatusSetContract.h"
@@ -16,6 +17,13 @@
 // The loader populates one set of feature configurations for the active appearance.
 struct RuntimeContract
 {
+    void reset()
+    {
+        // Construct defaults in the caller's storage. Assignment from {} can put a second contract on the stack.
+        this->~RuntimeContract();
+        ::new (this) RuntimeContract{};
+    }
+
     PetBehaviorConfig behavior;
     RuntimeTableConfig table;
     ScreenLayoutConfig layout;

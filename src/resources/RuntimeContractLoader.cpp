@@ -17,7 +17,7 @@ bool load(SdFat *sd, uint8_t species, uint8_t outfit, RuntimeContract &config,
     if (!found || !reader.configureBundle(manifest.bundleId))
     {
         if (found) fallback = "asset data";
-        config = {};
+        config.reset();
         if (selection) *selection = {};
         if (resolved) *resolved = false;
     }

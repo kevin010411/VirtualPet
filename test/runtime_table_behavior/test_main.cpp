@@ -12,6 +12,7 @@
 #include "appearance/SdAppearanceLoader.h"
 #include "pet/PetBehaviorRuntimeRules.h"
 #include "../host_runtime_contract.h"
+#include "resources/detail/DeviceActionRecords.h"
 #include "resources/detail/RuntimeTableReader.h"
 
 namespace AssetData
@@ -97,18 +98,49 @@ bool loadFixtureBytes(const std::vector<uint8_t> &bytes, const AssetData::Runtim
     return loadFixtureRecords(sd, manifest, species, outfit, config);
 }
 
-uint16_t selectFirstOutcome(uint16_t)
-{
-    return 0;
-}
-
-// Replace only Action sections in a real exported v9 bundle. The physical
-// asset/layout records remain the exporter's; these synthetic records exercise
-// all Action modes without introducing an older-format compatibility reader.
 void putFixtureU16(std::vector<uint8_t> &bytes, size_t offset, uint16_t value)
 {
     bytes[offset] = static_cast<uint8_t>(value);
     bytes[offset + 1] = static_cast<uint8_t>(value >> 8);
+}
+
+void testActionAnimationOutsideScope(std::vector<uint8_t> fixture, const AssetData::RuntimeManifest &manifest,
+                                    uint8_t outcomeSlot)
+{
+    using namespace RuntimeTableInternal;
+    SdFat sd(fixture.data(), fixture.size());
+    RuntimeTableFile file;
+    assert(file.open(&sd, manifest));
+    const auto &table = file.table();
+    const auto *outcomes = table.find(DeviceOutcomes);
+    const auto *animations = table.find(Animations);
+    const auto *assets = table.find(AssetRefs);
+    assert(outcomes && animations && assets && outcomeSlot < outcomes->count);
+    const auto referenceOffset = outcomes->offset + outcomeSlot * outcomes->recordSize +
+        offsetof(DeviceActionRecords::Outcome, animationPlayback) + offsetof(AssetData::AnimationRef, animationId);
+    const uint16_t reference = readU16(fixture.data() + referenceOffset);
+    assert(reference < animations->count);
+    const auto *animation = fixture.data() + animations->offset + reference * animations->recordSize;
+    const uint16_t firstAsset = readU16(animation + 4), assetCount = readU16(animation + 6);
+    assert(assetCount > 0 && firstAsset + assetCount <= assets->count);
+    for (uint16_t index = firstAsset; index < firstAsset + assetCount; ++index)
+    {
+        auto *asset = fixture.data() + assets->offset + index * assets->recordSize;
+        asset[2] = 1; // Species-specific binding, retained for a different appearance.
+        asset[3] = 2;
+        asset[4] = 1;
+    }
+    RuntimeContract config = {};
+    assert(loadFixtureBytes(fixture, manifest, 1, 1, config));
+    assert(!config.behavior.actionOutcomes[outcomeSlot].animationPlayback.animation.valid());
+
+    putFixtureU16(fixture, referenceOffset, animations->count);
+    assert(!loadFixtureBytes(fixture, manifest, 1, 1, config));
+}
+
+uint16_t selectFirstOutcome(uint16_t)
+{
+    return 0;
 }
 
 void putFixtureU32(std::vector<uint8_t> &bytes, size_t offset, uint32_t value)
@@ -124,6 +156,9 @@ struct FixtureSection
     std::vector<uint8_t> records;
 };
 
+// Replace only Action sections in a real exported v9 bundle. The physical
+// asset/layout records remain the exporter's; these synthetic records exercise
+// all Action modes without introducing an older-format compatibility reader.
 std::vector<uint8_t> actionModesFixture(const std::vector<uint8_t> &base)
 {
     std::vector<FixtureSection> sections;
@@ -1016,6 +1051,7 @@ int main(int argc, char **argv)
     const auto &animatedOutcome = config.behavior.actionOutcomes[config.behavior.actions[2].firstOutcome + 1];
     assert(animatedOutcome.animationPlayback.animation.valid());
     assert(animatedOutcome.animationPlayback.playbackCount == 3);
+    testActionAnimationOutsideScope(optional, optionalManifest, config.behavior.actions[2].firstOutcome + 1);
     // Backend layout tests own geometry, source and uniqueness validation.
     // The reader still rejects rule ranges beyond storage, capacity and missing sections.
     const bool expectedAcceptance[] = {true, true, true, false, true, false, false};

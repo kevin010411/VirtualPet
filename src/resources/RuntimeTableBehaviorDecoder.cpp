@@ -21,7 +21,8 @@ struct ScopedAnimations
 
     bool resolve(uint16_t reference, AssetData::AnimationRef &animation) const
     {
-        return resolveAnimation(source, assets, animations, reference, scope, animation);
+        // Global action rows include animations exported for other appearances.
+        return resolveAnimation(source, assets, animations, reference, scope, animation) != AnimationResolution::Failed;
     }
 };
 

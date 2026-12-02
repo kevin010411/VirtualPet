@@ -143,40 +143,40 @@ bool readRuntimeManifest(const Source &source, AssetData::RuntimeManifest &manif
     return false;
 }
 
-bool resolveAnimation(const Source &source,
-                      const Section &assets,
-                      const Section &animations,
-                      uint16_t animationRef,
-                      const ActiveAssetScope &scope,
-                      AssetData::AnimationRef &resolved)
+AnimationResolution resolveAnimation(const Source &source,
+                                     const Section &assets,
+                                     const Section &animations,
+                                     uint16_t animationRef,
+                                     const ActiveAssetScope &scope,
+                                     AssetData::AnimationRef &resolved)
 {
     resolved = {};
     if (animationRef == kNone16 || animationRef >= animations.count)
-        return false;
+        return AnimationResolution::Failed;
     uint8_t animation[8] = {};
     if (!readRecord(source, animations, animationRef, animation))
-        return false;
+        return AnimationResolution::Failed;
     const uint16_t runtimeId = readU16(animation + 2);
     const uint16_t firstAsset = readU16(animation + 4);
     const uint16_t assetCount = readU16(animation + 6);
-    if (runtimeId == 0 || runtimeId > AssetData::kMaxRuntimeAnimationId ||
+    if (runtimeId == 0 || runtimeId > AssetData::kMaxRuntimeAnimationId || assetCount == 0 ||
         static_cast<uint32_t>(firstAsset) + assetCount > assets.count)
-        return false;
+        return AnimationResolution::Failed;
     for (uint16_t offset = 0; offset < assetCount; ++offset)
     {
         uint8_t asset[12] = {};
         if (!readRecord(source, assets, static_cast<uint16_t>(firstAsset + offset), asset))
-            return false;
+            return AnimationResolution::Failed;
         if (asset[2] == 2 ||
             (asset[2] == 1 && asset[3] == scope.speciesSlot && asset[4] == scope.outfitSlot))
         {
             resolved.speciesSlot = asset[2] == 2 ? 0 : asset[3];
             resolved.outfitSlot = asset[2] == 2 ? 0 : asset[4];
             resolved.animationId = runtimeId;
-            return resolved.valid();
+            return resolved.valid() ? AnimationResolution::Resolved : AnimationResolution::Failed;
         }
     }
-    return false;
+    return AnimationResolution::OutOfScope;
 }
 
 bool resolveAssetReference(const Source &source, const Section &assets,

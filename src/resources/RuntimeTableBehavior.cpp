@@ -18,7 +18,7 @@ bool loadCompleteRuntimeTable(SdFat *sd,
     // Keep one configuration on memory-constrained targets. Runtime-contract
     // failures are fatal to the session, so decode into the caller-owned buffer
     // instead of retaining a second configuration on the startup stack.
-    config = {};
+    config.reset();
     if (initialAppearance != nullptr)
         *initialAppearance = {};
     if (initialAppearanceResolved != nullptr)

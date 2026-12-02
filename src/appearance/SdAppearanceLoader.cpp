@@ -121,7 +121,7 @@ bool resolveAppearanceAnimation(const RuntimeTable &table, BundleReader &reader,
                                 AssetData::AnimationRef &animation, AssetData::AnimationRecord *metadata = nullptr)
 {
     return resolveAnimation(table.source, *table.find(AssetRefs), *table.find(Animations),
-                            reference, scope, animation) &&
+                            reference, scope, animation) == AnimationResolution::Resolved &&
            AssetData::animationReferenceExists(reader, animation, 0, metadata);
 }
 

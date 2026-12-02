@@ -105,9 +105,11 @@ bool readRuntimeTable(const Source &source,
 // record must hold the validated section's recordSize bytes.
 bool readRecord(const Source &source, const Section &section,
                 uint16_t index, uint8_t *record);
-bool resolveAnimation(const Source &source, const Section &assets,
-                      const Section &animations, uint16_t animationRef,
-                      const ActiveAssetScope &scope, AssetData::AnimationRef &resolved);
+enum class AnimationResolution : uint8_t { Resolved, OutOfScope, Failed };
+
+AnimationResolution resolveAnimation(const Source &source, const Section &assets,
+                                     const Section &animations, uint16_t animationRef,
+                                     const ActiveAssetScope &scope, AssetData::AnimationRef &resolved);
 bool resolveAssetReference(const Source &source, const Section &assets,
                            uint16_t reference, AssetData::AnimationRef &resolved);
 } // namespace RuntimeTableInternal
