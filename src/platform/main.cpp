@@ -392,18 +392,11 @@ void onConfirmButton()
   noteInteraction();
 }
 
-#if ENABLE_PROJECT_MENUS || ENABLE_CAPTURE_GAME
 void onConfirmHold()
 {
-#if ENABLE_CAPTURE_GAME
-  if (game.isCaptureActive()) game.OnCaptureCancel();
-#endif
-#if ENABLE_PROJECT_MENUS
-  if (game.isProjectMenuActive()) game.OnProjectMenuBack();
-#endif
+  game.OnReturnHome();
   noteInteraction();
 }
-#endif
 
 static void beginTftReset()
 {
@@ -666,7 +659,13 @@ void loop()
         uint8_t held = 0, pressed = 0; uint32_t timestamp = 0;
         for (uint8_t edge = 0; edge < 3; ++edge)
         {
-          buttons.instructionSample(held, pressed, timestamp);
+          if (buttons.instructionSample(held, pressed, timestamp))
+          {
+            onConfirmHold();
+            buttons.clearFlags();
+            captured = false;
+            break;
+          }
           game.instructionInput(held, pressed, timestamp);
         }
         game.instructionPending(buttons.instructionPending(), buttons.instructionPendingAt(), buttons.instructionRawMask());
@@ -676,13 +675,7 @@ void loop()
       {
         if (captured) { buttons.clearFlags(); captured = false; }
 #endif
-        ButtonCallback holdAction = nullptr;
-#if ENABLE_CAPTURE_GAME
-        if (game.isCaptureActive()) holdAction = onConfirmHold;
-#endif
-#if ENABLE_PROJECT_MENUS
-        if (game.isProjectMenuActive()) holdAction = onConfirmHold;
-#endif
+        const ButtonCallback holdAction = game.canReturnHome() ? onConfirmHold : nullptr;
         buttonEvent = buttons.update(onPreviousButton, onNextButton, onConfirmButton, playButtonBeep, holdAction);
 #if ENABLE_INSTRUCTION_RESPONSE
       }

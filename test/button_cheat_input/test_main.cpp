@@ -16,10 +16,8 @@ void previous() { ++shorts[0]; }
 void next() { ++shorts[1]; }
 void confirm() { ++shorts[2]; }
 void beep() { ++beeps; }
-#if ENABLE_PROJECT_MENUS || ENABLE_CAPTURE_GAME
 static int backs = 0;
 void back() { ++backs; }
-#endif
 
 static CheatButtonEvent tick(ButtonInput &input, unsigned long ms = 1)
 {
@@ -113,51 +111,54 @@ int main()
     assert(tick(input) == CheatButtonEvent::Exited);
     assert(shorts[0] == previousBefore + 1);
 
-#if ENABLE_PROJECT_MENUS || ENABLE_CAPTURE_GAME
-    const auto menuTick = [&](unsigned long ms)
+    const auto foregroundTick = [&](unsigned long ms)
     {
         clockMs += ms;
         assert(input.update(previous, next, confirm, beep, back) == CheatButtonEvent::None);
     };
-    const int beforeMenu = shorts[2];
+    const int beforeForeground = shorts[2];
     pins[2] = LOW;
-    menuTick(251);
-    menuTick(1999);
-    assert(shorts[2] == beforeMenu && backs == 0);
-    menuTick(1);
-    menuTick(2000);
+    foregroundTick(251);
+    foregroundTick(1999);
+    assert(shorts[2] == beforeForeground && backs == 0);
+    foregroundTick(1);
+    foregroundTick(2000);
     pins[2] = HIGH;
-    menuTick(1);
-    assert(shorts[2] == beforeMenu && backs == 1);
+    foregroundTick(1);
+    assert(shorts[2] == beforeForeground && backs == 1);
 
     pins[2] = LOW;
-    menuTick(251);
-    assert(shorts[2] == beforeMenu);
+    foregroundTick(251);
+    assert(shorts[2] == beforeForeground);
     pins[2] = HIGH;
-    menuTick(100);
-    assert(shorts[2] == beforeMenu + 1 && backs == 1);
+    foregroundTick(100);
+    assert(shorts[2] == beforeForeground + 1 && backs == 1);
 
     pins[2] = LOW;
     tick(input, 251); // Opens the menu through the normal on-press path.
-    menuTick(2000);
+    foregroundTick(2000);
     pins[2] = HIGH;
-    menuTick(1);
-    assert(shorts[2] == beforeMenu + 2 && backs == 1);
-#if ENABLE_CAPTURE_GAME
-    pins[1] = LOW;
-    menuTick(251);
-    pins[1] = HIGH;
-    menuTick(1);
+    foregroundTick(1);
+    assert(shorts[2] == beforeForeground + 2 && backs == 1);
+
     pins[2] = LOW;
-    menuTick(1); // Hold during the prior short press's cooldown.
+    foregroundTick(251);
+    tick(input, 500); // The screen ends while the key is down.
+    releaseAll(input);
+    assert(shorts[2] == beforeForeground + 2 && backs == 1);
+
+    pins[1] = LOW;
+    foregroundTick(251);
+    pins[1] = HIGH;
+    foregroundTick(1);
+    pins[2] = LOW;
+    foregroundTick(1); // Hold during the prior short press's cooldown.
     assert(input.confirmHoldPending());
-    menuTick(1999);
+    foregroundTick(1999);
     assert(input.confirmHoldPending() && backs == 1);
-    menuTick(1);
+    foregroundTick(1);
     assert(!input.confirmHoldPending() && backs == 2);
     pins[2] = HIGH;
-    menuTick(1);
-    assert(shorts[2] == beforeMenu + 2);
-#endif
-#endif
+    foregroundTick(1);
+    assert(shorts[2] == beforeForeground + 2);
 }

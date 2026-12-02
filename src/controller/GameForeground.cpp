@@ -197,12 +197,38 @@ bool Game::isCaptureActive() const
 {
     return flow.is(AppStage::Capture) && games->capture.active();
 }
-
-void Game::OnCaptureCancel()
-{
-    if (isCaptureActive()) resetMinigames();
-}
 #endif
+
+bool Game::canReturnHome() const
+{
+    if (!initialized || pet.isDead() || isRoundComplete() ||
+        flow.is(AppStage::Battery) || flow.is(AppStage::FatalError)) return false;
+    return !flow.is(AppStage::Command) || animations->hasFinitePlayback() || hasQueuedStatEvents();
+}
+
+void Game::OnReturnHome()
+{
+    if (!canReturnHome()) return;
+    const bool wasStartup = flow.is(AppStage::Startup);
+    const bool wasMinigame = flow.isMinigame();
+    if (evolutionPhase == EvolutionPhase::Source)
+    {
+        // Skip the remaining visuals after saving the pending species change.
+        handleEvolutionResult(commitEvolution(false));
+        if (!initialized || pet.isDead()) return;
+    }
+#if ENABLE_SHOP
+    cheatEvolutionPending |= shopEvolutionPending;
+#endif
+    cancelForeground();
+    if (wasStartup)
+        completeFirstStartIfReady({PlaybackResult::Accepted, FirmwarePlaybackRole::FirstStart});
+    if (wasMinigame && !petSession.refreshUnlockState(false))
+        renderer.showResourceError();
+    refreshBaseAnimation();
+    requestFullRedraw();
+    synchronizePlaybackClock();
+}
 
 void Game::stopPlaybackForSleep()
 {
@@ -450,15 +476,6 @@ void Game::confirmProjectMenu()
         const auto *command = findCompiledSystemCommand(static_cast<RuntimeSystemCommandId>(entry.target));
         executeCommand(command ? *command : CommandBinding{});
     }
-}
-
-void Game::OnProjectMenuBack()
-{
-    if (!isProjectMenuActive()) return;
-    if (!projectMenu.back())
-        enterRuntimeFatal();
-    else if (!projectMenu.active())
-        leaveStaticForeground(true);
 }
 
 #endif

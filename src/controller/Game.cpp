@@ -378,7 +378,7 @@ bool Game::setStageDaysForCheat(uint32_t value)
         return false;
 
 #if ENABLE_CAPTURE_GAME
-    OnCaptureCancel();
+    if (isCaptureActive()) resetMinigames();
 #endif
     const uint32_t previous = pet.stageDays();
     pet.setStageDays(value);

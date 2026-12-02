@@ -40,7 +40,7 @@ bool Game::playEvolution(AssetData::AnimationRef reference, uint8_t count)
     return animations->replace(AnimationSequence(&segment, 1)) == PlaybackResult::Accepted;
 }
 
-Game::EvolutionResult Game::commitEvolution()
+Game::EvolutionResult Game::commitEvolution(bool playTarget)
 {
     const auto result = evolutionFromAction
         ? commitPendingSpecies(evolutionTarget.speciesSlot, evolutionTarget.outfitSlot)
@@ -52,7 +52,7 @@ Game::EvolutionResult Game::commitEvolution()
             ? EvolutionResult::FatalFailure : EvolutionResult::Failed;
     }
     // Entry may cancel evolution on death. Only an active source has a next segment.
-    if (evolutionPhase == EvolutionPhase::Source && evolutionTarget.targetEvolutionAnimation.valid())
+    if (playTarget && evolutionPhase == EvolutionPhase::Source && evolutionTarget.targetEvolutionAnimation.valid())
     {
         if (playEvolution(evolutionTarget.targetEvolutionAnimation, evolutionTarget.targetEvolutionPlaybackCount))
         {

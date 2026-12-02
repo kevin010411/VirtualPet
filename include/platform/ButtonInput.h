@@ -17,8 +17,8 @@ public:
     ButtonInput(int previousPin, int nextPin, int confirmPin, unsigned long cooldownMs = 250);
     void begin();
 #if ENABLE_INSTRUCTION_RESPONSE
-    void instructionSample(uint8_t &held, uint8_t &pressed, uint32_t &timestamp);
-    bool instructionPending() const { return instructionObserved != instructionStable; }
+    bool instructionSample(uint8_t &held, uint8_t &pressed, uint32_t &timestamp);
+    bool instructionPending() const { return instructionConfirmPending || instructionObserved != instructionStable; }
     uint32_t instructionPendingAt() const;
     uint8_t instructionRawMask() const { return instructionObserved; }
 #endif
@@ -26,9 +26,7 @@ public:
     bool takeDeathPress();
     bool isHeld() const { return readMask() != 0; }
     bool isDebouncedHeld() const { return stableMask != 0; }
-#if ENABLE_CAPTURE_GAME
     bool confirmHoldPending() const { return confirmPending; }
-#endif
     uint32_t wakeGeneration() const { return wakeCount; }
     CheatButtonEvent update(ButtonCallback onPrevious, ButtonCallback onNext,
                             ButtonCallback onConfirm, ButtonCallback onAnyPress,
@@ -44,6 +42,8 @@ private:
     uint8_t oldestPendingKey(uint32_t now) const;
     uint8_t instructionObserved = 255, instructionStable = 7;
     uint32_t instructionChangedAt[3] = {};
+    uint32_t instructionConfirmAt = 0;
+    bool instructionConfirmPending = false;
 #endif
     int previousPin;
     int nextPin;
@@ -57,10 +57,8 @@ private:
     uint8_t gestureMask = 0;
     bool waitForRelease = false;
     bool cheatMode = false;
-#if ENABLE_PROJECT_MENUS || ENABLE_CAPTURE_GAME
     bool confirmPending = false;
     bool confirmShortAllowed = false;
-#endif
 };
 
 #endif

@@ -83,13 +83,13 @@ public:
     void OnLeftKey() { handleKey(ForegroundKey::Previous); }
     void OnRightKey() { handleKey(ForegroundKey::Next); }
     void OnConfirmKey() { handleKey(ForegroundKey::Confirm); }
+    bool canReturnHome() const;
+    void OnReturnHome();
 #if ENABLE_CAPTURE_GAME
     bool isCaptureActive() const;
-    void OnCaptureCancel();
 #endif
 #if ENABLE_PROJECT_MENUS
     bool isProjectMenuActive() const { return flow.is(AppStage::Menu); }
-    void OnProjectMenuBack();
 #endif
     bool resetPet();
     bool setStageDaysForCheat(uint32_t value);
@@ -124,7 +124,7 @@ private:
     bool evolutionFromAction = false;
     EvolutionResult beginEvolution(bool pending);
     EvolutionResult updateEvolution(PlaybackResult playback);
-    EvolutionResult commitEvolution();
+    EvolutionResult commitEvolution(bool playTarget = true);
     EvolutionResult finishEvolution();
     EvolutionResult evolutionPlaybackFailure() const;
     bool playEvolution(AssetData::AnimationRef ref, uint8_t count);

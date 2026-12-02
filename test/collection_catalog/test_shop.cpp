@@ -34,6 +34,14 @@ int verifyShop(const std::filesystem::path &root)
     assert(pet.stageDays() == 0);
     game.OnConfirmKey(); // Shop command
     const auto browsing = display.screen;
+    game.OnConfirmKey(); // Return while choosing whether to buy.
+    assert(game.canReturnHome());
+    game.OnReturnHome();
+    game.loop_game();
+    assert(!game.canReturnHome() && display.screen != browsing);
+    assert(pet.customStat(0) == 50 && pet.stageDays() == 0);
+    game.OnConfirmKey();
+    assert(display.screen == browsing);
     const auto matchesFullRedraw = [&] {
         const auto incremental = display.screen;
         game.redrawAllNow();

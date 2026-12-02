@@ -529,16 +529,25 @@ int main(int argc, char **argv)
         game.OnConfirmKey(); // Collection starts on its own Back tile.
         assert(game.isProjectMenuActive() && rows(5) == collectionSelected);
 
+        game.OnConfirmKey();
+        assert(game.isCollectionCatalogActive() && game.canReturnHome());
+        game.OnReturnHome();
+        tick(game, hostMillis + 1);
+        assert(!game.isCollectionCatalogActive() && !game.isProjectMenuActive() && !game.canReturnHome());
+
+        game.OnConfirmKey(); // Enter the same project menu from the main screen.
+        assert(game.isProjectMenuActive() && rows(5) == directory);
+        game.OnRightKey();
         game.OnRightKey();
         game.OnRightKey();
         const auto nestedSelected = rows(5);
         game.OnConfirmKey();
         assert(game.isProjectMenuActive() && rows(2) !=
                std::vector<uint16_t>(nestedSelected.begin(), nestedSelected.begin() + 128 * 32));
-        game.OnProjectMenuBack();
-        assert(game.isProjectMenuActive() && rows(5) == nestedSelected);
-        game.OnProjectMenuBack();
-        assert(!game.isProjectMenuActive());
+        assert(game.canReturnHome());
+        game.OnReturnHome();
+        tick(game, hostMillis + 1);
+        assert(!game.isProjectMenuActive() && !game.canReturnHome());
         assert(memcmp(&before, &pet.persistentState(), sizeof(before)) == 0);
         puts("[PASS] Exported project menus: root bindings, blank training action, card, collection, nested selection, and both exits preserve Pet State");
         return 0;

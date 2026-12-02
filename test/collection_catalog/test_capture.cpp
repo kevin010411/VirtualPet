@@ -258,7 +258,8 @@ void verifyCapture(const std::filesystem::path &root, bool shouldPause)
     }
     assert(display.screen.front() == cardBackground);
     assertUnchanged();
-    game.OnCaptureCancel();
+    assert(game.canReturnHome());
+    game.OnReturnHome();
     tick(game, hostMillis + 1);
     assert(!game.isCaptureActive());
     assertUnchanged();
@@ -278,7 +279,7 @@ void verifyCapture(const std::filesystem::path &root, bool shouldPause)
     game.loop_game(true); // A center hold already in progress crosses the deadline.
     assert(display.screen.front() != scoreBackground);
     assertUnchanged();
-    game.OnCaptureCancel();
+    game.OnReturnHome();
     tick(game, hostMillis + 1);
     assertUnchanged();
 

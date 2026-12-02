@@ -1608,7 +1608,7 @@ void testFirstStartRecord()
 {
     // Completion, failed save, failed playback and missing animation remain
     // distinct from the retired FirstLaunch selection gate.
-    for (int mode = 0; mode < 5; ++mode)
+    for (int mode = 0; mode < 6; ++mode)
     {
         Scenario data;
         scenario = &data;
@@ -1629,7 +1629,16 @@ void testFirstStartRecord()
         data.failedAnimationId = mode == 2 ? 6 : 0;
         data.firstStartAvailable = mode != 3;
         data.rejectFirstStartQueue = mode == 4;
-        assert(game.startStartupAnimation() == (mode < 3));
+        assert(game.startStartupAnimation() == (mode < 3 || mode == 5));
+        if (mode == 5)
+        {
+            assert(game.canReturnHome());
+            game.OnReturnHome();
+            game.loop_game();
+            assert(!game.canReturnHome() && pet.isFirstStartCompleted());
+            assert(data.saves == initialSaves + 1 && data.savedPet.isFirstStartCompleted());
+            continue;
+        }
         if (mode < 3)
         {
             rtcLoop(game);
@@ -1720,7 +1729,7 @@ void assertFatalBlocksPublicEntries(Game &game, Pet &pet, Scenario &data)
 #if ENABLE_COMMAND_OUTFIT
 void testForegroundInputOwnership()
 {
-    for (uint8_t mode = 0; mode < 4; ++mode)
+    for (uint8_t mode = 0; mode < 6; ++mode)
     {
         hostMillis = 0;
         Scenario data;
@@ -1741,6 +1750,7 @@ void testForegroundInputOwnership()
         if (mode == 0)
         {
             game.startBatteryAnimation();
+            assert(!game.canReturnHome());
             previews = data.previewQueries;
             const uint8_t outfit = pet.outfitSlot();
             game.OnRightKey();
@@ -1749,6 +1759,17 @@ void testForegroundInputOwnership()
             game.endBatteryAnimation();
             game.OnLeftKey();
             assert(data.previewQueries == previews + 1);
+        }
+        else if (mode == 4)
+        {
+            const auto outfit = pet.outfitSlot();
+            assert(game.canReturnHome());
+            game.OnReturnHome();
+            game.loop_game();
+            assert(!game.canReturnHome() && pet.outfitSlot() == outfit);
+            previews = data.previewQueries;
+            game.OnConfirmKey();
+            assert(data.previewQueries > previews);
         }
         else if (mode == 1)
         {
@@ -1777,7 +1798,7 @@ void testForegroundInputOwnership()
         {
             // Evolution owns input and closes the old-species chooser; battery returns to commands.
             data.evolutionResult = EvolutionLookupResult::Found;
-            data.evolutionMode = mode == 2 ? EvolutionAnimationMode::TwoPhase : EvolutionAnimationMode::Disabled;
+            data.evolutionMode = mode == 3 ? EvolutionAnimationMode::Disabled : EvolutionAnimationMode::TwoPhase;
             game.synchronizeTime(2);
             previews = data.previewQueries;
             if (mode == 3)
@@ -1792,6 +1813,14 @@ void testForegroundInputOwnership()
             game.OnLeftKey();
             game.OnConfirmKey();
             assert(data.previewQueries == previews && pet.speciesSlot() == 1);
+            if (mode == 5)
+            {
+                assert(game.canReturnHome());
+                game.OnReturnHome();
+                game.loop_game();
+                assert(pet.speciesSlot() == 2 && data.savedPet.speciesSlot() == 2 && !game.canReturnHome());
+                continue;
+            }
             game.startBatteryAnimation();
             game.endBatteryAnimation();
             game.OnLeftKey();
