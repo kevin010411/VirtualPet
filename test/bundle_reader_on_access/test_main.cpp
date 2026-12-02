@@ -233,6 +233,70 @@ void testPixelVolume(const AssetData::BundleId &id, const std::vector<uint8_t> &
     assert(strcmp(invalid.firstErrorResource(), "asset reference") == 0);
 }
 
+#if defined(STM32F103xB)
+void testAdjacentFrames(const AssetData::BundleId &id)
+{
+    // The first descriptor straddles a sector; the next ten span a cache window.
+    constexpr unsigned frames = 11;
+    constexpr unsigned directory = 508;
+    constexpr unsigned pixels = directory + frames * 12;
+    constexpr unsigned frameBytes = 160 * 3;
+    auto bytes = packForPayload(id, AssetData::kCodecRgb565RunLiteral, {0}, 128, 160);
+    const unsigned version = AssetData::kFrameVolumeHeaderSize + 8 + 6;
+    bytes.resize(pixels + frames * frameBytes);
+    writeU32(bytes, 24, bytes.size());
+    writeU32(bytes, 32, pixels);
+    writeU32(bytes, version, directory);
+    writeU16(bytes, version + 4, frames);
+    for (unsigned i = 0; i < frames; ++i)
+    {
+        const unsigned descriptor = directory + i * 12;
+        const unsigned offset = pixels + i * frameBytes;
+        writeU32(bytes, descriptor, offset);
+        bytes[descriptor + 6] = 128;
+        bytes[descriptor + 7] = 160;
+        writeU16(bytes, descriptor + 8, frameBytes);
+        writeU16(bytes, descriptor + 10, AssetData::kCodecRgb565RunLiteral);
+        for (unsigned row = 0; row < 160; ++row)
+        {
+            bytes[offset + row * 3] = 0xff;
+            writeU16(bytes, offset + row * 3 + 1, i * 256 + row);
+        }
+    }
+
+    SdFat sd(bytes.data(), bytes.size());
+    AssetResources resources(&sd);
+    assert(resources.configureBundle(id));
+    auto &buffer = resources.frameReadBuffer();
+    uint16_t lines[FrameDecoder::kLineBufferPixels];
+    Adafruit_ST7735 display;
+    auto draw = [&](unsigned frame, unsigned expected) {
+        SPIClass spi;
+        AssetData::AssetFrameAddress address{0, 0, 1, 0, static_cast<uint16_t>(frame)};
+        assert(FrameDecoder::showDataFrame(resources.frameReader(), address, &display,
+            buffer.bytes, sizeof(buffer.bytes), lines, FrameDecoder::kLineBufferPixels,
+            0, 0, 12, 128, 160, &spi, nullptr, &buffer.tail));
+        assert(spi.bytes.size() == 128 * 160 * 2);
+        for (unsigned i = 0; i < 128 * 160; ++i)
+            assert(spi.bytes[2 * i] == expected && spi.bytes[2 * i + 1] == i / 128);
+    };
+    for (unsigned i = 0; i < frames; ++i)
+        draw(i, i);
+    draw(3, 3);
+    draw(1, 1);
+    // The root header changes between consecutive frames. Both the next
+    // descriptor and the prefetched pixels must come from the new pack.
+    writeU32(bytes, 36, 0x12345678);
+    writeU32(bytes, directory + 2 * 12, pixels + 5 * frameBytes);
+    draw(2, 5);
+    draw(0, 0);
+    for (unsigned row = 0; row < 160; ++row)
+        bytes[pixels + frameBytes + row * 3 + 2] = 42;
+    writeU32(bytes, 36, 0x12345679);
+    draw(1, 42);
+}
+#endif
+
 void testWebFixture(const std::string &root)
 {
     std::ifstream pack(root + "/assets/frames0.data", std::ios::binary);
@@ -338,6 +402,9 @@ int main(int argc, char **argv)
     assert(decodePayload(bundleId, AssetData::kCodecRgb565RunLiteral, validPayload));
     testMaximumVersion(bundleId, validPayload);
     testAssetDirectoryReuse(bundleId, validPayload);
+#if defined(STM32F103xB)
+    testAdjacentFrames(bundleId);
+#endif
     testPixelVolume(bundleId, validPayload);
 #if defined(STM32F103xB)
     std::vector<uint8_t> fullScreenPayload;

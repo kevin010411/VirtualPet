@@ -9,6 +9,7 @@ namespace AssetData
 constexpr uint8_t kCodecPal8RunLiteral = 1;
 constexpr uint8_t kCodecRgb565RunLiteral = 2;
 constexpr uint16_t kFrameVolumeHeaderSize = 40;
+constexpr uint8_t kFrameDescriptorBytes = 12;
 constexpr uint16_t kMaxRuntimeAnimationId = 96;
 constexpr uint16_t kMaxFramesPerAnimation = 256;
 // Shared Layout products include one image for every numeric segment.
@@ -58,6 +59,7 @@ struct AnimationRecord
     uint16_t frameMs = 0;
     uint8_t layoutId = 0;
     bool fullScreen = false;
+    bool hasStream = false;
 };
 
 struct FrameDescriptor
@@ -73,7 +75,25 @@ struct OpenFrame
 {
     SdBaseFile file;
     FrameDescriptor descriptor;
+    uint32_t volumeCrc = 0;
     uint16_t volumeIndex = 0;
+};
+
+struct SectorTail
+{
+    uint32_t offset = 0;
+    uint32_t volumeCrc = 0;
+    uint16_t volume = 0;
+    uint16_t size = 0;
+};
+
+struct FrameReadBuffer
+{
+    alignas(uint16_t) uint8_t bytes[kDataReadBufferBytes] = {};
+    SectorTail tail;
+    uint16_t begin = 0, end = 0;
+    const SdBaseFile *streamOwner = nullptr;
+    void discardStreamBytes() { begin = end = 0; streamOwner = nullptr; }
 };
 
 enum class BundleError : uint8_t
@@ -106,6 +126,8 @@ public:
     bool openFrame(const AssetData::AssetFrameAddress &address,
                    AssetData::OpenFrame &frame);
     SdFat *storage() const { return sd_; }
+    const AssetData::BundleId &bundleId() const { return bundleId_; }
+    bool openAssetFile(const char *path, SdBaseFile &file);
     void rejectDecodedFrame(const AssetData::AssetFrameAddress &address, uint16_t volume = 0);
     void rejectInvalidLayout(uint8_t layoutId);
 
@@ -117,12 +139,14 @@ public:
 #endif
 
 private:
-    struct Volume { uint32_t pixelsAt; uint16_t scopeCount; };
+    struct Volume { uint32_t pixelsAt; uint32_t crc; uint16_t scopeCount; };
     bool openVolume(const AssetData::AssetFrameAddress &address, uint16_t shard, SdBaseFile &file, Volume &volume);
     bool readVersionRange(SdBaseFile &file, const Volume &volume, const AssetData::AssetFrameAddress &address,
                uint32_t &variants, uint16_t &count);
     bool findAnimation(SdBaseFile &file, const Volume &volume, const AssetData::AssetFrameAddress &address,
                    AssetData::AnimationRecord &result);
+    const uint8_t *readDescriptor(SdBaseFile &file, const Volume &volume,
+                                  const AssetData::AnimationRecord &record, uint16_t index);
     bool recordError(AssetData::BundleError error, uint16_t volume = 0);
 
     SdFat *sd_;
@@ -134,6 +158,10 @@ private:
     AssetData::AssetFrameAddress resolvedAddress_ = {};
     AssetData::AnimationRecord resolvedAnimation_ = {};
     bool hasResolvedAnimation_ = false;
+    uint8_t descriptors_[8 * AssetData::kFrameDescriptorBytes];
+    uint32_t nextDescriptorOffset_ = 0;
+    uint32_t rootCrc_ = 0;
+    uint8_t descriptorBytes_ = 0;
     AssetData::BundleError firstError_ = AssetData::BundleError::None;
     char firstErrorResource_[20] = {};
 #if ENABLE_DEBUG

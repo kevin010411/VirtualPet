@@ -18,6 +18,12 @@ constexpr size_t kDataReadBufferBytes = AssetData::kDataReadBufferBytes;
 constexpr size_t kLineBufferPixels = static_cast<size_t>(kDefaultAnimWidth) * kWorkingBatchLines;
 
 void showAssetDataError(Adafruit_ST7735 *tft, const char *resource);
+#if defined(STM32F103xB)
+bool showStreamFrame(SdBaseFile &file, BundleReader &bundle, uint32_t directory,
+                     uint16_t frameCount, const AssetData::AssetFrameAddress &address,
+                     Adafruit_ST7735 &tft, SPIClass *spi, AssetData::FrameReadBuffer &buffer,
+                     uint16_t *lines);
+#endif
 bool showDataFrame(BundleReader &bundleReader,
                    const AssetData::AssetFrameAddress &address,
                    Adafruit_ST7735 *tft,
@@ -30,7 +36,8 @@ bool showDataFrame(BundleReader &bundleReader,
                    int batchLines,
                    uint16_t expectedWidth = 0,
                    uint16_t expectedHeight = 0,
-                   SPIClass *pixelSpi = nullptr, const DisplayRect *crop = nullptr);
+                   SPIClass *pixelSpi = nullptr, const DisplayRect *crop = nullptr,
+                   AssetData::SectorTail *tail = nullptr);
 } // namespace FrameDecoder
 
 #endif

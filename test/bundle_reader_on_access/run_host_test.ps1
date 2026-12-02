@@ -22,6 +22,7 @@ try {
         src/resources/BundleReader.cpp `
         src/common/CopyResourceName.cpp `
         src/display/FrameDecoder.cpp `
+        src/display/AnimationStream.cpp `
         -o $outputPath
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE

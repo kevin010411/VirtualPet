@@ -4,6 +4,7 @@
 
 #include "display/DisplayRect.h"
 #include "display/FrameTiming.h"
+#include "TftFrameWriteSession.h"
 #include "platform/TftDmaTransfer.h"
 
 namespace FrameDecoder
@@ -65,6 +66,37 @@ struct EncodedStream
     uint16_t readLimit;
     const uint8_t *next = buffer;
     const uint8_t *end = buffer;
+
+    bool useSectorTail(const AssetData::OpenFrame &frame, const AssetData::SectorTail &tail)
+    {
+        const uint32_t offset = frame.descriptor.payloadOffset;
+        if (tail.volume != frame.volumeIndex || tail.volumeCrc != frame.volumeCrc ||
+            offset < tail.offset || offset - tail.offset >= tail.size)
+            return true;
+
+        const uint16_t skip = offset - tail.offset;
+        const uint16_t count = std::min<uint32_t>(unread, tail.size - skip);
+        if (!file.seekSet(offset + count))
+            return false;
+        next = buffer + skip;
+        end = next + count;
+        unread -= count;
+        readLimit = capacity;
+        return true;
+    }
+
+    void keepSectorTail(const AssetData::OpenFrame &frame, AssetData::SectorTail &tail)
+    {
+        // The last partial sector is already in SdFat's cache. Keep its
+        // suffix in the input buffer so an adjacent frame need not read it again.
+        const uint32_t after = frame.descriptor.payloadOffset + frame.descriptor.encodedSize;
+        const uint16_t inSector = after % kSdSectorBytes;
+        if (!inSector)
+            return;
+        const uint16_t count = std::min<uint32_t>(kSdSectorBytes - inSector, file.fileSize() - after);
+        if (count && file.read(buffer, count) == count)
+            tail = {after, frame.volumeCrc, frame.volumeIndex, count};
+    }
 
     bool refill()
     {
@@ -158,42 +190,6 @@ struct EncodedStream
     bool exhausted() const { return !unread && next == end; }
 };
 
-class TftFrameWriteSession
-{
-public:
-    TftFrameWriteSession(Adafruit_ST7735 *display,
-                         bool enabled,
-                         int x,
-                         int y,
-                         uint16_t width,
-                         uint16_t height)
-        : tft(enabled ? display : nullptr)
-    {
-        if (tft == nullptr)
-            return;
-
-        tft->startWrite();
-        tft->setAddrWindow(x, y, width, height);
-    }
-
-    ~TftFrameWriteSession()
-    {
-        finish();
-    }
-
-    void finish()
-    {
-        if (tft != nullptr)
-        {
-            tft->endWrite();
-            tft = nullptr;
-        }
-    }
-
-private:
-    Adafruit_ST7735 *tft;
-};
-
 bool rejectDataFrame(BundleReader &bundleReader,
                      const AssetData::AssetFrameAddress &address,
                      AssetData::OpenFrame &frame)
@@ -203,6 +199,8 @@ bool rejectDataFrame(BundleReader &bundleReader,
     return false;
 }
 } // namespace
+
+
 
 
 bool showDataFrame(BundleReader &bundleReader,
@@ -215,7 +213,7 @@ bool showDataFrame(BundleReader &bundleReader,
                    int xmin,
                    int ymin,
                    int batchLines, uint16_t expectedWidth, uint16_t expectedHeight, SPIClass *pixelSpi,
-                   const DisplayRect *crop)
+                   const DisplayRect *crop, AssetData::SectorTail *tail)
 {
 #if TFT_FRAME_TIMING_ENABLED
     const uint32_t frameStarted = micros();
@@ -256,6 +254,14 @@ bool showDataFrame(BundleReader &bundleReader,
     const uint16_t firstReadLimit = crop ? readCapacity
         : kSdSectorBytes - descriptor.payloadOffset % kSdSectorBytes;
     EncodedStream reader{frame.file, readBuffer, descriptor.encodedSize, readCapacity, firstReadLimit};
+    bool readFromFile = true;
+    if (tail)
+    {
+        if (fullScreenDma && !reader.useSectorTail(frame, *tail))
+            return rejectDataFrame(bundleReader, address, frame);
+        readFromFile = reader.unread != 0;
+        tail->size = 0;
+    }
 #if defined(STM32F103xB) && defined(ENABLE_DEDICATED_SPI) && ENABLE_DEDICATED_SPI
     // SD uses SPI1 and TFT DMA uses SPI2. Keep sequential SD reads open only during this frame.
     SdFrameReadSession readSession(fullScreenDma && descriptor.encodedSize >= 4 * kSdSectorBytes
@@ -377,6 +383,8 @@ bool showDataFrame(BundleReader &bundleReader,
 
     const bool complete = endRow < descriptor.height ||
                           (producedPixels == pixelCount && packetRemaining == 0 && reader.exhausted());
+    if (complete && fullScreenDma && tail && readFromFile)
+        reader.keepSectorTail(frame, *tail);
 #if defined(STM32F103xB) && defined(ENABLE_DEDICATED_SPI) && ENABLE_DEDICATED_SPI
     if (!readSession.finish())
         return rejectDataFrame(bundleReader, address, frame);

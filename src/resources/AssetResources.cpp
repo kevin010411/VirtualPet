@@ -8,6 +8,8 @@ AssetResources::AssetResources(SdFat *sd)
 
 bool AssetResources::configureBundle(const AssetData::BundleId &bundleId)
 {
+    readBuffer_.tail.size = 0;
+    readBuffer_.discardStreamBytes();
     return reader_.configureBundle(bundleId);
 }
 

@@ -26,11 +26,17 @@ public:
 
     BundleReader &frameReader() { return reader_; }
     const BundleReader &frameReader() const { return reader_; }
-    uint8_t *readBuffer() { return readBuffer_; }
+    AssetData::FrameReadBuffer &frameReadBuffer() { return readBuffer_; }
+    uint8_t *readBuffer()
+    {
+        readBuffer_.tail.size = 0;
+        readBuffer_.discardStreamBytes();
+        return readBuffer_.bytes;
+    }
 
 private:
     SdFat *sd_;
-    alignas(uint16_t) uint8_t readBuffer_[AssetData::kDataReadBufferBytes] = {};
+    AssetData::FrameReadBuffer readBuffer_;
     BundleReader reader_;
     char externalErrorResource_[20] = {};
 };

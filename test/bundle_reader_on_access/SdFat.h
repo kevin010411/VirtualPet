@@ -54,6 +54,7 @@ public:
         return true;
     }
     uint32_t fileSize() const { return static_cast<uint32_t>(size_); }
+    uint32_t curPosition() const { return static_cast<uint32_t>(position_); }
     bool open(const char *path, uint8_t)
     {
         close();

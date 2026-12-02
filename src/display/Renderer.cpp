@@ -19,6 +19,11 @@ struct Renderer::AnimationState
     uint16_t maxFrame = 0;
     uint8_t layoutId = 0;
     bool fullScreen = false;
+#if defined(STM32F103xB)
+    SdBaseFile stream;
+    uint32_t streamDirectory = 0;
+    uint16_t streamFrame = 0;
+#endif
     bool playOnce = false;
     bool animationFrameFailed = false;
     uint8_t animationX = 0;
@@ -58,11 +63,13 @@ bool Renderer::ShowDataFrame(const AssetData::AssetFrameAddress &address,
                              int batch_lines, uint16_t expectedWidth, uint16_t expectedHeight,
                              const DisplayRect *crop)
 {
+    auto &buffer = resources.frameReadBuffer();
+    buffer.discardStreamBytes();
     const bool ok = FrameDecoder::showDataFrame(
-        resources.frameReader(), address, tft, resources.readBuffer(), AssetData::kDataReadBufferBytes,
+        resources.frameReader(), address, tft, buffer.bytes, sizeof(buffer.bytes),
         state->lineBuffer, FrameDecoder::kLineBufferPixels,
         xmin < 0 ? state->animationX : xmin,
-        ymin < 0 ? state->animationY : ymin, batch_lines, expectedWidth, expectedHeight, pixelSpi, crop);
+        ymin < 0 ? state->animationY : ymin, batch_lines, expectedWidth, expectedHeight, pixelSpi, crop, &buffer.tail);
     if (!ok)
     {
         FrameDecoder::showAssetDataError(tft, resources.frameReader().firstErrorResource());
@@ -105,6 +112,26 @@ bool Renderer::ShowAnimationFrame(const AssetData::AnimationRef &animation,
             xmin = ymin = 0;
             expectedWidth = 128;
             expectedHeight = 160;
+#if defined(STM32F103xB)
+            if (state->streamDirectory && pixelSpi && tft && tft->width() >= 128 && tft->height() >= 160 &&
+                batchLines == FrameDecoder::kWorkingBatchLines &&
+                (frameIndex == 1 || frameIndex == state->streamFrame + 1) && frameIndex <= state->maxFrame)
+            {
+                const auto address = animation.frameAddress(versionIndex, frameIndex - 1);
+                if (FrameDecoder::showStreamFrame(state->stream, resources.frameReader(),
+                        state->streamDirectory, state->maxFrame, address, *tft, pixelSpi,
+                        resources.frameReadBuffer(), state->lineBuffer))
+                {
+                    state->streamFrame = frameIndex;
+#if ENABLE_DEBUG
+                    state->hasRenderedFrame = true;
+#endif
+                    return true;
+                }
+                state->stream.close();
+                state->streamDirectory = 0;
+            }
+#endif
         }
         else
         {
@@ -126,6 +153,11 @@ bool Renderer::setAnimation(const AssetData::AnimationRef &animation,
     state->animation = {};
     state->maxFrame = 0;
     state->fullScreen = false;
+#if defined(STM32F103xB)
+    state->stream.close();
+    state->streamDirectory = 0;
+    state->streamFrame = 0;
+#endif
     AssetData::AnimationRecord record = {};
     if (!resources.resolveAnimation(animation, versionIndex, record))
         return false;
@@ -135,6 +167,10 @@ bool Renderer::setAnimation(const AssetData::AnimationRef &animation,
     state->maxFrame = record.frameCount;
     state->layoutId = record.layoutId;
     state->fullScreen = record.fullScreen;
+#if defined(STM32F103xB)
+    if (record.fullScreen && record.hasStream)
+        state->streamDirectory = record.frameDirectoryOffset;
+#endif
     state->playOnce = playOnce;
     return record.frameCount > 0;
 }
