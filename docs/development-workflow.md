@@ -18,8 +18,8 @@ pio run
 ## 匯出與建置 Web 專案
 
 1. 在 Web 儲存專案變更並套用版面。
-2. 從管理後台為同一專案快照下載「專案設定包」與「SD 卡素材包」。匯出設定包時，依實際裝置選擇 MCU 與靜音設定。
-3. 將設定包中的 `platformio.ini` 解壓到獨立目錄。確認 `default_envs` 指向本次要建置的 `project_<id>`。
+2. 從管理後台為同一專案快照取得 `platformio.ini` 與「SD 卡素材包」。在「查看 platformio.ini」中依實際裝置選擇 MCU 與靜音設定，可複製內容或下載檔案。
+3. 將 `platformio.ini` 存到獨立目錄。若使用批次匯出的設定 ZIP，先解壓其中的 `platformio.ini`。確認 `default_envs` 指向本次要建置的 `project_<id>`。
 4. 把 SD 卡素材包解壓至 SD 卡根目錄，保留 `assets/` 路徑和各功能資料檔。
    更新執行契約時，重新匯出完整套件。[SD 檔案配置](renderer_asset_formats.md)
 5. 在韌體根目錄使用 `-c` 建置完整的 Resolver ini，將路徑換成步驟 3 的檔案。
@@ -29,7 +29,7 @@ pio run -c 'path/to/exported/platformio.ini'
 ```
 
 Resolver 根據專案功能、MCU 與容量產生完整設定，並有自己的相依宣告。
-要重跑同一交付版本，保留兩份 ZIP、韌體 Git revision 和實際解析的套件版本。
+要重跑同一交付版本，保留 `platformio.ini`、SD 卡素材包 ZIP、韌體 Git revision 和實際解析的套件版本。
 舊式單一 env 的 `profile.ini` 片段需搭配該片段原本的基底。
 [契約與 Resolver 來源](README.md#跨端規格) · [韌體功能旗標](profile_feature_flags.md)
 
