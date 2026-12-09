@@ -7,7 +7,7 @@
 namespace
 {
 constexpr uint16_t marker = 0x5254;
-enum class Recovery : uint8_t { Idle, Oscillator, Sync, Write, Finish };
+enum class Recovery : uint8_t { Idle, Oscillator, Sync, Retained, RetainedWrite, Write, Finish };
 Recovery recovery = Recovery::Idle;
 bool rebuilding = false;
 uint32_t counterEpoch = 0;
@@ -73,12 +73,8 @@ bool RtcClock::begin()
     return true;
 }
 
-bool RtcClock::readSeconds(uint32_t &seconds)
+static bool readCounter(uint32_t &seconds)
 {
-    if (!validConfiguration()) return false;
-    // Polling must never wait for an oscillator or APB synchronization.
-    if (!(RCC->BDCR & RCC_BDCR_LSERDY) || !(RTC->CRL & RTC_CRL_RSF))
-        return false;
     for (uint8_t attempt = 0; attempt < 4; ++attempt)
     {
         const uint32_t high = RTC->CNTH & 0xffffU;
@@ -90,6 +86,12 @@ bool RtcClock::readSeconds(uint32_t &seconds)
         }
     }
     return false;
+}
+
+bool RtcClock::readSeconds(uint32_t &seconds)
+{
+    return validConfiguration() && (RCC->BDCR & RCC_BDCR_LSERDY) &&
+           (RTC->CRL & RTC_CRL_RSF) && readCounter(seconds);
 }
 
 void RtcClock::requestSynchronization()
@@ -105,10 +107,23 @@ void RtcClock::requestSynchronization()
     }
 }
 
+void RtcClock::startAsynchronously()
+{
+    requestSynchronization();
+    if (validConfiguration())
+    {
+        RTC->CRL &= ~RTC_CRL_RSF;
+        recovery = Recovery::Retained;
+    }
+}
+
 bool RtcClock::pollSeconds(uint32_t &seconds, uint32_t &epoch)
 {
-    RCC->APB1ENR |= RCC_APB1ENR_PWREN | RCC_APB1ENR_BKPEN;
-    PWR->CR |= PWR_CR_DBP;
+    constexpr uint32_t enables = RCC_APB1ENR_PWREN | RCC_APB1ENR_BKPEN;
+    if ((RCC->APB1ENR & enables) != enables)
+        RCC->APB1ENR |= enables;
+    if (!(PWR->CR & PWR_CR_DBP))
+        PWR->CR |= PWR_CR_DBP;
     if (!validConfiguration() &&
         (!rebuilding || !(RCC->BDCR & RCC_BDCR_LSEON)))
     {
@@ -135,7 +150,7 @@ bool RtcClock::pollSeconds(uint32_t &seconds, uint32_t &epoch)
             recovery = Recovery::Sync;
             return false;
         }
-        if (!readSeconds(seconds)) return false;
+        if (!readCounter(seconds)) return false;
         epoch = counterEpoch;
         return true;
     case Recovery::Oscillator:
@@ -152,6 +167,22 @@ bool RtcClock::pollSeconds(uint32_t &seconds, uint32_t &epoch)
         }
         if (!(RTC->CRL & RTC_CRL_RSF)) return false;
         recovery = rebuilding ? Recovery::Write : Recovery::Idle;
+        return false;
+    case Recovery::Retained:
+        if (!(RCC->BDCR & RCC_BDCR_LSERDY) ||
+            (RTC->CRL & (RTC_CRL_RSF | RTC_CRL_RTOFF)) != (RTC_CRL_RSF | RTC_CRL_RTOFF))
+            return false;
+        if ((RTC->PRLH & 0xfU) || (RTC->PRLL & 0xffffU) != 32767U)
+        {
+            BKP->DR1 = 0;
+            return false;
+        }
+        RTC->CRH = 0;
+        recovery = Recovery::RetainedWrite;
+        return false;
+    case Recovery::RetainedWrite:
+        if (!(RTC->CRL & RTC_CRL_RTOFF)) return false;
+        recovery = Recovery::Idle;
         return false;
     case Recovery::Write:
         if (!(RTC->CRL & RTC_CRL_RTOFF)) return false;

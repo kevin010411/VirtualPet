@@ -40,7 +40,7 @@ bool Game::prepare_game()
     clockStarted = false;
 
     animations->setup(petBehaviorRuntime->baseAnimation());
-    refreshBaseAnimation();
+    refreshBaseAnimation(true);
     if (flow.is(AppStage::FatalError)) return false;
 #if ENABLE_DEATH
     deathPresented = false;
@@ -49,7 +49,7 @@ bool Game::prepare_game()
     return true;
 }
 
-bool Game::finish_setup_game()
+bool Game::finish_setup_game(void (*backgroundReady)())
 {
     const PetSession::State preparationState = petSession.state();
     const bool runtimeFailed = preparationState != PetSession::State::Ready &&
@@ -89,7 +89,7 @@ bool Game::finish_setup_game()
     }
 
     layout->setCommandsVisible(!pet.isDead());
-    if (!layout->syncPlayback(pet.statSnapshot()) || resources.firstAssetDataError() != AssetData::BundleError::None)
+    if (!layout->syncPlayback(pet.statSnapshot(), backgroundReady) || resources.firstAssetDataError() != AssetData::BundleError::None)
     {
         enterRuntimeFatal();
         return false;

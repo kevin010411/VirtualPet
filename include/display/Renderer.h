@@ -33,7 +33,7 @@ public:
                             int batchLines = 12, uint16_t expectedWidth = 0, uint16_t expectedHeight = 0);
     bool setAnimation(const AssetData::AnimationRef &animation,
                       uint8_t versionIndex,
-                      bool playOnce);
+                      bool playOnce, unsigned long *intervalMs = nullptr);
     bool currentLayoutId(uint8_t &layoutId, bool *fullScreen = nullptr) const;
     bool willRestartAnimationLoop() const;
     bool advanceAnimationFrame();

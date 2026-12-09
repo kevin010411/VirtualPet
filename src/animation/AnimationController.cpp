@@ -323,10 +323,9 @@ void AnimationController::preparePlayback(unsigned long now)
     if (dirtyAnimation || !showAnimation.valid())
     {
         selectPlaybackTarget();
-        frameInterval = resources.frameIntervalFor(
-            showAnimation, showVersionIndex, frameIntervalSlow);
+        frameInterval = frameIntervalSlow;
         animateDone = !renderer.setAnimation(
-            showAnimation, showVersionIndex, hasActiveAnimation && activeAnimation.playOnce);
+            showAnimation, showVersionIndex, hasActiveAnimation && activeAnimation.playOnce, &frameInterval);
         dirtyAnimation = false;
         preparedFrame = PreparedFrame::FirstFrame;
     }
@@ -382,10 +381,9 @@ void AnimationController::startBatteryAnimation()
     showPlaybackRole = FirmwarePlaybackRole::Battery;
     showAnimation = systemAnimation(FirmwarePlaybackRole::Battery);
     showVersionIndex = 0;
-    frameInterval = resources.frameIntervalFor(
-        showAnimation, showVersionIndex, frameIntervalSlow);
+    frameInterval = frameIntervalSlow;
     lastFrameTime = 0;
-    animateDone = !renderer.setAnimation(showAnimation, showVersionIndex, false);
+    animateDone = !renderer.setAnimation(showAnimation, showVersionIndex, false, &frameInterval);
     dirtyAnimation = false;
     preparedFrame = PreparedFrame::FirstFrame;
 }

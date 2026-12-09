@@ -131,6 +131,7 @@ struct Scenario
     int evolutionLookups = 0;
     bool lastUnlockInitialize = false;
     int resourceShows = 0;
+    bool failWakeBackground = false;
     char firstRecordedResource[24] = {};
     char lastShownResource[24] = {};
     bool hasSave = false;
@@ -610,6 +611,29 @@ void testFreshStartup()
     hostMillis = 0;
     assert(game.finish_setup_game());
     assert(data.resourceShows == 0);
+}
+
+void testWakeBackgroundFailure()
+{
+    Scenario data;
+    scenario = &data;
+    data.navigationButtons = true;
+    SdFat sd;
+    Pet pet;
+    PetStorage storage(&sd);
+    AssetResources resources(&sd);
+    Renderer renderer(nullptr, resources);
+    FakeAppearanceLoader appearance;
+    Game game(pet, storage, renderer, resources, appearance);
+    assert(game.setup_game());
+    static int clears;
+    clears = 0;
+    const auto clear = [] { ++clears; };
+    game.redrawAllNow(clear);
+    assert(clears == 0 && game.isReady());
+    data.failWakeBackground = true;
+    game.redrawAllNow(clear);
+    assert(clears == 1 && !game.isReady() && data.resourceShows > 0);
 }
 
 void testRestoredAppearance(bool different)
@@ -2632,8 +2656,9 @@ bool AssetData::sameBundleId(const BundleId &left, const BundleId &right)
     return memcmp(left.bytes, right.bytes, sizeof(left.bytes)) == 0;
 }
 bool AssetResources::configureBundle(const AssetData::BundleId &) { return scenario->bundleSucceeds; }
-bool Renderer::setAnimation(const AssetData::AnimationRef &animation, uint8_t version, bool once)
+bool Renderer::setAnimation(const AssetData::AnimationRef &animation, uint8_t version, bool once, unsigned long *intervalMs)
 {
+    if (intervalMs) *intervalMs = resources.frameIntervalFor(animation, version, *intervalMs);
     scenario->displayedAnimation = animation;
     if (animation.animationId == 2) scenario->statusVersion = version;
     if (animation.animationId == 95)
@@ -2654,6 +2679,12 @@ bool Renderer::currentLayoutId(uint8_t &layout, bool *fullScreen) const
 bool Renderer::ShowAnimationFrame(const AssetData::AnimationRef &animation, uint8_t,
                                   uint16_t frame, int x, int, int, uint16_t, uint16_t)
 {
+    if (scenario->failWakeBackground && animation.animationId == 7 && frame == 1)
+    {
+        scenario->frameFailed = scenario->assetError = true;
+        resources.recordAssetDataErrorResource("layout.data");
+        return false;
+    }
     if (animation.animationId >= 80 && animation.animationId <= 82)
         scenario->instructionOptionIds[x / 43] = animation.animationId;
 #if ENABLE_TRAINING_COURSES
@@ -3598,6 +3629,7 @@ int main(int argc, char **argv)
     testAppearanceChanges();
     testUnlockRefreshAndSaveCadence();
     testFreshStartup();
+    testWakeBackgroundFailure();
     testRestoredAppearance(false);
     testRestoredAppearance(true);
     testInvalidSaveFallsBackToFresh();

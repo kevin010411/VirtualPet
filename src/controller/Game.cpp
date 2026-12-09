@@ -346,7 +346,7 @@ bool Game::finishCollectionSave(PetSaveResult result)
 #endif
 
 
-void Game::refreshBaseAnimation()
+void Game::refreshBaseAnimation(bool preparingStartup)
 {
     animations->setBaseAnimation(petBehaviorRuntime->baseAnimation());
     if (petSession.state() != PetSession::State::Ready || flow.is(AppStage::FatalError) || pet.isDead())
@@ -359,7 +359,8 @@ void Game::refreshBaseAnimation()
     if (offset && !loadRuntimeIdleButtons(resources.sdCard(), offset, idleButtons))
     {
         resources.recordAssetDataErrorResource("runtime.bin");
-        enterRuntimeFatal();
+        if (preparingStartup) enterFatalState(); // finish_setup_game paints after panel initialization.
+        else enterRuntimeFatal();
         return;
     }
     commands->configure(offset ? idleButtons : runtime.buttons, runtime.layout);
@@ -395,14 +396,28 @@ bool Game::setStageDaysForCheat(uint32_t value)
     return true;
 }
 
-PlaybackTickResult Game::tickPlayback(unsigned long now)
+PlaybackTickResult Game::tickPlayback(unsigned long now, void (*clearPanel)())
 {
     layout->setCommandsVisible(!pet.isDead());
-    if (animations->takeFullRedrawRequest())
-        layout->begin();
+    const bool repaintLayout = animations->takeFullRedrawRequest();
+    if (repaintLayout) layout->begin();
     animations->preparePlayback(now);
+    if (clearPanel)
+    {
+        uint8_t layoutId = 0;
+        bool fullScreen = false;
+        // A newly invalidated layout starts with an opaque 128x160 background.
+        if (!repaintLayout || !renderer.currentLayoutId(layoutId, &fullScreen) || fullScreen)
+        {
+            clearPanel();
+            clearPanel = nullptr;
+        }
+    }
     if (!layout->syncPlayback(pet.statSnapshot()))
+    {
+        if (clearPanel) clearPanel(); // A partial SD read can leave stale pixels.
         return {PlaybackResult::PlaybackFailed, animations->currentPlaybackRole()};
+    }
     return animations->tick(now);
 }
 

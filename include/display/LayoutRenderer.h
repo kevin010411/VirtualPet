@@ -6,6 +6,7 @@
 
 class CommandController;
 class Renderer;
+struct PersistedPetState;
 class AssetResources;
 struct PetBehaviorConfig;
 struct PetBehaviorStatConfig;
@@ -21,11 +22,12 @@ public:
                                   const AssetData::BundleId &bundleId);
     void begin();
     void setCommandsVisible(bool visible) { commandsVisible = visible; }
-    void drawAll();
+    bool drawAll(void (*backgroundReady)() = nullptr);
     void drawSelection();
     void updateValues(const PetStatSnapshot &snapshot);
-    bool syncPlayback(const PetStatSnapshot &snapshot);
-    bool updatePlayback(uint8_t layoutId);
+    void updateValues(const PersistedPetState &state);
+    bool syncPlayback(const PetStatSnapshot &snapshot, void (*backgroundReady)() = nullptr);
+    bool updatePlayback(uint8_t layoutId, void (*backgroundReady)() = nullptr);
 
 private:
     Renderer &renderer;
@@ -34,6 +36,7 @@ private:
     const ScreenLayoutConfig *layout = nullptr;
     const PetBehaviorStatConfig *stats = nullptr;
     uint16_t activeStatMask = 0;
+    uint32_t numericBlockMask = 0;
     AssetData::BundleId layoutBundleId = {};
     uint8_t activeLayoutId = 0;
     bool hasActiveLayout = false;
@@ -41,6 +44,7 @@ private:
     uint16_t numericFrames[32] = {};
 
     void restoreAnimationArea();
+    void updateValues(const uint32_t *customStats, uint32_t stageDays);
     bool drawNumeric(uint8_t index);
     bool drawSlot(int slot, bool selected);
 };

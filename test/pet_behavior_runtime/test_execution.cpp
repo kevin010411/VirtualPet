@@ -296,8 +296,9 @@ AssetResources::AssetResources(SdFat *sd)
 Renderer::Renderer(Adafruit_ST7735 *display, AssetResources &resourceRef, SPIClass *)
     : tft(display), resources(resourceRef), state(nullptr) {}
 Renderer::~Renderer() = default;
-bool Renderer::setAnimation(const AssetData::AnimationRef &reference, uint8_t version, bool)
+bool Renderer::setAnimation(const AssetData::AnimationRef &reference, uint8_t version, bool, unsigned long *intervalMs)
 {
+    if (intervalMs) *intervalMs = resources.frameIntervalFor(reference, version, *intervalMs);
     renderedAnimation = reference.animationId;
     renderedVersion = version;
     return true;

@@ -95,5 +95,31 @@ int main()
     }
     assert(ready && seconds == 0 && epoch >= 2 && backup.DR1 == 0x5254);
     assert(rtc.PRLL == 32767);
+    auto completeBoot = [&]() {
+        for (int step = 0; step < 12; ++step)
+        {
+            millis();
+            const auto before = ticks;
+            const bool ready = RtcClock::pollSeconds(seconds, epoch);
+            assert(ticks == before);
+            if (ready) return true;
+        }
+        return false;
+    };
+    rtc.CNTL = 512;
+    rtc.CRH = 7;
+    const uint32_t retainedEpoch = epoch;
+    RtcClock::startAsynchronously();
+    assert(completeBoot() && seconds == 512 && rtc.CRH == 0 && epoch == retainedEpoch);
+    rtc.PRLL = 123;
+    RtcClock::startAsynchronously();
+    assert(completeBoot() && rtc.PRLL == 32767 && seconds == 0 && epoch != retainedEpoch);
+    oscillator = false;
+    rcc.BDCR = 0;
+    backup.DR1 = 0;
+    RtcClock::startAsynchronously();
+    assert(!completeBoot());
+    oscillator = true;
+    assert(completeBoot());
     puts("[PASS] RTC startup, 100 nonblocking wake recoveries, lost backup-domain recovery and bounded failures");
 }

@@ -52,8 +52,10 @@ public:
         if (entry_ == nullptr || entry_->readOnly)
             return 0;
         const size_t actual = count < writeLimit_ ? count : writeLimit_;
-        entry_->bytes.assign(source, source + actual);
-        position_ = actual;
+        if (entry_->bytes.size() < position_ + actual)
+            entry_->bytes.resize(position_ + actual);
+        for (size_t index = 0; index < actual; ++index)
+            entry_->bytes[position_++] = source[index];
         return actual;
     }
     bool sync() { return entry_ != nullptr && syncOk_; }

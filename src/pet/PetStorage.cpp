@@ -119,7 +119,7 @@ void discardSave(SdFat *sd)
 bool writeStateSlot(SdFat *sd, const char *path, const PersistedPetState &state)
 {
     SdBaseFile f;
-    if (!f.open(sd, path, O_WRONLY | O_CREAT | O_TRUNC))
+    if (!f.open(sd, path, O_WRONLY | O_CREAT))
     {
 #if ENABLE_DEBUG
         if (!sd->exists(path) || !removeStateSlot(sd, path) ||
@@ -130,6 +130,14 @@ bool writeStateSlot(SdFat *sd, const char *path, const PersistedPetState &state)
 #endif
     }
 
+    // Reuse the inactive slot's allocated clusters. Only an oversized file
+    // needs truncation for the exact-size check on the next load.
+    if (f.fileSize() > sizeof(state))
+    {
+        f.close();
+        if (!f.open(sd, path, O_WRONLY | O_CREAT | O_TRUNC))
+            return false;
+    }
     const size_t written = f.write(reinterpret_cast<const uint8_t *>(&state), sizeof(state));
     const bool synced = written == sizeof(state) && f.sync();
     f.close();

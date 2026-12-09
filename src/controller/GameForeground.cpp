@@ -88,8 +88,18 @@ void Game::requestFullRedraw()
     redrawForeground(RedrawMode::Deferred);
 }
 
-void Game::redrawAllNow()
+void Game::redrawAllNow(void (*clearPanel)())
 {
+    if (clearPanel && initialized && flow.is(AppStage::Command)
+#if ENABLE_STAT_EVENTS
+        && !statEventPresentation.address && !isRoundComplete()
+#endif
+    )
+    {
+        renderActiveFrame(millis(), true, clearPanel);
+        return;
+    }
+    if (clearPanel) clearPanel();
     redrawForeground(RedrawMode::Wake);
 }
 
@@ -142,13 +152,13 @@ void Game::redrawForeground(RedrawMode mode)
     renderActiveFrame(millis(), true);
 }
 
-void Game::renderActiveFrame(unsigned long now, bool wake)
+void Game::renderActiveFrame(unsigned long now, bool wake, void (*clearPanel)())
 {
 #if ENABLE_APPEARANCE_SELECTION
     if (flow.is(AppStage::Appearance))
     {
         // A STOP wake must not resume base music behind the appearance chooser.
-        layout->updateValues(pet.statSnapshot());
+        layout->updateValues(pet.persistentState());
         if (wake) appearanceSelection->requestFullRedraw();
         appearanceSelection->render(now);
         if (wake) { dirtySelect = false; return; }
@@ -157,7 +167,7 @@ void Game::renderActiveFrame(unsigned long now, bool wake)
 #endif
     {
         if (wake) animations->requestFullRedraw();
-        if (!completePlaybackTick(tickPlayback(now))) return;
+        if (!completePlaybackTick(tickPlayback(now, clearPanel))) return;
 #if ENABLE_APPEARANCE_SELECTION
         if (wake && flow.is(AppStage::Appearance))
         {
@@ -165,7 +175,7 @@ void Game::renderActiveFrame(unsigned long now, bool wake)
             appearanceSelection->render(now);
         }
 #endif
-        layout->updateValues(pet.statSnapshot());
+        layout->updateValues(pet.persistentState());
     }
     if (!wake && dirtySelect) layout->drawSelection();
     dirtySelect = false;

@@ -180,7 +180,7 @@ static void setBacklightImmediate(uint8_t brightness)
 static void setBacklightTarget(uint8_t brightness)
 {
   g_backlightTarget = brightness;
-  if (brightness <= g_backlightBrightness)
+  if (brightness < g_backlightBrightness)
   {
     g_backlightBrightness = brightness;
     writeBacklightPwm(brightness);
@@ -260,15 +260,31 @@ static uint8_t desiredBacklight(unsigned long now)
   return powerController.brightness(now, brightnessForVoltageState(voltageMonitor.state()));
 }
 
+static void updateBacklightAfterRender(unsigned long now)
+{
+  if (g_restoreBacklightAfterRender &&
+      (!g_gameReady || !game.isReady() || !game.hasPendingTime() || game.hasTransientAnimation()))
+  {
+    g_restoreBacklightAfterRender = false;
+  }
+  setBacklightTarget(g_restoreBacklightAfterRender ? 0 : desiredBacklight(now));
+  updateBacklightRamp(now);
+}
+
 void noteInteraction(unsigned long now = millis())
 {
   powerController.interact(now);
 }
 
-static void synchronizeGameTime()
+static void synchronizeGameTime(bool waking = false)
 {
   uint32_t rtcSeconds = 0, epoch = 0;
   g_rtcReady = RtcClock::pollSeconds(rtcSeconds, epoch);
+  while (waking && !g_rtcReady && tft.wakeDelayPending())
+  {
+    __WFI();
+    g_rtcReady = RtcClock::pollSeconds(rtcSeconds, epoch);
+  }
   const uint32_t seconds = sessionClock.update(millis(), g_rtcReady, rtcSeconds, epoch);
   if (!voltageMonitor.isCritical()) game.synchronizeTime(seconds);
 }
@@ -284,6 +300,11 @@ static bool confirmVoltageRecoveredFromCritical()
   }
 
   return true;
+}
+
+static void clearPanelPixels()
+{
+  tft.fillScreen(ST77XX_BLACK);
 }
 
 void enterSleep()
@@ -342,11 +363,10 @@ void enterSleep()
     break;
   }
 
-  tft.enableSleep(false);
-  delay(60);
+  tft.beginWake();
   RtcClock::requestSynchronization();
   if (g_gameReady)
-    synchronizeGameTime();
+    synchronizeGameTime(true);
   if (deadBeforeSleep && !voltageMonitor.isCritical() && game.isDead() && game.isReady())
   {
     game.OnDeathKey();
@@ -354,10 +374,8 @@ void enterSleep()
   }
 
   // ST7735 GRAM is not guaranteed to remain intact while sleeping, especially
-  // near the low-voltage threshold. Clear every pixel and synchronously redraw
-  // the current animation/preview plus all layout slots before display-on and
-  // before restoring the backlight.
-  tft.fillScreen(ST77XX_BLACK);
+  // near the low-voltage threshold. Rebuild all pixels before display-on.
+  if (!g_gameReady || !game.isReady()) clearPanelPixels();
   if (!g_sdReady)
     showSdInitError();
   else if (!g_gameReady)
@@ -365,13 +383,17 @@ void enterSleep()
   else if (!game.isReady())
     renderer.showResourceError();
   else
-    game.redrawAllNow();
+    game.redrawAllNow(clearPanelPixels);
   setBacklightImmediate(0);
+  tft.waitUntilWritable(); // DISPON bypasses startWrite() on paths without a redraw.
   tft.enableDisplay(true);
 
   noteInteraction(millis());
   g_restoreBacklightAfterRender = true;
   g_isSleeping = false;
+  // The synchronous wake redraw is already complete. Apply the same catch-up
+  // guard here so the first ramp step need not wait for another animation frame.
+  if (g_rtcReady) updateBacklightAfterRender(millis());
 }
 
 void onPreviousButton()
@@ -409,7 +431,7 @@ static void beginTftReset()
 
 static void clearTft()
 {
-  tft.fillScreen(ST77XX_BLACK);
+  clearPanelPixels();
   tft.setTextColor(ST77XX_RED);
 }
 
@@ -506,6 +528,12 @@ static void updateVoltageState(unsigned long now)
     enterSleep();
 }
 
+static void revealStartupBackground()
+{
+  synchronizeGameTime();
+  setBacklightImmediate(kBacklightNormal);
+}
+
 void setup()
 {
 #if ENABLE_DEBUG
@@ -557,47 +585,64 @@ void setup()
 #if ENABLE_DEBUG
   const unsigned long sdInitStartedAt = millis();
 #endif
-  // Startup may wait for LSE once. A failed clock must not prevent SD/session
-  // startup; subsequent recovery is polled without blocking input.
-  RtcClock::begin();
+  RtcClock::startAsynchronously();
   synchronizeGameTime();
   const bool sdStarted = SD.begin(BoardConfig::SdCsPin, SD_SCK_MHZ(BoardConfig::SdSpiMhz));
 #if ENABLE_DEBUG
   g_startupTiming.sdInitMs = millis() - sdInitStartedAt;
 #endif
   if (sdStarted) g_sdReady = true;
-  while (!tft.advanceStartup(millis()))
-    delay(1);
+#if ENABLE_DEBUG
+  const unsigned long sessionStartedAt = millis();
+#endif
+  const bool gamePrepared = sdStarted && game.prepare_game();
+#if ENABLE_DEBUG
+  g_startupTiming.gamePrepareMs = millis() - sessionStartedAt;
+#endif
+  while (!tft.advanceStartup(millis()) && !tft.startupDisplayOn())
+  {
+    if (!g_rtcReady) synchronizeGameTime();
+    __WFI();
+  }
   tft.setDisplayOffset(BoardConfig::TftColOffset, BoardConfig::TftRowOffset);
-  clearTft();
+  tft.setTextColor(ST77XX_RED);
   if (!sdStarted)
   {
     showSdInitError();
     noteInteraction();
     return;
   }
-  setBacklightImmediate(kBacklightNormal);
 #if ENABLE_DEBUG
-  const unsigned long gamePrepareStartedAt = millis();
-#endif
-  const bool gamePrepared = game.prepare_game();
-#if ENABLE_DEBUG
-  g_startupTiming.gamePrepareMs = millis() - gamePrepareStartedAt;
   g_startupTiming.gameSetupMs = g_startupTiming.gamePrepareMs;
-  g_startupTiming.tftInitMs = millis() - tftInitStartedAt;
+  g_startupTiming.tftInitMs = tft.startupReadyAt() - tftInitStartedAt;
   const unsigned long gameFinishStartedAt = millis();
 #endif
-  // Capture the Session baseline after SD preparation, immediately before ready.
-  synchronizeGameTime();
-  g_gameReady = gamePrepared && game.finish_setup_game();
+  // A composed layout starts with an opaque panel-sized image. Keep GRAM
+  // hidden until it is painted. Other startup paths still need a black base.
+  uint8_t layoutId;
+  bool fullScreen;
+  const bool opaqueLayout = gamePrepared && renderer.currentLayoutId(layoutId, &fullScreen) && !fullScreen;
+  if (!opaqueLayout)
+  {
+    clearPanelPixels();
+    synchronizeGameTime();
+  }
+  // For an opaque layout, revealStartupBackground captures the session clock
+  // after the panel delay, before finish_setup_game starts the pet clock.
+  g_gameReady = gamePrepared && game.finish_setup_game(opaqueLayout ? revealStartupBackground : nullptr);
 #if ENABLE_DEBUG
   g_startupTiming.gameRenderMs = millis() - gameFinishStartedAt;
   g_startupTiming.gameSetupMs += g_startupTiming.gameRenderMs;
 #endif
   if (!g_gameReady)
   {
-    if (!gamePrepared)
-      game.finish_setup_game();
+    if (!gamePrepared) game.finish_setup_game();
+    else if (opaqueLayout)
+    {
+      if (g_backlightBrightness) setBacklightImmediate(0);
+      clearPanelPixels();
+      renderer.showResourceError();
+    }
     // finish_setup_game() renders a concise resource error for a failed
     // runtime load, but the normal backlight target is only applied after a
     // successful boot.  Reveal that error instead of leaving a black screen.
@@ -605,6 +650,7 @@ void setup()
     noteInteraction();
     return;
   }
+  if (g_backlightBrightness != kBacklightNormal) setBacklightImmediate(kBacklightNormal);
   const unsigned long now = millis();
   const VoltageState previousState = voltageMonitor.state();
   voltageMonitor.begin(now, McuPower::sampleVoltage());
@@ -631,6 +677,7 @@ void loop()
   if (voltageMonitor.isCritical())
   {
     if (ready) synchronizeGameTime();
+    __WFI();
     return;
   }
   CheatButtonEvent buttonEvent = CheatButtonEvent::None;
@@ -742,11 +789,8 @@ void loop()
     flushFrameTimings(SD, millis());
 #endif
 
-  if (g_restoreBacklightAfterRender &&
-      (!g_gameReady || !game.isReady() || !game.hasPendingTime() || game.hasTransientAnimation()))
-  {
-    g_restoreBacklightAfterRender = false;
-  }
-  setBacklightTarget(g_restoreBacklightAfterRender ? 0 : desiredBacklight(millis()));
-  updateBacklightRamp(millis());
+  updateBacklightAfterRender(millis());
+  // SysTick bounds idle to one tick. Drain catch-up and audio work immediately.
+  if (now == millis() && !game.hasPendingTime() && !game.audioActive())
+    __WFI();
 }

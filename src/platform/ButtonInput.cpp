@@ -44,6 +44,14 @@ void ButtonInput::clearFlags()
 
 uint8_t ButtonInput::readMask() const
 {
+#if defined(STM32F103xB) && defined(GPIOA)
+    if (previousPin == PA10 && nextPin == PA12 && confirmPin == PA11)
+    {
+        const uint32_t pressed = ~GPIOA->IDR;
+        return ((pressed >> 10) & kPrevious) | ((pressed >> 11) & kNext) |
+               ((pressed >> 9) & kConfirm);
+    }
+#endif
     return (digitalRead(previousPin) == LOW ? kPrevious : 0) |
            (digitalRead(nextPin) == LOW ? kNext : 0) |
            (digitalRead(confirmPin) == LOW ? kConfirm : 0);

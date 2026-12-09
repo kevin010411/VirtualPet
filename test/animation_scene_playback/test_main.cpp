@@ -151,8 +151,9 @@ Renderer::~Renderer() = default;
 void Renderer::setAnimationArea(uint8_t, uint8_t, uint8_t, uint8_t) {}
 void AssetResources::recordAssetDataErrorResource(const char *) {}
 bool Renderer::setAnimation(
-    const AssetData::AnimationRef &reference, uint8_t versionIndex, bool playOnce)
+    const AssetData::AnimationRef &reference, uint8_t versionIndex, bool playOnce, unsigned long *intervalMs)
 {
+    if (intervalMs) *intervalMs = resources.frameIntervalFor(reference, versionIndex, *intervalMs);
     recordEvent(RenderEventChannel::SdRead, RenderEventKind::AnimationRecord,
                 reference.animationId, versionIndex, 0);
     selectedAnimationId = reference.animationId;

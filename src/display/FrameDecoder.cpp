@@ -57,6 +57,17 @@ private:
 };
 #endif
 
+inline void fillRun(uint16_t *dst, unsigned count, uint16_t pixel)
+{
+    uint16_t *const limit = dst + count;
+    while (limit - dst >= 4)
+    {
+        dst[0] = dst[1] = dst[2] = dst[3] = pixel;
+        dst += 4;
+    }
+    std::fill(dst, limit, pixel);
+}
+
 struct EncodedStream
 {
     SdBaseFile &file;
@@ -166,24 +177,70 @@ struct EncodedStream
             if (next == end && !refill())
                 return false;
             const uint16_t span = std::min<uint16_t>(count, end - next);
-            const uint8_t *spanEnd = next + span;
+            const uint8_t *src = next;
+            const uint8_t *spanEnd = src + span;
             if (paletteCount == 256)
             {
-                while (next != spanEnd)
-                    *out++ = palette[*next++];
+                while (spanEnd - src >= 4)
+                {
+                    out[0] = palette[src[0]];
+                    out[1] = palette[src[1]];
+                    out[2] = palette[src[2]];
+                    out[3] = palette[src[3]];
+                    src += 4;
+                    out += 4;
+                }
+                while (src != spanEnd)
+                    *out++ = palette[*src++];
             }
             else
             {
-                while (next != spanEnd)
+                while (src != spanEnd)
                 {
-                    const uint8_t index = *next++;
+                    const uint8_t index = *src++;
                     if (index >= paletteCount)
                         return false;
                     *out++ = palette[index];
                 }
             }
+            next = spanEnd;
             count -= span;
         }
+        return true;
+    }
+
+    // Most palette packets fit in one SD sector and one output batch. Decode
+    // those directly, leaving split packets to the streaming path below.
+    bool decodeIndexedPackets(uint16_t *&out, uint16_t *limit,
+                              const uint16_t *palette, uint16_t paletteCount)
+    {
+        const uint8_t *src = next;
+        while (end - src >= 2)
+        {
+            const uint8_t control = *src;
+            const unsigned count = (control & 127U) + 1;
+            if (count > static_cast<unsigned>(limit - out)) break;
+            if (control & 128U)
+            {
+                const unsigned index = src[1];
+                if (index >= paletteCount) return false;
+                fillRun(out, count, palette[index]);
+                src += 2;
+            }
+            else
+            {
+                if (end - src <= static_cast<int>(count)) break;
+                ++src;
+                for (unsigned i = 0; i < count; ++i)
+                {
+                    const unsigned index = *src++;
+                    if (index >= paletteCount) return false;
+                    out[i] = palette[index];
+                }
+            }
+            out += count;
+        }
+        next = src;
         return true;
     }
 
@@ -328,11 +385,19 @@ bool showDataFrame(BundleReader &bundleReader,
                                     ? endRow - batchStartRow
                                     : rowsPerBatch;
         uint16_t *out = batchBuffer;
-        const uint16_t *end = out + actualLines * descriptor.width;
+        uint16_t *end = out + actualLines * descriptor.width;
         while (out != end)
         {
             if (!packetRemaining)
             {
+                if (indexed && paletteCount < 256)
+                {
+                    uint16_t *start = out;
+                    if (!reader.decodeIndexedPackets(out, end, palette, paletteCount))
+                        return rejectDataFrame(bundleReader, address, frame);
+                    producedPixels += out - start;
+                    if (out == end) break;
+                }
                 uint8_t control;
                 if (!reader.readByte(control)) return rejectDataFrame(bundleReader, address, frame);
                 packetRemaining = (control & 0x7fU) + 1U;
@@ -341,7 +406,10 @@ bool showDataFrame(BundleReader &bundleReader,
                     return rejectDataFrame(bundleReader, address, frame);
             }
             const uint16_t count = std::min<uint16_t>(packetRemaining, end - out);
-            if (packetIsRun) std::fill_n(out, count, runPixel);
+            if (packetIsRun)
+            {
+                fillRun(out, count, runPixel);
+            }
             else if (!(indexed ? reader.readIndexed(out, count, palette, paletteCount)
                                : reader.readRgb565(out, count)))
                 return rejectDataFrame(bundleReader, address, frame);

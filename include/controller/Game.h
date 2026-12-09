@@ -50,7 +50,7 @@ public:
 
     bool setup_game();
     bool prepare_game();
-    bool finish_setup_game();
+    bool finish_setup_game(void (*backgroundReady)() = nullptr);
     void loop_game(bool confirmPending = false);
     void synchronizeTime(uint32_t rtcSeconds);
     bool hasPendingTime() const { return petClock.pending() && initialized; }
@@ -63,7 +63,7 @@ public:
 #endif
     void OnDeathKey();
     void requestFullRedraw();
-    void redrawAllNow();
+    void redrawAllNow(void (*clearPanel)() = nullptr);
     bool saveNow();
     bool startStartupAnimation();
     bool hasTransientAnimation() const;
@@ -198,13 +198,13 @@ private:
     bool activateLoadedAppearance() override;
     AppearanceChangeResult enterSpecies(uint8_t speciesSlot, uint8_t entryOutfitSlot);
     AppearanceChangeResult commitPendingSpecies(uint8_t speciesSlot, uint8_t outfitSlot);
-    void refreshBaseAnimation();
-    PlaybackTickResult tickPlayback(unsigned long now);
+    void refreshBaseAnimation(bool preparingStartup = false);
+    PlaybackTickResult tickPlayback(unsigned long now, void (*clearPanel)() = nullptr);
     bool continuePendingAction();
     void synchronizePlaybackClock();
     bool completePlaybackTick(const PlaybackTickResult &playbackResult);
     void redrawForeground(RedrawMode mode);
-    void renderActiveFrame(unsigned long now, bool wake);
+    void renderActiveFrame(unsigned long now, bool wake, void (*clearPanel)() = nullptr);
     bool updateExclusiveForeground();
     bool foregroundHoldsPetClock() const;
 #if ENABLE_PROJECT_MENUS || ENABLE_SHOP || ENABLE_COLLECTION_CATALOG

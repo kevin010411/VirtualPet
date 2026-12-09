@@ -9,6 +9,11 @@ int main()
         SdFat sd;
         PetStorage storage(&sd);
 
+        // An older, larger save in the inactive slot must be replaced at the exact new size.
+        const std::vector<uint8_t> oversized(sizeof(PersistedPetState) + 16);
+        auto old = sd.open("/state_a.bin", O_WRONLY | O_CREAT);
+        assert(old.write(oversized.data(), oversized.size()) == oversized.size());
+        old.close();
         assert(storage.save(pet));
         assert(sd.exists("/state_a.bin"));
 

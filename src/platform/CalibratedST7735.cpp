@@ -12,6 +12,33 @@ void CalibratedST7735::setDisplayOffset(int8_t col, int8_t row)
     _ystart = row;
 }
 
+void CalibratedST7735::beginWake()
+{
+    enableSleep(false);
+    wakeStartedUs = micros();
+    waitingForWake = true;
+}
+
+bool CalibratedST7735::wakeDelayPending() const
+{
+    return waitingForWake && micros() - wakeStartedUs < 60000UL;
+}
+
+void CalibratedST7735::waitUntilWritable()
+{
+    if (startupDisplayOn())
+        while (!advanceStartup(millis())) __WFI();
+    if (!waitingForWake) return;
+    while (wakeDelayPending()) __WFI();
+    waitingForWake = false;
+}
+
+void CalibratedST7735::startWrite()
+{
+    waitUntilWritable();
+    Adafruit_ST7735::startWrite();
+}
+
 void CalibratedST7735::beginStartup(unsigned long now)
 {
     begin();

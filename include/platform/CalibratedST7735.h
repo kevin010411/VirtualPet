@@ -10,6 +10,12 @@ public:
 
     void setDisplayOffset(int8_t col, int8_t row);
     void beginStartup(unsigned long now);
+    void beginWake();
+    void waitUntilWritable();
+    bool wakeDelayPending() const;
+    unsigned long startupReadyAt() const { return startupDeadline; }
+    bool startupDisplayOn() const { return startupPhase == StartupPhase::DisplayOn; }
+    void startWrite() override;
     bool advanceStartup(unsigned long now);
     bool startupWorkWindowOpen() const;
 
@@ -26,6 +32,8 @@ private:
 
     StartupPhase startupPhase = StartupPhase::Idle;
     unsigned long startupDeadline = 0;
+    unsigned long wakeStartedUs = 0;
+    bool waitingForWake = false;
 
     void sendPanelConfiguration();
 };

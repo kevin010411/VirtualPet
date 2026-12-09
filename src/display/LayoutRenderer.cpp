@@ -72,8 +72,12 @@ void LayoutRenderer::configureRuntimeContract(const ScreenLayoutConfig &config, 
     for (uint8_t slot = 0; slot < behavior.statCount && slot < PetStatSnapshot::kCustomStatCount; ++slot)
         activeStatMask |= static_cast<uint16_t>(1U << slot);
     restoreAnimationArea();
+    static_assert(kMaxScreenBlocks <= 32, "Numeric block mask must cover every screen block.");
+    numericBlockMask = 0;
     for (uint8_t index = 0; index < config.screenBlockCount; ++index)
     {
+        if (config.screenBlocks[index].isNumeric())
+            numericBlockMask |= uint32_t{1} << index;
         if (!retainLayout)
             numericFrames[index] = config.screenBlocks[index].fallbackFrame;
     }
@@ -99,23 +103,25 @@ void LayoutRenderer::begin()
     hasActiveLayout = false;
 }
 
-void LayoutRenderer::drawAll()
+bool LayoutRenderer::drawAll(void (*backgroundReady)())
 {
     if (!hasActiveLayout || layout == nullptr)
-        return;
+        return false;
     if (!renderer.ShowAnimationFrame(layout->layoutUnselected, activeLayoutId,
                                      1, 0, 0, 12, 128, 160))
-        return;
+        return false;
+    if (backgroundReady) backgroundReady();
     const int selectedSlot = commands.selectedSlot();
 
     for (int slot = 0; slot < commands.commandCount(); ++slot)
     {
         if (!drawSlot(slot, slot == selectedSlot && commands.isSlotVisible(slot)))
-            return;
+            return false;
     }
     for (uint8_t index = 0; index < layout->screenBlockCount; ++index)
         if (layout->screenBlocks[index].isNumeric() && !drawNumeric(index))
-            return;
+            return false;
+    return true;
 }
 
 void LayoutRenderer::drawSelection()
@@ -129,7 +135,7 @@ void LayoutRenderer::drawSelection()
         drawSlot(curIdx, true);
 }
 
-bool LayoutRenderer::syncPlayback(const PetStatSnapshot &snapshot)
+bool LayoutRenderer::syncPlayback(const PetStatSnapshot &snapshot, void (*backgroundReady)())
 {
     uint8_t layoutId = 0;
     bool fullScreen = false;
@@ -143,10 +149,10 @@ bool LayoutRenderer::syncPlayback(const PetStatSnapshot &snapshot)
     updateValues(snapshot);
     if (fullScreen)
         return true;
-    return updatePlayback(layoutId);
+    return updatePlayback(layoutId, backgroundReady);
 }
 
-bool LayoutRenderer::updatePlayback(uint8_t layoutId)
+bool LayoutRenderer::updatePlayback(uint8_t layoutId, void (*backgroundReady)())
 {
     if (layout == nullptr)
         return false;
@@ -154,8 +160,7 @@ bool LayoutRenderer::updatePlayback(uint8_t layoutId)
         return true;
     activeLayoutId = layoutId;
     hasActiveLayout = true;
-    drawAll();
-    return resources.firstAssetDataError() == AssetData::BundleError::None;
+    return drawAll(backgroundReady) && resources.firstAssetDataError() == AssetData::BundleError::None;
 }
 
 bool LayoutRenderer::drawSlot(int slot, bool selected)
@@ -182,14 +187,21 @@ bool LayoutRenderer::drawSlot(int slot, bool selected)
 
 void LayoutRenderer::updateValues(const PetStatSnapshot &snapshot)
 {
-    if (layout == nullptr)
-        return;
-    const auto values = makeRuntimeValueContext(snapshot.customStats, activeStatMask, snapshot.stage_days);
-    for (uint8_t index = 0; index < layout->screenBlockCount; ++index)
+    updateValues(snapshot.customStats, snapshot.stage_days);
+}
+
+void LayoutRenderer::updateValues(const PersistedPetState &state)
+{
+    updateValues(state.customStats, state.stage_days);
+}
+
+void LayoutRenderer::updateValues(const uint32_t *customStats, uint32_t stageDays)
+{
+    const auto values = makeRuntimeValueContext(customStats, activeStatMask, stageDays);
+    for (uint32_t remaining = numericBlockMask; remaining; remaining &= remaining - 1)
     {
+        const unsigned index = __builtin_ctz(remaining);
         const ScreenBlockConfig &block = layout->screenBlocks[index];
-        if (!block.isNumeric())
-            continue;
         uint16_t frame = block.fallbackFrame;
         int64_t value = 0;
         if (block.kind == ScreenBlockKind::StatSum || block.kind == ScreenBlockKind::StatSumSegments)

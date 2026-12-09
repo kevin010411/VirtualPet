@@ -154,6 +154,7 @@ static void verifyTransactions()
         pet.configureTrackedActions(789); pet.incrementActionCount(7);
         pet.unlockOutfit(3);
         PetStorage storage(&sd);
+        assert(storage.save(pet)); // Seed the slot that the interrupted write will reuse.
         assert(storage.save(pet));
         Pet baseline; PetStorage baselineStorage(&sd);
         assert(baselineStorage.load(baseline, 123));

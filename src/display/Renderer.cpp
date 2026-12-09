@@ -147,7 +147,7 @@ bool Renderer::ShowAnimationFrame(const AssetData::AnimationRef &animation,
 
 bool Renderer::setAnimation(const AssetData::AnimationRef &animation,
                             uint8_t versionIndex,
-                            bool playOnce)
+                            bool playOnce, unsigned long *intervalMs)
 {
     state->animationFrameFailed = false;
     state->animation = {};
@@ -161,6 +161,7 @@ bool Renderer::setAnimation(const AssetData::AnimationRef &animation,
     AssetData::AnimationRecord record = {};
     if (!resources.resolveAnimation(animation, versionIndex, record))
         return false;
+    if (intervalMs && record.frameMs) *intervalMs = record.frameMs;
     state->animation = animation;
     state->versionIndex = versionIndex;
     state->nextFrame = 0;
