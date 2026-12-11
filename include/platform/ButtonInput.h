@@ -30,7 +30,7 @@ public:
     uint32_t wakeGeneration() const { return wakeCount; }
     CheatButtonEvent update(ButtonCallback onPrevious, ButtonCallback onNext,
                             ButtonCallback onConfirm, ButtonCallback onAnyPress,
-                            ButtonCallback onConfirmHold = nullptr);
+                            ButtonCallback onConfirmHold = nullptr, bool allowShortPress = true);
 
 private:
     static void handleWakeInterrupt();
@@ -59,6 +59,7 @@ private:
     bool cheatMode = false;
     bool confirmPending = false;
     bool confirmShortAllowed = false;
+    bool gestureAllowsShortPress = true;
 };
 
 #endif

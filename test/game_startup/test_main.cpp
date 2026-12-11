@@ -86,6 +86,7 @@ struct Scenario
     bool commandSequence = false;
     bool pausedDailyAction = false;
     uint8_t heldAnimationId = 0;
+    uint8_t fullScreenAnimationId = 0;
     uint16_t selectedButtonFrame = 0;
     bool commandOutfit = false;
     int previewQueries = 0;
@@ -1422,6 +1423,41 @@ void testCommandReplacesSequenceAcrossDayBoundary()
     }
 }
 
+void testFullScreenPlaybackBlocksShortButtons()
+{
+    Scenario data;
+    scenario = &data;
+    data.commandAction = data.navigationButtons = data.commandSequence = true;
+    data.heldAnimationId = data.fullScreenAnimationId = 1;
+    hostMillis = 0;
+    SdFat sd;
+    Pet pet;
+    PetStorage storage(&sd);
+    AssetResources resources(&sd);
+    Renderer renderer(nullptr, resources);
+    FakeAppearanceLoader loader;
+    Game game(pet, storage, renderer, resources, loader);
+    assert(game.setup_game());
+    game.OnConfirmKey();
+    game.loop_game();
+    assert(game.blocksShortButtonInput() && game.canReturnHome());
+
+    const int saves = data.saves;
+    game.OnRightKey();
+    game.OnConfirmKey();
+    assert(pet.customStat(0) == 8 && data.saves == saves);
+    game.OnLeftKey();
+
+    data.heldAnimationId = 0;
+    hostMillis += 1000;
+    game.loop_game();
+    game.loop_game();
+    assert(data.displayedAnimation.animationId == 2 && !game.blocksShortButtonInput());
+    game.OnRightKey();
+    game.OnConfirmKey();
+    assert(pet.customStat(0) == 4);
+}
+
 void testActionPlaybackPausesPetTime()
 {
     for (uint8_t heldSegment : {1, 2})
@@ -2673,7 +2709,8 @@ bool Renderer::currentLayoutId(uint8_t &layout, bool *fullScreen) const
 {
     layout = 0;
     if (fullScreen)
-        *fullScreen = false;
+        *fullScreen = scenario->fullScreenAnimationId != 0 &&
+            scenario->displayedAnimation.animationId == scenario->fullScreenAnimationId;
     return scenario->layoutSucceeds;
 }
 bool Renderer::ShowAnimationFrame(const AssetData::AnimationRef &animation, uint8_t,
@@ -3595,6 +3632,7 @@ int main(int argc, char **argv)
         testActionPlaybackPausesPetTime();
         testBatchedCatchUpMatchesDailyEvents();
         testCommandReplacesSequenceAcrossDayBoundary();
+        testFullScreenPlaybackBlocksShortButtons();
         testRtcCatchUp();
         testRtcSnapshotAndReset();
         testNavigationDuringRtcCatchUp();
@@ -3668,6 +3706,7 @@ int main(int argc, char **argv)
     testManualDayCommand();
     testUserActionPlaybackSequence();
     testCommandReplacesSequenceAcrossDayBoundary();
+    testFullScreenPlaybackBlocksShortButtons();
     testGameRoutesUserActionResult();
     testUnifiedCommandExecution();
     testStatusReadsActionCommittedPet();

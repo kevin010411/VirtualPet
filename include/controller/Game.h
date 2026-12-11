@@ -67,6 +67,7 @@ public:
     bool saveNow();
     bool startStartupAnimation();
     bool hasTransientAnimation() const;
+    bool blocksShortButtonInput() const;
     bool preventsIdleSleep() const;
     void stopPlaybackForSleep();
     bool audioActive() const;

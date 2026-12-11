@@ -161,4 +161,36 @@ int main()
     pins[2] = HIGH;
     foregroundTick(1);
     assert(shorts[2] == beforeForeground + 2);
+
+    const auto playbackTick = [&](unsigned long ms = 1)
+    {
+        clockMs += ms;
+        return input.update(previous, next, confirm, beep, back, false);
+    };
+    const int beforePlaybackBeeps = beeps;
+    for (int pin = 0; pin < 3; ++pin)
+    {
+        const int before = shorts[pin];
+        pins[pin] = LOW;
+        assert(playbackTick(251) == CheatButtonEvent::None);
+        pins[pin] = HIGH;
+        foregroundTick(1); // Playback finishes before the release is sampled.
+        assert(shorts[pin] == before);
+    }
+    assert(beeps == beforePlaybackBeeps);
+
+    pins[2] = LOW;
+    assert(playbackTick() == CheatButtonEvent::None);
+    assert(playbackTick(2000) == CheatButtonEvent::None);
+    assert(backs == 3 && shorts[2] == beforeForeground + 2);
+    releaseAll(input);
+
+    pins[0] = pins[1] = pins[2] = LOW;
+    assert(playbackTick() == CheatButtonEvent::None);
+    assert(playbackTick(2000) == CheatButtonEvent::Entered);
+    releaseAll(input);
+    pins[0] = LOW;
+    assert(playbackTick() == CheatButtonEvent::None);
+    assert(playbackTick(2000) == CheatButtonEvent::SetStageDays);
+    releaseAll(input);
 }

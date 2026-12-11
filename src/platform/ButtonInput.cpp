@@ -73,7 +73,8 @@ CheatButtonEvent ButtonInput::update(ButtonCallback onPrevious,
                                      ButtonCallback onNext,
                                      ButtonCallback onConfirm,
                                      ButtonCallback onAnyPress,
-                                     ButtonCallback onConfirmHold)
+                                     ButtonCallback onConfirmHold,
+                                     bool allowShortPress)
 {
     const unsigned long now = millis();
     const uint8_t observed = readMask();
@@ -85,10 +86,15 @@ CheatButtonEvent ButtonInput::update(ButtonCallback onPrevious,
         if (stableMask != 0)
         {
             if (gestureMask == 0)
+            {
                 gestureStartedAt = now;
+                gestureAllowsShortPress = true;
+            }
             gestureMask |= stableMask;
         }
     }
+    // A gesture suppressed during playback cannot dispatch a short press on release.
+    gestureAllowsShortPress &= allowShortPress;
     // In screens with a hold action, short confirm waits for release.
     if (confirmPending)
     {
@@ -103,7 +109,7 @@ CheatButtonEvent ButtonInput::update(ButtonCallback onPrevious,
                 waitForRelease = stableMask != 0;
                 gestureMask = 0;
                 const ButtonCallback callback = held ? onConfirmHold :
-                                                confirmShortAllowed ? onConfirm : nullptr;
+                                                confirmShortAllowed && gestureAllowsShortPress ? onConfirm : nullptr;
                 if (callback != nullptr)
                 {
                     lastShortPressAt = now;
@@ -127,7 +133,8 @@ CheatButtonEvent ButtonInput::update(ButtonCallback onPrevious,
     // debounce or release delay. Wake presses and cheat holds stay consumed.
     if (previousMask == 0 && stableMask != 0 && !waitForRelease && !cheatMode)
     {
-        const bool shortAllowed = lastShortPressAt == 0 || now - lastShortPressAt >= cooldownMs;
+        const bool shortAllowed = gestureAllowsShortPress &&
+            (lastShortPressAt == 0 || now - lastShortPressAt >= cooldownMs);
         if (stableMask == kConfirm && onConfirmHold != nullptr)
         {
             confirmPending = true;
@@ -143,7 +150,7 @@ CheatButtonEvent ButtonInput::update(ButtonCallback onPrevious,
             callback();
         }
     }
-    return handleStableInput(now, singleKey(gestureMask), onAnyPress);
+    return handleStableInput(now, gestureAllowsShortPress ? singleKey(gestureMask) : nullptr, onAnyPress);
 }
 
 CheatButtonEvent ButtonInput::handleStableInput(unsigned long now,

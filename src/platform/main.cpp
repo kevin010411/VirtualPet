@@ -723,7 +723,8 @@ void loop()
         if (captured) { buttons.clearFlags(); captured = false; }
 #endif
         const ButtonCallback holdAction = game.canReturnHome() ? onConfirmHold : nullptr;
-        buttonEvent = buttons.update(onPreviousButton, onNextButton, onConfirmButton, playButtonBeep, holdAction);
+        buttonEvent = buttons.update(onPreviousButton, onNextButton, onConfirmButton, playButtonBeep,
+                                     holdAction, !game.blocksShortButtonInput());
 #if ENABLE_INSTRUCTION_RESPONSE
       }
 #endif

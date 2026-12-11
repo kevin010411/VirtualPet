@@ -190,6 +190,23 @@ bool Game::hasTransientAnimation() const
     return animations->isBusy();
 }
 
+bool Game::blocksShortButtonInput() const
+{
+#if ENABLE_STAT_EVENTS
+    if (statEventPresentation.address) return true;
+#endif
+    // Looping home and death screens must remain operable.
+    if (!animations->hasFinitePlayback()) return false;
+#if ENABLE_GUESS_GAME
+    if (flow.is(AppStage::Guess) &&
+        (games->guess.phase == GuessPhase::Reveal || games->guess.phase == GuessPhase::Choose))
+        return false;
+#endif
+    uint8_t layoutId;
+    bool fullScreen;
+    return renderer.currentLayoutId(layoutId, &fullScreen) && fullScreen;
+}
+
 bool Game::preventsIdleSleep() const
 {
 #if ENABLE_CAPTURE_GAME
@@ -289,7 +306,7 @@ void Game::updateBatteryAnimation(unsigned long now)
 
 void Game::handleKey(ForegroundKey key)
 {
-    if (!initialized) return;
+    if (!initialized || blocksShortButtonInput()) return;
     const bool confirm = key == ForegroundKey::Confirm;
     const bool forward = key == ForegroundKey::Next;
 #if ENABLE_STAT_EVENTS
