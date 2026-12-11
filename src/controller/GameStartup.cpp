@@ -63,7 +63,7 @@ bool Game::finish_setup_game(void (*backgroundReady)())
             resource = "runtime.bin";
         else if (preparationState == PetSession::State::PetStateFailed)
             resource = "pet state";
-#if ENABLE_DEBUG
+#if ENABLE_STARTUP_ERROR_DETAIL
         renderer.showStartupResourceError(
             resource, preparationState == PetSession::State::NotPrepared
                           ? "prepare game" : petSession.errorStage());

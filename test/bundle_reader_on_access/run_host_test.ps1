@@ -7,10 +7,10 @@ $ErrorActionPreference = 'Stop'
 
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $outputPath = Join-Path $repoRoot '.pio\bundle_reader_on_access_host.exe'
-$defines = @('-DENABLE_DEBUG=1')
+$defines = @('-DENABLE_ASSET_ERROR_DETAIL=1')
 if ($Gd32Dma) {
     $outputPath = Join-Path $repoRoot '.pio\bundle_reader_gd32_dma_host.exe'
-    $defines = @('-DENABLE_DEBUG=0', '-DSTM32F103xB')
+    $defines = @('-DSTM32F103xB')
 }
 
 Push-Location $repoRoot

@@ -133,7 +133,7 @@ public:
 
     AssetData::BundleError firstError() const;
     const char *firstErrorResource() const;
-#if ENABLE_DEBUG
+#if ENABLE_ASSET_ERROR_DETAIL
     const char *firstErrorName() const;
     AssetData::AssetFrameAddress firstErrorAddress() const;
 #endif
@@ -164,7 +164,7 @@ private:
     uint8_t descriptorBytes_ = 0;
     AssetData::BundleError firstError_ = AssetData::BundleError::None;
     char firstErrorResource_[20] = {};
-#if ENABLE_DEBUG
+#if ENABLE_ASSET_ERROR_DETAIL
     AssetData::AssetFrameAddress debugAttemptAddress_ = {};
     AssetData::AssetFrameAddress debugFirstErrorAddress_ = {};
 #endif

@@ -20,7 +20,7 @@ build_dir = $($outputRoot.Replace('\', '/'))/build
 platform = ststm32
 board = genericSTM32F103C8
 framework = arduino
-build_flags = -Os -flto -ffunction-sections -fdata-sections -fno-exceptions -DENABLE_DEBUG=0 -DAPP_MAX_PET_STATS=12 -DAPP_MAX_SCREEN_RULES=1 -DENABLE_STARTUP_ANIMATION=1
+build_flags = -Os -flto -ffunction-sections -fdata-sections -fno-exceptions -DAPP_MAX_PET_STATS=12 -DAPP_MAX_SCREEN_RULES=1 -DENABLE_STARTUP_ANIMATION=1
 build_unflags = -Og -O0 -O1 -O2 -O3
 $dependencies
 [env:lottery_baseline]

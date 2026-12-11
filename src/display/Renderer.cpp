@@ -4,7 +4,7 @@
 #include <Adafruit_ST7735.h>
 #include <SdFat.h>
 #include <string.h>
-#if ENABLE_DEBUG
+#if ENABLE_ASSET_ERROR_DETAIL
 #include <stdio.h>
 #endif
 #include "display/FrameDecoder.h"
@@ -31,14 +31,14 @@ struct Renderer::AnimationState
     uint8_t animationWidth = 128;
     uint8_t animationHeight = 96;
     alignas(uint64_t) uint16_t lineBuffer[FrameDecoder::kLineBufferPixels] = {};
-#if ENABLE_DEBUG
+#if ENABLE_BOOT_WAKE_TIMING
     bool hasRenderedFrame = false;
 #endif
 };
 
 Renderer::Renderer(Adafruit_ST7735 *ref_tft, AssetResources &resourcesRef, SPIClass *pixelSpi)
     : tft(ref_tft), resources(resourcesRef), pixelSpi(pixelSpi), state(new AnimationState)
-#if ENABLE_DEBUG
+#if ENABLE_STARTUP_ERROR_DETAIL || ENABLE_ASSET_ERROR_DETAIL || ENABLE_SAVE_STATUS_DISPLAY
       , debug(ref_tft)
 #endif
 {
@@ -73,11 +73,11 @@ bool Renderer::ShowDataFrame(const AssetData::AssetFrameAddress &address,
     if (!ok)
     {
         FrameDecoder::showAssetDataError(tft, resources.frameReader().firstErrorResource());
-#if ENABLE_DEBUG
+#if ENABLE_ASSET_ERROR_DETAIL
         showAssetDataDebug();
 #endif
     }
-#if ENABLE_DEBUG
+#if ENABLE_BOOT_WAKE_TIMING
     state->hasRenderedFrame |= ok;
 #endif
     return ok;
@@ -100,7 +100,7 @@ bool Renderer::ShowAnimationFrame(const AssetData::AnimationRef &animation,
     if (!animation.valid() || frameIndex == 0)
     {
         FrameDecoder::showAssetDataError(tft, "asset reference");
-#if ENABLE_DEBUG
+#if ENABLE_ASSET_ERROR_DETAIL
         showAssetDataDebug("asset reference", "invalid asset ref");
 #endif
         return false;
@@ -123,7 +123,7 @@ bool Renderer::ShowAnimationFrame(const AssetData::AnimationRef &animation,
                         resources.frameReadBuffer(), state->lineBuffer))
                 {
                     state->streamFrame = frameIndex;
-#if ENABLE_DEBUG
+#if ENABLE_BOOT_WAKE_TIMING
                     state->hasRenderedFrame = true;
 #endif
                     return true;
@@ -238,12 +238,12 @@ void Renderer::showResourceError()
 void Renderer::showResourceError(const char *resource)
 {
     FrameDecoder::showAssetDataError(tft, resource);
-#if ENABLE_DEBUG
+#if ENABLE_ASSET_ERROR_DETAIL
     showAssetDataDebug(resource);
 #endif
 }
 
-#if ENABLE_DEBUG
+#if ENABLE_STARTUP_ERROR_DETAIL
 void Renderer::showStartupResourceError(const char *fallbackResource,
                                         const char *debugStage)
 {
@@ -256,32 +256,39 @@ void Renderer::showStartupResourceError(const char *fallbackResource,
 }
 #endif
 
-#if ENABLE_DEBUG
+#if ENABLE_SAVE_STATUS_DISPLAY
 DebugDisplay &Renderer::debugDisplay() { return debug; }
+#endif
 
+#if ENABLE_STARTUP_ERROR_DETAIL || ENABLE_ASSET_ERROR_DETAIL
 void Renderer::showAssetDataDebug(const char *fallbackResource,
                                   const char *debugStage)
 {
-    if (resources.frameReader().firstError() == AssetData::BundleError::None)
+#if ENABLE_ASSET_ERROR_DETAIL
+    if (resources.frameReader().firstError() != AssetData::BundleError::None)
     {
-        debug.showMessage(debugStage != nullptr && debugStage[0] != '\0'
-                              ? debugStage
-                              : "asset data error",
-                          fallbackResource != nullptr && fallbackResource[0] != '\0'
-                              ? fallbackResource
-                              : "no reader detail");
+        const AssetData::AssetFrameAddress address = resources.frameReader().firstErrorAddress();
+        char detail[21] = {};
+        snprintf(detail, sizeof(detail), "s%u o%u a%u v%u f%u",
+                 address.speciesSlot, address.outfitSlot, address.animationId,
+                 address.versionIndex, address.frameIndex);
+        debug.showMessage(resources.frameReader().firstErrorName(), detail);
         return;
     }
-
-    const AssetData::AssetFrameAddress address = resources.frameReader().firstErrorAddress();
-    char detail[21] = {};
-    snprintf(detail, sizeof(detail), "s%u o%u a%u v%u f%u",
-             address.speciesSlot, address.outfitSlot, address.animationId,
-             address.versionIndex, address.frameIndex);
-    debug.showMessage(resources.frameReader().firstErrorName(), detail);
+#endif
+    debug.showMessage(debugStage != nullptr && debugStage[0] != '\0'
+                          ? debugStage
+                          : "asset data error",
+                      fallbackResource != nullptr && fallbackResource[0] != '\0'
+                          ? fallbackResource
+                          : "no reader detail");
 }
+#endif
 
+#if ENABLE_STARTUP_ERROR_DETAIL || ENABLE_ASSET_ERROR_DETAIL || ENABLE_SAVE_STATUS_DISPLAY
 void Renderer::renderDebugOverlay() { debug.render(); }
+#endif
+#if ENABLE_BOOT_WAKE_TIMING
 bool Renderer::hasRenderedFrame() const { return state->hasRenderedFrame; }
 #endif
 

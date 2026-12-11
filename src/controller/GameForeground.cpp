@@ -179,7 +179,7 @@ void Game::renderActiveFrame(unsigned long now, bool wake, void (*clearPanel)())
     }
     if (!wake && dirtySelect) layout->drawSelection();
     dirtySelect = false;
-#if ENABLE_DEBUG
+#if ENABLE_STARTUP_ERROR_DETAIL || ENABLE_ASSET_ERROR_DETAIL || ENABLE_SAVE_STATUS_DISPLAY
     renderer.renderDebugOverlay();
 #endif
 }
@@ -299,7 +299,7 @@ void Game::updateBatteryAnimation(unsigned long now)
     if (!initialized)
         return;
     animations->updateBatteryAnimation(now);
-#if ENABLE_DEBUG
+#if ENABLE_STARTUP_ERROR_DETAIL || ENABLE_ASSET_ERROR_DETAIL || ENABLE_SAVE_STATUS_DISPLAY
     renderer.renderDebugOverlay();
 #endif
 }

@@ -24,7 +24,7 @@ Game::Game(Pet &petRef, PetStorage &petStorageRef, Renderer &rendererRef, AssetR
       resources(resourcesRef),
       appearanceLoader(appearanceLoaderRef),
       petSaves(pet, petStorageRef, resources
-#if ENABLE_DEBUG
+#if ENABLE_SAVE_STATUS_DISPLAY
                , renderer.debugDisplay()
 #endif
       ),

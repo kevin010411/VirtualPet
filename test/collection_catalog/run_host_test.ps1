@@ -44,7 +44,7 @@ try {
   "-DENABLE_COLLECTION_GAME_EVENTS=$([int]$CaptureGame.IsPresent)" `
   $eventProfile `
   "-DENABLE_PROJECT_MENUS=$([int]$ProjectMenus.IsPresent)" `
-  "-DENABLE_SHOP=$([int]$Shop.IsPresent)" -DENABLE_DEBUG=0 -DENABLE_COLLECTION_CATALOG=1 "-DENABLE_GUESS_GAME=$([int]($GuessGame.IsPresent -or $GuessClassic.IsPresent))" -DENABLE_GUESS_GAME_SINGLE_ROUND=1 "-DENABLE_GUESS_GAME_PLAYER_CHOICE_RESULT=$([int](-not $GuessClassic.IsPresent))" `
+  "-DENABLE_SHOP=$([int]$Shop.IsPresent)" -DENABLE_COLLECTION_CATALOG=1 "-DENABLE_GUESS_GAME=$([int]($GuessGame.IsPresent -or $GuessClassic.IsPresent))" -DENABLE_GUESS_GAME_SINGLE_ROUND=1 "-DENABLE_GUESS_GAME_PLAYER_CHOICE_RESULT=$([int](-not $GuessClassic.IsPresent))" `
   "-DENABLE_APPEARANCE_SELECTION=$([int]($Activation.IsPresent -or $ActivationEvolution.IsPresent))" "-DENABLE_COMMAND_OUTFIT=$([int]($Activation.IsPresent -or $ActivationEvolution.IsPresent))" -DENABLE_COMMAND_PREDICT=0 `
   -Itest/collection_catalog -Itest/host_stubs -Iinclude @sources $(if ($Activation -or $ActivationEvolution) { 'src/appearance/AppearanceSelectionController.cpp' }) -o $outputPath
  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include "pet/Pet.h"
 #include "resources/AssetResources.h"
-#if ENABLE_DEBUG
+#if ENABLE_SAVE_STATUS_DISPLAY
 #include "common/DebugDisplay.h"
 #endif
 #include "pet/PetStorage.h"
@@ -13,14 +13,14 @@
 #endif
 
 PetSaveController::PetSaveController(Pet &petRef, PetStorage &petStorageRef, AssetResources &resourcesRef
-#if ENABLE_DEBUG
+#if ENABLE_SAVE_STATUS_DISPLAY
                                     , DebugDisplay &debugRef
 #endif
 )
     : pet(petRef),
       petStorage(petStorageRef),
       resources(resourcesRef)
-#if ENABLE_DEBUG
+#if ENABLE_SAVE_STATUS_DISPLAY
       , debug(debugRef)
 #endif
 {
@@ -58,7 +58,7 @@ PetSaveResult PetSaveController::saveSnapshot(bool immediate)
         return PetSaveResult::Deferred;
     }
     const bool saved = petStorage.save(pet);
-#if ENABLE_DEBUG
+#if ENABLE_SAVE_STATUS_DISPLAY
     char title[21] = {};
     char detail[21] = {};
     snprintf(

@@ -1,6 +1,6 @@
 #include "display/TftDebugDisplay.h"
 
-#if ENABLE_DEBUG
+#if ENABLE_STARTUP_ERROR_DETAIL || ENABLE_ASSET_ERROR_DETAIL || ENABLE_SAVE_STATUS_DISPLAY
 
 #include <string.h>
 

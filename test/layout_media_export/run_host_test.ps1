@@ -16,7 +16,7 @@ foreach ($case in $cases) {
 Push-Location $repoRoot
 try {
     New-Item -ItemType Directory -Path (Split-Path -Parent $outputPath) -Force | Out-Null
-    & g++ -std=c++17 -DENABLE_DEBUG=1 -Itest/layout_media_export -Itest/sd_card_runtime -Itest/host_stubs -Iinclude `
+    & g++ -std=c++17 -DENABLE_ASSET_ERROR_DETAIL=1 -Itest/layout_media_export -Itest/sd_card_runtime -Itest/host_stubs -Iinclude `
         test/layout_media_export/test_main.cpp `
         src/resources/BundleReader.cpp `
         src/common/CopyResourceName.cpp `

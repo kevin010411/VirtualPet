@@ -51,7 +51,7 @@ try {
     $ruleCapacity = if ($RejectRuleCapacity) { 64 } else { 200 }
     $rejectCapacity = [int][bool]$RejectRuleCapacity
     $statCapacity = if ($ScoreFixture -or $DimensionsFixture) { 12 } else { 10 }
-    & g++ -std=c++17 -DENABLE_DEBUG=0 "-DAPP_MAX_PET_STATS=$statCapacity" "-DAPP_MAX_SCREEN_RULES=$ruleCapacity" "-DEXPECT_RULE_CAPACITY_REJECTION=$rejectCapacity" -DENABLE_COMMAND_OUTFIT=1 -DENABLE_APPEARANCE_SELECTION=1 `
+    & g++ -std=c++17 "-DAPP_MAX_PET_STATS=$statCapacity" "-DAPP_MAX_SCREEN_RULES=$ruleCapacity" "-DEXPECT_RULE_CAPACITY_REJECTION=$rejectCapacity" -DENABLE_COMMAND_OUTFIT=1 -DENABLE_APPEARANCE_SELECTION=1 `
         -DENABLE_COMMAND_PREDICT=1 -DENABLE_GUESS_GAME=1 `
         -DENABLE_STARTUP_ANIMATION=1 -DENABLE_FIRST_START_ANIMATION=1 -DENABLE_OUTFIT_CHOOSE_ANIMATION=1 `
         -Itest/custom_layout_export -Itest/host_stubs -Iinclude @sources -o $outputPath

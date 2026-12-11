@@ -5,7 +5,7 @@
 #include <Adafruit_ST7735.h>
 #include "resources/AssetRuntimeContract.h"
 #include "common/AppProfile.h"
-#if ENABLE_DEBUG
+#if ENABLE_STARTUP_ERROR_DETAIL || ENABLE_ASSET_ERROR_DETAIL || ENABLE_SAVE_STATUS_DISPLAY
 #include "display/TftDebugDisplay.h"
 #endif
 
@@ -60,19 +60,23 @@ public:
     void showRoundComplete();
 #endif
     void showResourceError(const char *resource);
-#if ENABLE_DEBUG
+#if ENABLE_STARTUP_ERROR_DETAIL
     void showStartupResourceError(const char *fallbackResource,
                                   const char *debugStage);
 #endif
-#if ENABLE_DEBUG
+#if ENABLE_SAVE_STATUS_DISPLAY
     DebugDisplay &debugDisplay();
+#endif
+#if ENABLE_STARTUP_ERROR_DETAIL || ENABLE_ASSET_ERROR_DETAIL || ENABLE_SAVE_STATUS_DISPLAY
     void renderDebugOverlay();
+#endif
+#if ENABLE_BOOT_WAKE_TIMING
     bool hasRenderedFrame() const;
 #endif
 
 private:
     struct AnimationState;
-#if ENABLE_DEBUG
+#if ENABLE_STARTUP_ERROR_DETAIL || ENABLE_ASSET_ERROR_DETAIL
     void showAssetDataDebug(const char *fallbackResource = nullptr,
                             const char *debugStage = nullptr);
 #endif
@@ -81,7 +85,7 @@ private:
     AssetResources &resources;
     SPIClass *pixelSpi;
     AnimationState *state;
-#if ENABLE_DEBUG
+#if ENABLE_STARTUP_ERROR_DETAIL || ENABLE_ASSET_ERROR_DETAIL || ENABLE_SAVE_STATUS_DISPLAY
     TftDebugDisplay debug;
 #endif
 };

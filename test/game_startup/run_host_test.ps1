@@ -52,7 +52,7 @@ try {
         "-DENABLE_SEQUENCE_AUDIO=$([int]$EnableSequenceAudio.IsPresent)" `
         "-DENABLE_DEATH=$DeathEnabled" `
         "-DENABLE_DAILY_POST_PROCESSING=$([int](-not $DisableDailyPostProcessing.IsPresent))" `
-        "-DENABLE_INSTRUCTION_RESPONSE=$([int]$EnableInstructionResponse.IsPresent)" -DENABLE_DEBUG=0 "-DENABLE_GUESS_GAME=$([int]$EnableGuessGame.IsPresent)" "-DENABLE_COLLECTION_CATALOG=$([int]$EnableCollectionCatalog.IsPresent)" "-DENABLE_COMMAND_OUTFIT=$appearanceEnabled" `
+        "-DENABLE_INSTRUCTION_RESPONSE=$([int]$EnableInstructionResponse.IsPresent)" "-DENABLE_GUESS_GAME=$([int]$EnableGuessGame.IsPresent)" "-DENABLE_COLLECTION_CATALOG=$([int]$EnableCollectionCatalog.IsPresent)" "-DENABLE_COMMAND_OUTFIT=$appearanceEnabled" `
         "-DENABLE_TRAINING_COURSES=$([int]$EnableInstructionResponse.IsPresent)" `
         "-DENABLE_GUESS_GAME_SINGLE_ROUND=$([int]$EnableGuessSingleRound.IsPresent)" "-DENABLE_GUESS_GAME_PLAYER_CHOICE_RESULT=$([int]$EnableGuessPlayerChoiceResult.IsPresent)" `
         "-DENABLE_COMMAND_PREDICT=$([int]$EnablePredict.IsPresent)" "-DENABLE_APPEARANCE_SELECTION=$appearanceEnabled" `

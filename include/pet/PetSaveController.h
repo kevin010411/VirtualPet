@@ -7,7 +7,7 @@
 class Pet;
 class PetStorage;
 class AssetResources;
-#if ENABLE_DEBUG
+#if ENABLE_SAVE_STATUS_DISPLAY
 class DebugDisplay;
 #endif
 struct RuntimeTableConfig;
@@ -18,7 +18,7 @@ class PetSaveController
 {
 public:
     PetSaveController(Pet &pet, PetStorage &storage, AssetResources &resources
-#if ENABLE_DEBUG
+#if ENABLE_SAVE_STATUS_DISPLAY
                       , DebugDisplay &debug
 #endif
     );
@@ -40,7 +40,7 @@ private:
     Pet &pet;
     PetStorage &petStorage;
     AssetResources &resources;
-#if ENABLE_DEBUG
+#if ENABLE_SAVE_STATUS_DISPLAY
     DebugDisplay &debug;
 #endif
     uint8_t saveCounter = 0;

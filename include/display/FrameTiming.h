@@ -3,10 +3,6 @@
 
 #include "common/AppProfile.h"
 
-#ifndef ENABLE_TFT_FRAME_TIMING
-#define ENABLE_TFT_FRAME_TIMING ENABLE_DEBUG
-#endif
-
 #if ENABLE_TFT_FRAME_TIMING && defined(STM32F103xB)
 #define TFT_FRAME_TIMING_ENABLED 1
 

@@ -9,7 +9,7 @@ $outputPath = Join-Path $repoRoot '.pio\pet_storage_sd_instance_host.exe'
 
 Push-Location $repoRoot
 try {
-    & g++ -std=c++17 -DENABLE_DEBUG=1 -Itest/pet_storage_sd_instance -Iinclude `
+    & g++ -std=c++17 -DENABLE_READ_ONLY_SAVE_RECOVERY=1 -Itest/pet_storage_sd_instance -Iinclude `
         test/pet_storage_sd_instance/test_main.cpp `
         src/pet/Pet.cpp `
         src/pet/PetStorage.cpp `

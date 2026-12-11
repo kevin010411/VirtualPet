@@ -16,6 +16,9 @@
 #include "common/AppProfile.h"
 #include "common/FirmwareRandom.h"
 #include <SdFat.h>
+#if ENABLE_SD_BENCHMARK
+#include "platform/SdBenchmark.h"
+#endif
 
 // 建立 TFT 顯示物件
 SPIClass SPI_2(PB15, BoardConfig::TftRstPin, PB13);
@@ -59,7 +62,11 @@ static const unsigned long kStartupPowerSettleMs = 200;
 static const unsigned long kTftStartupResetLowMs = 120;
 static const unsigned long kTftStartupResetHighMs = 120;
 
-#if ENABLE_DEBUG
+#if ENABLE_SD_BENCHMARK
+static bool g_sdBenchmarkMode = false;
+#endif
+
+#if ENABLE_BOOT_WAKE_TIMING
 struct StartupTiming
 {
   unsigned long startedAt = 0;
@@ -75,6 +82,48 @@ struct StartupTiming
 
 static StartupTiming g_startupTiming;
 
+struct WakeTiming
+{
+  unsigned long detectedAt = 0;
+  unsigned long displayOnMs = 0;
+  unsigned long firstPwmMs = 0;
+  unsigned long targetPwmMs = 0;
+  unsigned long nonButtonReturns = 0;
+  unsigned long buttonAttempts = 0;
+  uint8_t target = 0;
+  bool active = false;
+  bool firstPwmRecorded = false;
+  bool complete = false;
+};
+
+static WakeTiming g_wakeTiming;
+
+static void writeWakeTiming()
+{
+  g_wakeTiming.active = false;
+  File file = SD.open("/wake_timing.csv", O_WRONLY | O_CREAT | O_APPEND);
+  if (!file) return;
+
+  constexpr char header[] = "display_on_ms,first_pwm_ms,target_pwm_ms,target_pwm,non_button_returns,button_attempts\n";
+  if (file.fileSize() == 0 && file.print(header) != sizeof(header) - 1)
+  {
+    file.close();
+    return;
+  }
+  const unsigned long values[] = {
+      g_wakeTiming.displayOnMs, g_wakeTiming.firstPwmMs, g_wakeTiming.targetPwmMs,
+      g_wakeTiming.target, g_wakeTiming.nonButtonReturns, g_wakeTiming.buttonAttempts};
+  const char *separator = "";
+  for (const unsigned long value : values)
+  {
+    file.print(separator);
+    file.print(value);
+    separator = ",";
+  }
+  file.print('\n');
+  file.close();
+}
+
 static void writeStartupTiming(unsigned long firstFrameMs)
 {
   if (g_startupTiming.written)
@@ -85,29 +134,26 @@ static void writeStartupTiming(unsigned long firstFrameMs)
   if (!file)
     return;
 
-  char content[192] = {};
-  const int length = snprintf(
-      content,
-      sizeof(content),
-      "power_settle_ms=%lu\n"
-      "sd_init_ms=%lu\n"
-      "tft_init_ms=%lu\n"
-      "game_prepare_ms=%lu\n"
-      "game_render_ms=%lu\n"
-      "game_setup_ms=%lu\n"
-      "startup_ready_ms=%lu\n"
-      "first_frame_ms=%lu\n",
-      g_startupTiming.powerSettleMs,
-      g_startupTiming.sdInitMs,
-      g_startupTiming.tftInitMs,
-      g_startupTiming.gamePrepareMs,
-      g_startupTiming.gameRenderMs,
-      g_startupTiming.gameSetupMs,
-      g_startupTiming.startupReadyMs,
-      firstFrameMs);
-  if (length > 0 && static_cast<size_t>(length) < sizeof(content))
-    file.write(reinterpret_cast<const uint8_t *>(content), static_cast<size_t>(length));
-  file.flush();
+  const struct
+  {
+    const char *key;
+    unsigned long value;
+  } fields[] = {
+      {"power_settle_ms=", g_startupTiming.powerSettleMs},
+      {"sd_init_ms=", g_startupTiming.sdInitMs},
+      {"tft_init_ms=", g_startupTiming.tftInitMs},
+      {"game_prepare_ms=", g_startupTiming.gamePrepareMs},
+      {"game_render_ms=", g_startupTiming.gameRenderMs},
+      {"game_setup_ms=", g_startupTiming.gameSetupMs},
+      {"startup_ready_ms=", g_startupTiming.startupReadyMs},
+      {"first_frame_ms=", firstFrameMs},
+      {"core_clock_hz=", SystemCoreClock}};
+  for (const auto &field : fields)
+  {
+    file.print(field.key);
+    file.print(field.value);
+    file.print('\n');
+  }
   file.close();
 }
 #endif
@@ -199,6 +245,23 @@ static void updateBacklightRamp(unsigned long now)
   const uint8_t remaining = g_backlightTarget - g_backlightBrightness;
   g_backlightBrightness += remaining > kBacklightRampStep ? kBacklightRampStep : remaining;
   writeBacklightPwm(g_backlightBrightness);
+#if ENABLE_BOOT_WAKE_TIMING
+  if (g_wakeTiming.active && !g_wakeTiming.complete)
+  {
+    const unsigned long elapsed = millis() - g_wakeTiming.detectedAt;
+    if (!g_wakeTiming.firstPwmRecorded)
+    {
+      g_wakeTiming.firstPwmMs = elapsed;
+      g_wakeTiming.firstPwmRecorded = true;
+    }
+    if (g_backlightBrightness == g_backlightTarget)
+    {
+      g_wakeTiming.targetPwmMs = elapsed;
+      g_wakeTiming.target = g_backlightTarget;
+      g_wakeTiming.complete = true;
+    }
+  }
+#endif
 }
 
 static uint8_t desiredBacklight(unsigned long now);
@@ -314,6 +377,10 @@ void enterSleep()
   if (g_isSleeping || !g_rtcReady)
     return;
 
+#if ENABLE_BOOT_WAKE_TIMING
+  g_wakeTiming = {};
+  unsigned long buttonDetectedAt = 0;
+#endif
   game.stopPlaybackForSleep();
   g_isSleeping = true;
   buttons.clearFlags();
@@ -338,8 +405,18 @@ void enterSleep()
     const uint32_t currentWake = buttons.wakeGeneration();
     const bool buttonWake = currentWake != lastWake || buttons.isHeld();
     lastWake = currentWake;
-    if (!buttonWake) continue; // Pending non-button IRQs must not reveal the screen.
+    if (!buttonWake)
+    {
+#if ENABLE_BOOT_WAKE_TIMING
+      ++g_wakeTiming.nonButtonReturns;
+#endif
+      continue; // Pending non-button IRQs must not reveal the screen.
+    }
 
+#if ENABLE_BOOT_WAKE_TIMING
+    buttonDetectedAt = millis();
+    ++g_wakeTiming.buttonAttempts;
+#endif
     // Consume the button that woke the MCU. It must not execute a game action.
     buttons.clearFlags();
 
@@ -387,6 +464,14 @@ void enterSleep()
   setBacklightImmediate(0);
   tft.waitUntilWritable(); // DISPON bypasses startWrite() on paths without a redraw.
   tft.enableDisplay(true);
+#if ENABLE_BOOT_WAKE_TIMING
+  if (g_sdReady && g_gameReady && game.isReady())
+  {
+    g_wakeTiming.detectedAt = buttonDetectedAt;
+    g_wakeTiming.displayOnMs = millis() - buttonDetectedAt;
+    g_wakeTiming.active = true;
+  }
+#endif
 
   noteInteraction(millis());
   g_restoreBacklightAfterRender = true;
@@ -536,13 +621,13 @@ static void revealStartupBackground()
 
 void setup()
 {
-#if ENABLE_DEBUG
+#if ENABLE_BOOT_WAKE_TIMING
   g_startupTiming = StartupTiming{};
   g_startupTiming.startedAt = millis();
   const unsigned long powerSettleStartedAt = millis();
 #endif
   delay(kStartupPowerSettleMs);
-#if ENABLE_DEBUG
+#if ENABLE_BOOT_WAKE_TIMING
   g_startupTiming.powerSettleMs = millis() - powerSettleStartedAt;
 #endif
 
@@ -567,7 +652,11 @@ void setup()
 
   buttons.begin();
 
-#if ENABLE_DEBUG
+#if ENABLE_SD_BENCHMARK
+  g_sdBenchmarkMode = digitalRead(BoardConfig::PreviousCommandButtonPin) == LOW &&
+                      digitalRead(BoardConfig::ConfirmCommandButtonPin) == LOW;
+#endif
+#if ENABLE_BOOT_WAKE_TIMING
   const unsigned long tftInitStartedAt = millis();
 #endif
   finishTftStartupReset(tftResetLowStartedAt);
@@ -582,21 +671,31 @@ void setup()
     delay(1);
   }
 
-#if ENABLE_DEBUG
+#if ENABLE_BOOT_WAKE_TIMING
   const unsigned long sdInitStartedAt = millis();
 #endif
   RtcClock::startAsynchronously();
   synchronizeGameTime();
+#if ENABLE_SD_BENCHMARK
+  const uint32_t sdBeginStartedUs = micros();
+#endif
   const bool sdStarted = SD.begin(BoardConfig::SdCsPin, SD_SCK_MHZ(BoardConfig::SdSpiMhz));
-#if ENABLE_DEBUG
+#if ENABLE_SD_BENCHMARK
+  const uint32_t sdBeginUs = micros() - sdBeginStartedUs;
+#endif
+#if ENABLE_BOOT_WAKE_TIMING
   g_startupTiming.sdInitMs = millis() - sdInitStartedAt;
 #endif
   if (sdStarted) g_sdReady = true;
-#if ENABLE_DEBUG
+#if ENABLE_BOOT_WAKE_TIMING
   const unsigned long sessionStartedAt = millis();
 #endif
+#if ENABLE_SD_BENCHMARK
+  const bool gamePrepared = sdStarted && !g_sdBenchmarkMode && game.prepare_game();
+#else
   const bool gamePrepared = sdStarted && game.prepare_game();
-#if ENABLE_DEBUG
+#endif
+#if ENABLE_BOOT_WAKE_TIMING
   g_startupTiming.gamePrepareMs = millis() - sessionStartedAt;
 #endif
   while (!tft.advanceStartup(millis()) && !tft.startupDisplayOn())
@@ -612,7 +711,16 @@ void setup()
     noteInteraction();
     return;
   }
-#if ENABLE_DEBUG
+#if ENABLE_SD_BENCHMARK
+  if (g_sdBenchmarkMode)
+  {
+    clearPanelPixels();
+    setBacklightImmediate(kBacklightNormal);
+    runSdBenchmark(SD, tft, sdBeginUs);
+    return;
+  }
+#endif
+#if ENABLE_BOOT_WAKE_TIMING
   g_startupTiming.gameSetupMs = g_startupTiming.gamePrepareMs;
   g_startupTiming.tftInitMs = tft.startupReadyAt() - tftInitStartedAt;
   const unsigned long gameFinishStartedAt = millis();
@@ -630,7 +738,7 @@ void setup()
   // For an opaque layout, revealStartupBackground captures the session clock
   // after the panel delay, before finish_setup_game starts the pet clock.
   g_gameReady = gamePrepared && game.finish_setup_game(opaqueLayout ? revealStartupBackground : nullptr);
-#if ENABLE_DEBUG
+#if ENABLE_BOOT_WAKE_TIMING
   g_startupTiming.gameRenderMs = millis() - gameFinishStartedAt;
   g_startupTiming.gameSetupMs += g_startupTiming.gameRenderMs;
 #endif
@@ -663,13 +771,20 @@ void setup()
     game.startStartupAnimation();
   buttons.clearFlags();
   noteInteraction();
-#if ENABLE_DEBUG
+#if ENABLE_BOOT_WAKE_TIMING
   g_startupTiming.startupReadyMs = millis() - g_startupTiming.startedAt;
 #endif
 }
 
 void loop()
 {
+#if ENABLE_SD_BENCHMARK
+  if (g_sdBenchmarkMode)
+  {
+    delay(25);
+    return;
+  }
+#endif
   const unsigned long now = millis();
   updateButtonBeep(now);
   updateVoltageState(now);
@@ -781,12 +896,18 @@ void loop()
   if (!deadBeforeLoop && game.isDead()) buttons.clearFlags();
   updateButtonBeep(millis());
 
-#if ENABLE_DEBUG
-  if (renderer.hasRenderedFrame() && !g_startupTiming.written)
+#if ENABLE_BOOT_WAKE_TIMING
+  if (!g_wakeTiming.active && renderer.hasRenderedFrame() && !g_startupTiming.written)
     writeStartupTiming(millis() - g_startupTiming.startedAt);
+  if (g_wakeTiming.active && g_wakeTiming.complete && !busy && !game.audioActive())
+    writeWakeTiming();
 #endif
 #if TFT_FRAME_TIMING_ENABLED
-  if (g_sdReady)
+  if (g_sdReady
+#if ENABLE_BOOT_WAKE_TIMING
+      && !g_wakeTiming.active
+#endif
+  )
     flushFrameTimings(SD, millis());
 #endif
 

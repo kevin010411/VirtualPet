@@ -382,7 +382,7 @@ int main(int argc, char **argv)
     AssetData::AssetFrameAddress invalidSelectedDescriptor{0, 0, 1, 0, 0};
     assert(!selectedFailureReader.openFrame(invalidSelectedDescriptor, frame));
     assert(selectedFailureReader.firstError() == AssetData::BundleError::InvalidFrame);
-#if ENABLE_DEBUG
+#if ENABLE_ASSET_ERROR_DETAIL
     assert(strcmp(selectedFailureReader.firstErrorName(), "invalid frame") == 0);
     const AssetData::AssetFrameAddress failedAddress = selectedFailureReader.firstErrorAddress();
     assert(failedAddress.speciesSlot == 0);

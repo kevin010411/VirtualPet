@@ -107,8 +107,32 @@
 #error "ENABLE_DEATH must be 0 or 1."
 #endif
 
-#ifndef ENABLE_DEBUG
-#define ENABLE_DEBUG 0
+#ifndef ENABLE_STARTUP_ERROR_DETAIL
+#define ENABLE_STARTUP_ERROR_DETAIL 0
+#endif
+
+#ifndef ENABLE_ASSET_ERROR_DETAIL
+#define ENABLE_ASSET_ERROR_DETAIL 0
+#endif
+
+#ifndef ENABLE_SAVE_STATUS_DISPLAY
+#define ENABLE_SAVE_STATUS_DISPLAY 0
+#endif
+
+#ifndef ENABLE_READ_ONLY_SAVE_RECOVERY
+#define ENABLE_READ_ONLY_SAVE_RECOVERY 0
+#endif
+
+#ifndef ENABLE_TFT_FRAME_TIMING
+#define ENABLE_TFT_FRAME_TIMING 0
+#endif
+
+#ifndef ENABLE_BOOT_WAKE_TIMING
+#define ENABLE_BOOT_WAKE_TIMING 0
+#endif
+
+#ifndef ENABLE_SD_BENCHMARK
+#define ENABLE_SD_BENCHMARK 0
 #endif
 
 // When enabled, Status Sets are selected in exported order and wrap back to

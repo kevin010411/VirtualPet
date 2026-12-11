@@ -22,7 +22,15 @@
 | `ENABLE_SEQUENTIAL_STATUS_SET_SELECTION` | Status Set 的 `sequential` 模式；`0` 使用隨機選擇 |
 | `ENABLE_COMMAND_PREDICT` | 現行 resolver 固定 `0` |
 | `ENABLE_OUTFIT_CHOOSE_ANIMATION` | 現行 resolver 未輸出，保持 `0` |
-| `ENABLE_DEBUG` | 正式 resolver 基底固定 `0`；除錯輸出與量測寫檔 |
+| `ENABLE_SD_BENCHMARK` | Resolver 預設 `0`；啟用按鍵組合開機的 SD 測速 |
+| `ENABLE_BOOT_WAKE_TIMING` | Resolver 預設 `0`；啟用開機與喚醒計時寫檔 |
+| `ENABLE_TFT_FRAME_TIMING` | Resolver 預設 `0`；抽樣記錄影格完整讀取／繪製與 TFT 傳輸耗時 |
+| `ENABLE_STARTUP_ERROR_DETAIL` | Resolver 預設 `0`；畫面顯示啟動失敗階段及資源名稱 |
+| `ENABLE_ASSET_ERROR_DETAIL` | Resolver 預設 `0`；畫面顯示素材讀取錯誤及發生位置 |
+| `ENABLE_SAVE_STATUS_DISPLAY` | Resolver 預設 `0`；畫面顯示保存結果、槽位和序號 |
+| `ENABLE_READ_ONLY_SAVE_RECOVERY` | Resolver 預設 `0`；移除失敗時嘗試解除裝置自有存檔的唯讀屬性，再移除或重建，適合用備份卡測試 |
+
+原先使用 `ENABLE_DEBUG=1` 的設定，請改用表中實際需要的個別旗標。
 
 每日後處理關閉時，日數與 Pet Stat Daily Change 仍推進，但不做上述每日後處理。
 手動外觀選擇關閉不移除 Evolution／圖鑑共用的外觀切換路徑。

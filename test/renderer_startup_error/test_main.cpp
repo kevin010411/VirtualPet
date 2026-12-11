@@ -19,6 +19,7 @@ bool contains(const Adafruit_ST7735 &tft, const char *expected)
 
 int main()
 {
+#if ENABLE_STARTUP_ERROR_DETAIL
     {
         AssetResources resources(nullptr);
         resources.recordAssetDataErrorResource("runtime.bin");
@@ -43,7 +44,6 @@ int main()
         assert(contains(tft, "startup"));
         assert(!contains(tft, "no reader detail"));
     }
-
     {
         Adafruit_ST7735 tft;
         AssetResources resources(nullptr);
@@ -66,6 +66,7 @@ int main()
         assert(contains(tft, "species_1.data"));
         assert(!contains(tft, "no reader detail"));
     }
+#endif
 
     {
         Adafruit_ST7735 tft;
@@ -73,7 +74,11 @@ int main()
         Renderer renderer(&tft, resources);
         renderer.ShowAnimationFrame({}, 0, 0);
 
+#if ENABLE_ASSET_ERROR_DETAIL
         assert(contains(tft, "invalid asset ref"));
+#else
+        assert(!contains(tft, "invalid asset ref"));
+#endif
         assert(contains(tft, "asset reference"));
         assert(!contains(tft, "no reader detail"));
     }

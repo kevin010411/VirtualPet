@@ -82,7 +82,7 @@ bool readStateSlot(SdFat *sd, const char *path, PersistedPetState &state)
     return false;
 }
 
-#if ENABLE_DEBUG
+#if ENABLE_READ_ONLY_SAVE_RECOVERY
 bool removeStateSlot(SdFat *sd, const char *path)
 {
     if (sd == nullptr || !sd->exists(path))
@@ -107,7 +107,7 @@ bool removeStateSlot(SdFat *sd, const char *path)
 
 void discardSave(SdFat *sd)
 {
-#if ENABLE_DEBUG
+#if ENABLE_READ_ONLY_SAVE_RECOVERY
     removeStateSlot(sd, kStateSlotAPath);
     removeStateSlot(sd, kStateSlotBPath);
 #else
@@ -121,7 +121,7 @@ bool writeStateSlot(SdFat *sd, const char *path, const PersistedPetState &state)
     SdBaseFile f;
     if (!f.open(sd, path, O_WRONLY | O_CREAT))
     {
-#if ENABLE_DEBUG
+#if ENABLE_READ_ONLY_SAVE_RECOVERY
         if (!sd->exists(path) || !removeStateSlot(sd, path) ||
             !f.open(sd, path, O_WRONLY | O_CREAT | O_TRUNC))
             return false;

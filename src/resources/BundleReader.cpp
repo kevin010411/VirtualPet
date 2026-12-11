@@ -160,7 +160,7 @@ bool BundleReader::openFrame(const AssetData::AssetFrameAddress &address, AssetD
 
 void BundleReader::rejectDecodedFrame(const AssetData::AssetFrameAddress &address, uint16_t volume)
 {
-#if ENABLE_DEBUG
+#if ENABLE_ASSET_ERROR_DETAIL
     debugAttemptAddress_ = address;
 #endif
     recordError(AssetData::BundleError::DecodeFailed, volume);
@@ -168,7 +168,7 @@ void BundleReader::rejectDecodedFrame(const AssetData::AssetFrameAddress &addres
 
 void BundleReader::rejectInvalidLayout(uint8_t layoutId)
 {
-#if ENABLE_DEBUG
+#if ENABLE_ASSET_ERROR_DETAIL
     debugAttemptAddress_ = {};
     debugAttemptAddress_.versionIndex = layoutId;
 #endif
@@ -185,7 +185,7 @@ const char *BundleReader::firstErrorResource() const
     return firstErrorResource_;
 }
 
-#if ENABLE_DEBUG
+#if ENABLE_ASSET_ERROR_DETAIL
 const char *BundleReader::firstErrorName() const
 {
     switch (firstError_)
@@ -212,7 +212,7 @@ AssetData::AssetFrameAddress BundleReader::firstErrorAddress() const
 bool BundleReader::openVolume(const AssetData::AssetFrameAddress &address, uint16_t shard,
                               SdBaseFile &file, Volume &volume)
 {
-#if ENABLE_DEBUG
+#if ENABLE_ASSET_ERROR_DETAIL
     debugAttemptAddress_ = address;
 #endif
     if (firstError_ != AssetData::BundleError::None) return false;
@@ -319,7 +319,7 @@ bool BundleReader::recordError(AssetData::BundleError error, uint16_t volume)
     assetDirectory_.close();
 #endif
     firstError_ = error;
-#if ENABLE_DEBUG
+#if ENABLE_ASSET_ERROR_DETAIL
     debugFirstErrorAddress_ = debugAttemptAddress_;
 #endif
     if (error == AssetData::BundleError::NotConfigured)

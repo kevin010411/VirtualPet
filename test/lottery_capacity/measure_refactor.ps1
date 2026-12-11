@@ -27,12 +27,12 @@ platform = ststm32
 board = genericSTM32F103C8
 framework = arduino
 lib_extra_dirs = $libraryPath
-build_flags = -Os -flto -ffunction-sections -fdata-sections -fno-exceptions -DENABLE_DEBUG=0 -DENABLE_DEBUG_UART=0 -DAPP_MAX_PET_STATS=12 -DAPP_MAX_ACTIONS=8 -DAPP_MAX_ACTION_OUTCOMES=224 -DAPP_MAX_ACTION_EFFECTS=12 -DENABLE_STARTUP_ANIMATION=1
+build_flags = -Os -flto -ffunction-sections -fdata-sections -fno-exceptions -DENABLE_DEBUG_UART=0 -DAPP_MAX_PET_STATS=12 -DAPP_MAX_ACTIONS=8 -DAPP_MAX_ACTION_OUTCOMES=224 -DAPP_MAX_ACTION_EFFECTS=12 -DENABLE_STARTUP_ANIMATION=1
 build_unflags = -Og -O0 -O1 -O2 -O3
 [env:maximum]
 build_flags = `${env.build_flags} -DAPP_MAX_SCREEN_RULES=1 -Wl,-Map,$output/maximum.map
 [env:independent]
-build_flags = -Os -flto -ffunction-sections -fdata-sections -fno-exceptions -DENABLE_DEBUG=0 -DENABLE_DEBUG_UART=0 -DAPP_MAX_PET_STATS=12 -DAPP_MAX_ACTIONS=16 -DAPP_MAX_ACTION_OUTCOMES=248 -DAPP_MAX_ACTION_EFFECTS=12 -DENABLE_STARTUP_ANIMATION=1 -DAPP_MAX_SCREEN_RULES=1 -Wl,-Map,$output/independent.map
+build_flags = -Os -flto -ffunction-sections -fdata-sections -fno-exceptions -DENABLE_DEBUG_UART=0 -DAPP_MAX_PET_STATS=12 -DAPP_MAX_ACTIONS=16 -DAPP_MAX_ACTION_OUTCOMES=248 -DAPP_MAX_ACTION_EFFECTS=12 -DENABLE_STARTUP_ANIMATION=1 -DAPP_MAX_SCREEN_RULES=1 -Wl,-Map,$output/independent.map
 [env:allfeatures]
 build_flags = `${env.build_flags} -DAPP_MAX_SCREEN_RULES=1 -DENABLE_SEQUENCE_AUDIO=1 -DENABLE_GUESS_GAME=1 -DENABLE_COMMAND_OUTFIT=1 -DENABLE_APPEARANCE_SELECTION=1 -DENABLE_COLLECTION_CATALOG=1 -DENABLE_INSTRUCTION_RESPONSE=1 -DENABLE_COMMAND_PREDICT=1 -DENABLE_DEATH=1 -DENABLE_FIRST_START_ANIMATION=1 -DENABLE_OUTFIT_CHOOSE_ANIMATION=1 -DENABLE_GUESS_GAME_SINGLE_ROUND=1 -DENABLE_GUESS_GAME_PLAYER_CHOICE_RESULT=1 -Wl,-Map,$output/allfeatures.map
 [env:numeric]
@@ -59,7 +59,7 @@ Push-Location $repoRoot
 try {
     # This object is a size probe only; dependency stubs are never linked into firmware.
     & "$toolchain/arm-none-eabi-g++.exe" -mcpu=cortex-m3 -mthumb -std=c++17 -Os -fno-access-control `
-        -DENABLE_DEBUG=0 -Itest/custom_layout_export -Itest/host_stubs -Iinclude -c $probe -o (Join-Path $stageRoot 'types.o')
+        -Itest/custom_layout_export -Itest/host_stubs -Iinclude -c $probe -o (Join-Path $stageRoot 'types.o')
     if ($LASTEXITCODE -ne 0) { throw 'ARM type-size probe failed.' }
     $typeSizes = @{}
     & "$toolchain/arm-none-eabi-nm.exe" -S --radix=d (Join-Path $stageRoot 'types.o') | ForEach-Object {
