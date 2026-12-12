@@ -44,7 +44,7 @@ public:
     bool prepare(RuntimeContract &config, PetBehaviorRuntime &runtime);
     AppearanceChangeResult reset(RuntimeContract &config, PetBehaviorRuntime &runtime);
 
-    enum class SpeciesChange : uint8_t { Enter, Initial, Collection };
+    enum class SpeciesChange : uint8_t { Enter, Initial, Collection, StartupSelection };
     AppearanceChangeResult changeSpecies(uint8_t speciesSlot, uint8_t outfitSlot, SpeciesChange change = SpeciesChange::Enter);
     AppearanceChangeResult applyOutfit(uint8_t outfitSlot, bool requiresUnlock);
     bool refreshUnlockState(bool initialize, bool persist = true);

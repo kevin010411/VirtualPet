@@ -164,9 +164,47 @@ bool Game::resetPet()
     initialized = true;
     petClock.reset(latestRtcSeconds);
     clockStarted = true;
-    if (ENABLE_STARTUP_ANIMATION)
-        startStartupAnimation();
-    else
-        enterCommand();
+    startStartupAnimation();
     return initialized;
 }
+
+#if ENABLE_APPEARANCE_SELECTION
+void Game::confirmStartupSpecies()
+{
+    const auto previous = pet.persistentState();
+    const auto &choice = appearanceSelection->startupChoice();
+    const auto result = petSession.changeSpecies(choice.speciesSlot, choice.outfitSlot,
+                                                  PetSession::SpeciesChange::StartupSelection);
+    if (result != AppearanceChangeResult::Applied)
+    {
+        pet.restoreState(previous);
+        if (result != AppearanceChangeResult::SaveFailed ||
+            !configureActiveAppearance(pet.speciesSlot(), pet.outfitSlot()))
+        {
+            enterRuntimeFatal();
+            return;
+        }
+        layout->setCommandsVisible(false);
+        renderer.showResourceError("pet state");
+        appearanceSelection->requestFullRedraw();
+        return;
+    }
+    appearanceSelection->exit();
+    layout->setCommandsVisible(true);
+    if (enterDeathIfNeeded()) return;
+    refreshBaseAnimation();
+    animations->requestFullRedraw();
+#if ENABLE_STARTUP_ANIMATION
+    if (animations->hasAnimation(FirmwarePlaybackRole::Start))
+    {
+        flow.enter(AppStage::Startup);
+        Animation start(FirmwarePlaybackRole::Start,
+                        max(startupSegmentMs, animations->playbackDuration(FirmwarePlaybackRole::Start)), true);
+        if (animations->replace(AnimationSequence(&start, 1)) != PlaybackResult::Accepted)
+            enterRuntimeFatal();
+        return;
+    }
+#endif
+    enterCommand();
+}
+#endif

@@ -127,6 +127,15 @@ bool decodeRuntimeConfig(const RuntimeTable &table,
     contract.activeSpeciesSlot = speciesSlot;
     contract.activeOutfitSlot = outfitSlot;
     contract.schemaFingerprint = manifest.schemaFingerprint;
+#if ENABLE_APPEARANCE_SELECTION
+    if (const Section *choices = table.find(StartupSpecies))
+    {
+        const auto capacity = sizeof(contract.startupSpecies) / sizeof(contract.startupSpecies[0]);
+        contract.startupSpeciesCount = choices->count < capacity ? choices->count : capacity;
+        if (!source.read(choices->offset, &contract.startupSpecies[0][0], contract.startupSpeciesCount * 2U))
+            return false;
+    }
+#endif
     config.manualDays = false;
     config.actionGateCount = 0;
     if (const Section *day = table.find(DayCycle))

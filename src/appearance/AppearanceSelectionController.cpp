@@ -13,6 +13,7 @@ AppearanceSelectionController::AppearanceSelectionController(Renderer &rendererR
 bool AppearanceSelectionController::start(uint8_t sourceSpeciesSlot, uint8_t currentOutfitSlot,
                                           uint8_t sourceUnlockMask)
 {
+    speciesOptions = nullptr;
     speciesSlot = sourceSpeciesSlot;
     unlockMask = sourceUnlockMask;
     outfitOptionCount = 0;
@@ -26,6 +27,16 @@ bool AppearanceSelectionController::start(uint8_t sourceSpeciesSlot, uint8_t cur
     selectingOutfit = true;
     loadSelectedOutfitPreview();
     return true;
+}
+
+bool AppearanceSelectionController::startSpecies(const uint8_t (*choices)[2], uint8_t count)
+{
+    speciesOptions = choices;
+    outfitOptionCount = count;
+    selectedOutfitIndex = 0;
+    selectingOutfit = true;
+    loadSelectedOutfitPreview();
+    return selectedOutfitPreview.animation.valid();
 }
 
 bool AppearanceSelectionController::isActive() const
@@ -53,6 +64,7 @@ bool AppearanceSelectionController::onConfirm(uint8_t &selectedOutfitSlot, bool 
 void AppearanceSelectionController::exit()
 {
     selectingOutfit = false;
+    speciesOptions = nullptr;
     outfitOptionCount = 0;
     selectedOutfitPreview = {};
 }
@@ -92,9 +104,10 @@ void AppearanceSelectionController::loadSelectedOutfitPreview()
 {
     outfitPreviewFrame = 1;
     lastOutfitPreviewFrameTime = 0;
-    const uint8_t slot = outfitOptions[selectedOutfitIndex];
-    const bool locked = !(unlockMask & (1U << (slot - 1)));
-    if (!appearanceLoader.findOutfitPreview(speciesSlot, slot, locked, selectedOutfitPreview))
+    const uint8_t species = speciesOptions ? speciesOptions[selectedOutfitIndex][0] : speciesSlot;
+    const uint8_t slot = speciesOptions ? speciesOptions[selectedOutfitIndex][1] : outfitOptions[selectedOutfitIndex];
+    const bool locked = !speciesOptions && !(unlockMask & (1U << (slot - 1)));
+    if (!appearanceLoader.findOutfitPreview(species, slot, locked, selectedOutfitPreview))
         selectedOutfitPreview = {};
 }
 

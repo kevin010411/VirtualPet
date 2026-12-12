@@ -318,6 +318,11 @@ bool Pet::isFirstLaunchComplete() const
     return (st.flowFlags & kFirstLaunchCompleteFlag) != 0;
 }
 
+void Pet::markFirstLaunchComplete()
+{
+    st.flowFlags |= kFirstLaunchCompleteFlag;
+}
+
 bool Pet::isFirstStartCompleted() const
 {
     return (st.flowFlags & kFirstStartCompletedFlag) != 0;

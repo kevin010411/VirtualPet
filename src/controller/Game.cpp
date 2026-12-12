@@ -95,7 +95,10 @@ void Game::loop_game(bool confirmPending)
 
     const unsigned long now = millis();
     if (flow.is(AppStage::Startup) && !animations->isBusy())
-        enterCommand();
+    {
+        finishStartup();
+        if (!initialized) return;
+    }
 
 #if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
     if (flow.isMinigame())
@@ -507,7 +510,11 @@ void Game::synchronizeTime(uint32_t rtcSeconds)
         catchUpPrimed = false;
         return;
     }
-    if (!flow.allowsPetTime())
+    if (!flow.allowsPetTime()
+#if ENABLE_APPEARANCE_SELECTION
+        || appearanceSelection->selectingStartupSpecies()
+#endif
+    )
     {
         clockStarted = false;
         return;
@@ -624,7 +631,11 @@ bool Game::beginStartupAnimation()
 {
 #if ENABLE_STARTUP_ANIMATION
     const bool hasIntro = animations->hasAnimation(FirmwarePlaybackRole::StartIntro);
-    const bool hasSpeciesStart = animations->hasAnimation(FirmwarePlaybackRole::Start);
+    const bool hasSpeciesStart = animations->hasAnimation(FirmwarePlaybackRole::Start)
+#if ENABLE_APPEARANCE_SELECTION
+        && (!runtime.startupSpeciesCount || pet.isFirstLaunchComplete())
+#endif
+        ;
     const bool needsFirstStart = ENABLE_FIRST_START_ANIMATION && !pet.isFirstStartCompleted();
     const bool hasFirstStart = animations->hasAnimation(FirmwarePlaybackRole::FirstStart);
     if (needsFirstStart && !hasFirstStart)
@@ -634,8 +645,7 @@ bool Game::beginStartupAnimation()
     }
     if (!hasIntro && !hasSpeciesStart && !needsFirstStart)
     {
-        enterCommand();
-        return false;
+        return finishStartup();
     }
 
     flow.enter(AppStage::Startup);
@@ -661,9 +671,30 @@ bool Game::beginStartupAnimation()
     }
     return true;
 #else
+    return finishStartup();
+#endif
+}
+
+bool Game::finishStartup()
+{
+#if ENABLE_APPEARANCE_SELECTION
+    if (runtime.startupSpeciesCount && !pet.isFirstLaunchComplete())
+    {
+        if (!appearanceSelection->startSpecies(runtime.startupSpecies, runtime.startupSpeciesCount))
+        {
+            enterRuntimeFatal();
+            return false;
+        }
+        layout->setCommandsVisible(false);
+        petClock.reset(latestRtcSeconds);
+        clockStarted = false;
+        flow.enter(AppStage::Appearance);
+        dirtySelect = false;
+        return true;
+    }
+#endif
     enterCommand();
     return false;
-#endif
 }
 
 void Game::completeFirstStartIfReady(const PlaybackTickResult &playbackResult)

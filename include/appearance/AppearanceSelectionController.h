@@ -14,6 +14,9 @@ public:
                                   LayoutRenderer &layout);
 
     bool start(uint8_t speciesSlot, uint8_t currentOutfitSlot, uint8_t unlockMask);
+    bool startSpecies(const uint8_t (*choices)[2], uint8_t count);
+    bool selectingStartupSpecies() const { return selectingOutfit && speciesOptions; }
+    const OutfitPreview &startupChoice() const { return selectedOutfitPreview; }
     bool isActive() const;
     void move(bool forward);
     bool onConfirm(uint8_t &selectedOutfitSlot, bool &requiresUnlock);
@@ -31,6 +34,7 @@ private:
     uint8_t speciesSlot = 1;
     uint8_t unlockMask = 0;
     uint8_t outfitOptions[maxOutfitOptions] = {};
+    const uint8_t (*speciesOptions)[2] = nullptr;
     size_t outfitOptionCount = 0;
     size_t selectedOutfitIndex = 0;
     OutfitPreview selectedOutfitPreview = {};

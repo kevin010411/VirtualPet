@@ -41,6 +41,10 @@ struct RuntimeContract
     uint32_t schemaFingerprint;
     uint8_t activeSpeciesSlot;
     uint8_t activeOutfitSlot;
+#if ENABLE_APPEARANCE_SELECTION
+    uint8_t startupSpecies[8][2];
+    uint8_t startupSpeciesCount;
+#endif
 #if ENABLE_CAPTURE_GAME
     uint8_t captureArtworkSpeciesSlot;
 #endif

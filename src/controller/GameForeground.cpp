@@ -228,6 +228,9 @@ bool Game::isCaptureActive() const
 
 bool Game::canReturnHome() const
 {
+#if ENABLE_APPEARANCE_SELECTION
+    if (appearanceSelection->selectingStartupSpecies()) return false;
+#endif
     if (!initialized || pet.isDead() || isRoundComplete() ||
         flow.is(AppStage::Battery) || flow.is(AppStage::FatalError)) return false;
     return !flow.is(AppStage::Command) || animations->hasFinitePlayback() || hasQueuedStatEvents();
@@ -249,7 +252,11 @@ void Game::OnReturnHome()
 #endif
     cancelForeground();
     if (wasStartup)
+    {
         completeFirstStartIfReady({PlaybackResult::Accepted, FirmwarePlaybackRole::FirstStart});
+        if (initialized && finishStartup()) return;
+        if (!initialized) return;
+    }
     if (wasMinigame && !petSession.refreshUnlockState(false))
         renderer.showResourceError();
     refreshBaseAnimation();
@@ -415,7 +422,18 @@ void Game::handleKey(ForegroundKey key)
 #if ENABLE_APPEARANCE_SELECTION
     case AppStage::Appearance:
     {
-        if (!confirm) { appearanceSelection->move(forward); return; }
+        if (!confirm)
+        {
+            appearanceSelection->move(forward);
+            if (appearanceSelection->selectingStartupSpecies() &&
+                !appearanceSelection->startupChoice().animation.valid()) enterRuntimeFatal();
+            return;
+        }
+        if (appearanceSelection->selectingStartupSpecies())
+        {
+            confirmStartupSpecies();
+            return;
+        }
         uint8_t selectedOutfit = 0;
         bool requiresUnlock = false;
         const bool confirmed = appearanceSelection->onConfirm(selectedOutfit, requiresUnlock);

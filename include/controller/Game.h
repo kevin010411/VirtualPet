@@ -238,6 +238,10 @@ private:
     void handlePlaybackResult(PlaybackResult playbackResult);
     void completeFirstStartIfReady(const PlaybackTickResult &playbackResult);
     void enterCommand();
+    bool finishStartup();
+#if ENABLE_APPEARANCE_SELECTION
+    void confirmStartupSpecies();
+#endif
     void cancelForeground();
     bool persistPetMutation(bool resolveUnlocks);
 #if ENABLE_COLLECTION_CATALOG

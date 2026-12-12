@@ -107,6 +107,7 @@ public:
     bool commitConsumableOutfitUnlock(uint8_t outfitSlot,
                                       const PetStatSnapshot &consumedStats);
     bool isFirstLaunchComplete() const;
+    void markFirstLaunchComplete();
     bool isFirstStartCompleted() const;
     void markFirstStartCompleted();
     void resetFirstStartCompleted();

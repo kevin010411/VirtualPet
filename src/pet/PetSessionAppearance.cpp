@@ -28,6 +28,14 @@ AppearanceChangeResult PetSession::changeSpecies(uint8_t speciesSlot, uint8_t ou
     if (!host.prepareShopProgress(changed)) return AppearanceChangeResult::ConfigurationFailed;
 #endif
     if (collection) pet.unlockOutfit(outfitSlot);
+#if ENABLE_APPEARANCE_SELECTION
+    if (change == SpeciesChange::StartupSelection)
+    {
+        pet.markFirstLaunchComplete();
+        return saves.saveCollectionProgress(true, true) == PetSaveResult::Persisted
+            ? AppearanceChangeResult::Applied : AppearanceChangeResult::SaveFailed;
+    }
+#endif
     if (saves.requestSave() != PetSaveResult::Failed) return AppearanceChangeResult::Applied;
     if (!collection)
         resources.recordAssetDataErrorResource(storage.lastSaveSlot() == 'B' ? "state_b.bin" : "state_a.bin");

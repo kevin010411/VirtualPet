@@ -124,6 +124,7 @@ struct Scenario
     int targetDraws = 0;
     uint8_t initialSpecies = 1;
     uint8_t initialOutfit = 1;
+    bool chooseStartupSpecies = false;
     int initialLoads = 0;
     int reloads = 0;
     int saves = 0;
@@ -613,6 +614,58 @@ void testFreshStartup()
     assert(game.finish_setup_game());
     assert(data.resourceShows == 0);
 }
+
+#if ENABLE_APPEARANCE_SELECTION
+void testStartupSpeciesSelection()
+{
+    Scenario data;
+    scenario = &data;
+    data.chooseStartupSpecies = true;
+    SdFat sd;
+    PetStorage storage(&sd);
+    AssetResources resources(&sd);
+    Renderer renderer(nullptr, resources);
+    FakeAppearanceLoader appearance;
+    {
+        Pet pet;
+        Game game(pet, storage, renderer, resources, appearance);
+        assert(game.setup_game() && game.startStartupAnimation());
+        hostMillis = 3000;
+        rtcLoop(game);
+        rtcLoop(game);
+        const int saves = data.saves;
+        game.OnLeftKey();
+        assert(!game.canReturnHome());
+        assert(pet.speciesSlot() == 1 && !pet.isFirstLaunchComplete() && data.saves == saves);
+    }
+    {
+        Pet pet;
+        Game game(pet, storage, renderer, resources, appearance);
+        assert(game.setup_game() && game.startStartupAnimation());
+        hostMillis = 6000;
+        rtcLoop(game);
+        rtcLoop(game);
+        game.OnLeftKey();
+        data.saveSucceeds = false;
+        game.OnConfirmKey();
+        assert(pet.speciesSlot() == 1 && !pet.isFirstLaunchComplete());
+        assert(data.savedPet.speciesSlot() == 1 && !data.savedPet.isFirstLaunchComplete());
+        data.saveSucceeds = true;
+        game.OnConfirmKey();
+        assert(pet.speciesSlot() == 4 && pet.isFirstLaunchComplete());
+        assert(data.savedPet.speciesSlot() == 4 && data.savedPet.isFirstLaunchComplete());
+    }
+    {
+        Pet pet;
+        Game game(pet, storage, renderer, resources, appearance);
+        const int writes = data.saves;
+        assert(game.setup_game());
+        assert(!game.startStartupAnimation());
+        game.OnRightKey();
+        assert(pet.speciesSlot() == 4 && pet.isFirstLaunchComplete() && data.saves == writes);
+    }
+}
+#endif
 
 void testWakeBackgroundFailure()
 {
@@ -1667,7 +1720,7 @@ void testStatusReadsActionCommittedPet()
 void testFirstStartRecord()
 {
     // Completion, failed save, failed playback and missing animation remain
-    // distinct from the retired FirstLaunch selection gate.
+    // distinct from the optional first-launch species chooser.
     for (int mode = 0; mode < 6; ++mode)
     {
         Scenario data;
@@ -2448,6 +2501,17 @@ bool loadInitialRuntimeContract(SdFat *, AppearanceSelection &selection,
     config.schemaFingerprint = 123;
     config.activeSpeciesSlot = selection.speciesSlot;
     config.activeOutfitSlot = selection.outfitSlot;
+#if ENABLE_APPEARANCE_SELECTION
+    if (scenario->chooseStartupSpecies)
+    {
+        config.startupSpeciesCount = 4;
+        for (uint8_t index = 0; index < config.startupSpeciesCount; ++index)
+        {
+            config.startupSpecies[index][0] = index + 1;
+            config.startupSpecies[index][1] = 1;
+        }
+    }
+#endif
     config.behavior.idleAnimation = {selection.speciesSlot, selection.outfitSlot, 5};
     if (scenario->manualDays)
     {
@@ -3667,6 +3731,9 @@ int main(int argc, char **argv)
     testAppearanceChanges();
     testUnlockRefreshAndSaveCadence();
     testFreshStartup();
+#if ENABLE_APPEARANCE_SELECTION
+    testStartupSpeciesSelection();
+#endif
     testWakeBackgroundFailure();
     testRestoredAppearance(false);
     testRestoredAppearance(true);
