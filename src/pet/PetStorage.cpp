@@ -22,7 +22,11 @@ constexpr size_t kPreCaptureCrcOffset = offsetof(PersistedPetState, captureTarge
 static_assert(kPreCaptureCrcOffset == (ENABLE_COLLECTION_GAME_EVENTS
     ? (ENABLE_SHOP ? 556 : 392) : (ENABLE_SHOP ? 296 : 132)), "Pre-capture pet state prefix moved");
 #else
-static_assert(sizeof(PersistedPetState) == kPreCaptureStateSize + (ENABLE_EVENT_LINKS ? sizeof(EventProgress) : 0), "Unexpected pet state layout");
+#if ENABLE_EVENT_LINKS
+static_assert(sizeof(PersistedPetState) == kPreCaptureStateSize + sizeof(EventProgress), "Unexpected event state layout");
+#else
+static_assert(sizeof(PersistedPetState) == kPreCaptureStateSize, "Unexpected pet state layout");
+#endif
 #endif
 
 // Each older save ends with its CRC where the next format adds a fingerprint.
