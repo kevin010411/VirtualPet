@@ -14,4 +14,10 @@ struct StatEventSettings
     uint16_t statEventNodeCount;
     uint16_t statEventPageCount;
     bool persistentStatEvents;
+#if ENABLE_EVENT_LINKS
+    uint32_t linksOffset;
+    uint16_t linkCount;
+    uint16_t startupActionPlusOne;
+    uint16_t startupFollowing;
+#endif
 };

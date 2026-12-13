@@ -147,12 +147,25 @@ PetBehaviorActionResult PetBehaviorRuntime::executeAction(uint8_t actionSlot)
             if (file.read(record, sizeof(record)) != sizeof(record))
                 return PetBehaviorActionResult::ResourceReadFailed;
             if (record[0] != actionSlot) continue;
-            const uint32_t left = record[1] == 255 ? state.stage_days : state.customStats[record[1]];
+            const uint32_t left =
+#if ENABLE_EVENT_LINKS
+                record[1] == 253 ? state.speciesSlot * 256U + state.outfitSlot :
+                record[1] == 254 ? state.speciesSlot :
+#endif
+                record[1] == 255 ? state.stage_days : state.customStats[record[1]];
             uint32_t right = LittleEndian::readU32(record + 4);
             if (record[3]) right = right == 255 ? state.stage_days : state.customStats[right];
             const bool accepted = record[2] == 0 ? left < right : record[2] == 1 ? left <= right :
                 record[2] == 2 ? left == right : record[2] == 3 ? left >= right : left > right;
-            if (!accepted) return PetBehaviorActionResult::Rejected;
+            if (!accepted)
+            {
+#if ENABLE_EVENT_LINKS
+                file.close();
+                if (usesStatEvents() && !settleStatMutation(saveContext, state, actionSlot + 128, false))
+                    return PetBehaviorActionResult::ResourceReadFailed;
+#endif
+                return PetBehaviorActionResult::Rejected;
+            }
         }
         file.close();
     }

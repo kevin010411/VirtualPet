@@ -79,11 +79,43 @@ void Game::loop_game(bool confirmPending)
     if (enterDeathIfNeeded())
     {
         retryDeathSave();
+#if ENABLE_EVENT_LINKS
+        if (statEventPageCount && presentStatEvents(millis())) return;
+#endif
         handlePlaybackResult(tickPlayback(millis()).result);
         return;
     }
     if (flow.is(AppStage::Command) && continuePendingAction()) return;
     if (updateExclusiveForeground()) return;
+#if ENABLE_EVENT_LINKS
+    if (runtime.statEvents.linkCount && flow.is(AppStage::Command) && !isRoundComplete()
+        && !animations->hasFinitePlayback() && !playingCommittedEvolution)
+    {
+        if (pet.progress().options)
+        {
+            if (!showOption()) enterRuntimeFatal();
+            return;
+        }
+        if (startupSequenceActive && !pet.progress().dayDue)
+        {
+            uint8_t action;
+            if (!readStartupAction(resources.sdCard(), runtime.statEvents, pet.startupCursor(), action))
+                enterRuntimeFatal();
+            else
+            {
+                pet.advanceStartupCursor();
+                runStartupStep(action);
+            }
+            return;
+        }
+        if (pet.progress().dayDue || !pet.progress().entered)
+        {
+            if (!(pet.progress().dayDue ? petBehaviorRuntime->advancePetDay() :
+                  settleStatMutation(pet.statSnapshot(), kEnterPhase, false))) enterRuntimeFatal();
+            return;
+        }
+    }
+#endif
 
     if (cheatEvolutionPending && !animations->isBusy() && flow.is(AppStage::Command))
     {
@@ -254,7 +286,7 @@ bool Game::activateLoadedAppearance()
         return static_cast<Game *>(context)->persistPetMutation(settleActionEffects);
     }, this);
 #if ENABLE_STAT_EVENTS
-    if (runtime.statEvents.statEventTriggerCount)
+    if (statEventsActive())
     {
         petBehaviorRuntime->setStatEventSettlement([](void *context, const PetStatSnapshot &after, uint8_t actionSlot, bool daily) {
             return static_cast<Game *>(context)->settleStatMutation(after, actionSlot, daily);
@@ -694,8 +726,26 @@ bool Game::finishStartup()
     }
 #endif
     enterCommand();
+#if ENABLE_EVENT_LINKS
+    const uint16_t startup = runtime.statEvents.startupActionPlusOne;
+    if (startup && pet.consumeStartupAction())
+    {
+        runStartupStep(static_cast<uint8_t>(startup - 1));
+        return true;
+    }
+    startupSequenceActive = startup && pet.startupCursor() < runtime.statEvents.startupFollowing;
+#endif
     return false;
 }
+
+#if ENABLE_EVENT_LINKS
+void Game::runStartupStep(uint8_t action)
+{
+    startupSequenceActive = pet.startupCursor() < runtime.statEvents.startupFollowing;
+    executeCommand({CommandResultKind::UserAction, action});
+    if (initialized && !saveNow()) renderer.showResourceError("pet state");
+}
+#endif
 
 void Game::completeFirstStartIfReady(const PlaybackTickResult &playbackResult)
 {
@@ -786,6 +836,11 @@ bool Game::enterDeathIfNeeded(bool persisted)
     petSaves.resetTransientState();
     deathSavePending = !persisted && petSaves.saveLifeState() != PetSaveResult::Persisted;
     deathSaveRetryAt = millis();
+#if ENABLE_EVENT_LINKS
+    if (runtime.statEvents.linkCount &&
+        !deathEventPages(resources.sdCard(), runtime.statEvents, statEventPages, statEventPageCount))
+        enterRuntimeFatal();
+#endif
     refreshBaseAnimation();
     animations->requestFullRedraw();
     dirtySelect = false;

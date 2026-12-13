@@ -435,6 +435,14 @@ int main(int argc, char **argv)
 #endif
     assert(argc == 2 || argc == 3);
 #if ENABLE_STAT_EVENTS
+#if ENABLE_EVENT_LINKS
+    if (argc == 3 && std::string(argv[2]) == "event-links")
+    {
+        extern void verifyEventLinks(const std::filesystem::path &);
+        verifyEventLinks(argv[1]);
+        return 0;
+    }
+#endif
     if (argc == 3 && std::string(argv[2]) == "stat-events") { verifyBingbingEvents(argv[1]); return 0; }
 #endif
     if (argc == 3 && std::string(argv[2]) == "transactions") { verifyTransactions(); return 0; }

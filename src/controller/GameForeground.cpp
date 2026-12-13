@@ -193,6 +193,9 @@ bool Game::hasTransientAnimation() const
 bool Game::blocksShortButtonInput() const
 {
 #if ENABLE_STAT_EVENTS
+#if ENABLE_EVENT_LINKS
+    if (showingOptions) return false;
+#endif
     if (statEventPresentation.address) return true;
 #endif
     // Looping home and death screens must remain operable.
@@ -317,6 +320,27 @@ void Game::handleKey(ForegroundKey key)
     const bool confirm = key == ForegroundKey::Confirm;
     const bool forward = key == ForegroundKey::Next;
 #if ENABLE_STAT_EVENTS
+#if ENABLE_EVENT_LINKS
+    if (showingOptions)
+    {
+        optionFrame = 0;
+        if (confirm)
+        {
+            showingOptions = false;
+            statEventPresentation = {};
+            if (!settleStatMutation(pet.statSnapshot(), kChooseOption, false)) enterRuntimeFatal();
+            optionIndex = 0;
+            requestFullRedraw();
+        }
+        else
+        {
+            const uint8_t count = pet.progress().options;
+            optionIndex = (optionIndex + (forward ? 1 : count - 1)) % count;
+            if (!showOption()) enterRuntimeFatal();
+        }
+        return;
+    }
+#endif
     if (hasQueuedStatEvents()) return;
     if (isRoundComplete())
     {

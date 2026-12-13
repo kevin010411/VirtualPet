@@ -153,6 +153,21 @@ bool decodeRuntimeConfig(const RuntimeTable &table,
 #if ENABLE_STAT_EVENTS
     contract.statEvents.persistentStatEvents = (table.featureFlags & kPersistentStatEventsFeature) != 0;
     contract.statEvents.statEventTriggerCount = 0;
+#if ENABLE_EVENT_LINKS
+    const Section *links = table.find(EventLinks);
+    contract.statEvents.linksOffset = links ? links->offset : 0;
+    contract.statEvents.linkCount = links ? links->count : 0;
+    contract.statEvents.startupActionPlusOne = 0;
+    contract.statEvents.startupFollowing = 0;
+    if (links)
+    {
+        uint8_t header[12];
+        if (!readRecord(source, *links, 0, header)) return false;
+        contract.statEvents.startupFollowing = header[6] | (header[7] << 8);
+        contract.statEvents.linkCount -= contract.statEvents.startupFollowing;
+        contract.statEvents.startupActionPlusOne = header[4] | (header[5] << 8);
+    }
+#endif
     if ((table.featureFlags & kStatEventsFeature) != 0)
     {
         const Section *triggers = table.find(EventTriggers);

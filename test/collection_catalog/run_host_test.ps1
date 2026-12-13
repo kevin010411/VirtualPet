@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$FixtureRoot, [switch]$UseRtcClock, [switch]$ActionCounts, [switch]$Grid64, [switch]$Pages64, [switch]$Activation, [switch]$Recovery, [switch]$ActivationEvolution, [Alias('InvalidContracts')][switch]$CapacityLimits, [switch]$GuessGame, [switch]$GuessClassic, [switch]$Shop, [switch]$TransactionsOnly, [switch]$ManualDay, [switch]$ProjectMenus, [switch]$StatEvents, [switch]$CaptureGame, [switch]$Cards)
+param([Parameter(Mandatory=$true)][string]$FixtureRoot, [switch]$UseRtcClock, [switch]$ActionCounts, [switch]$Grid64, [switch]$Pages64, [switch]$Activation, [switch]$Recovery, [switch]$ActivationEvolution, [Alias('InvalidContracts')][switch]$CapacityLimits, [switch]$GuessGame, [switch]$GuessClassic, [switch]$Shop, [switch]$TransactionsOnly, [switch]$ManualDay, [switch]$ProjectMenus, [switch]$EventLinks, [switch]$StatEvents, [switch]$CaptureGame, [switch]$Cards)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '../device_fixtures.ps1')
@@ -27,6 +27,7 @@ $sources = @(
 )
 if ($Shop) { $sources += 'test/collection_catalog/test_shop.cpp', 'src/shop/ShopSession.cpp', 'src/shop/ShopData.cpp', 'src/shop/ShopView.cpp', 'src/shop/ShopConfirmation.cpp' }
 if ($ProjectMenus) { $sources += 'src/controller/ProjectMenuSession.cpp' }
+if ($EventLinks) { $StatEvents = $true }
 if ($StatEvents) { $sources += 'test/collection_catalog/test_stat_events.cpp', 'src/controller/GameStatEvents.cpp', 'src/pet/PetStatEvents.cpp' }
 if ($CaptureGame) {
  $sources += 'test/collection_catalog/test_capture.cpp', 'src/controller/CaptureOutcome.cpp', 'src/game/CaptureAssets.cpp', 'src/game/CaptureGame.cpp', 'src/game/CaptureScene.cpp'
@@ -39,6 +40,7 @@ try {
  New-Item -ItemType Directory -Force .pio | Out-Null
  & g++ -std=c++17 -O1 -ffunction-sections -fdata-sections '-Wl,--gc-sections' `
   "-DCOLLECTION_USE_RTC=$([int]($UseRtcClock.IsPresent -or $Cards.IsPresent))" `
+  "-DENABLE_EVENT_LINKS=$([int]$EventLinks.IsPresent)" `
   "-DENABLE_STAT_EVENTS=$([int]$StatEvents.IsPresent)" `
   "-DENABLE_CAPTURE_GAME=$([int]$CaptureGame.IsPresent)" `
   "-DENABLE_COLLECTION_GAME_EVENTS=$([int]$CaptureGame.IsPresent)" `
@@ -55,7 +57,7 @@ try {
  } elseif (!$TransactionsOnly) {
      $FixtureRoot = Get-DeviceFixture $FixtureRoot
  }
- & $outputPath ([IO.Path]::GetFullPath($FixtureRoot)) $(if ($Cards) { 'cards' } elseif ($CaptureGame) { 'capture' } elseif ($StatEvents) { 'stat-events' } elseif ($TransactionsOnly) { 'transactions' } elseif ($ManualDay) { 'manual-day' } elseif ($Shop) { 'shop' } elseif ($ProjectMenus) { 'project-menus' } elseif ($GuessClassic) { 'guess-classic' } elseif ($GuessGame) { 'guess' } elseif ($CapacityLimits) { 'capacity' } elseif ($Recovery) { 'recovery' } elseif ($ActivationEvolution) { 'activation-evolution' } elseif ($Activation) { 'activation' } elseif ($ActionCounts) { 'counts' } elseif ($Pages64) { 'pages64' } elseif ($Grid64) { 'grid64' } else { 'single' })
+ & $outputPath ([IO.Path]::GetFullPath($FixtureRoot)) $(if ($Cards) { 'cards' } elseif ($CaptureGame) { 'capture' } elseif ($EventLinks) { 'event-links' } elseif ($StatEvents) { 'stat-events' } elseif ($TransactionsOnly) { 'transactions' } elseif ($ManualDay) { 'manual-day' } elseif ($Shop) { 'shop' } elseif ($ProjectMenus) { 'project-menus' } elseif ($GuessClassic) { 'guess-classic' } elseif ($GuessGame) { 'guess' } elseif ($CapacityLimits) { 'capacity' } elseif ($Recovery) { 'recovery' } elseif ($ActivationEvolution) { 'activation-evolution' } elseif ($Activation) { 'activation' } elseif ($ActionCounts) { 'counts' } elseif ($Pages64) { 'pages64' } elseif ($Grid64) { 'grid64' } else { 'single' })
  exit $LASTEXITCODE
 } finally {
     Clear-DeviceFixtures

@@ -11,10 +11,28 @@ static constexpr size_t kCollectionProgressCount = 64;
 #endif
 static constexpr uint16_t kNoActiveStatEvent = UINT16_MAX;
 
+#if ENABLE_EVENT_LINKS
+struct EventProgress
+{
+    uint8_t history[32];
+    uint8_t phase;
+    uint8_t idle;
+    uint8_t options;
+    uint8_t firstOption;
+    bool entered;
+    bool interaction;
+    bool advance;
+    bool dayDue;
+};
+#endif
+
 struct PersistedPetState
 {
     uint32_t magic;
     uint16_t version;
+#if ENABLE_EVENT_LINKS
+    uint16_t startupCursor; // Previously alignment padding before sequence.
+#endif
     uint32_t sequence;
     uint32_t schemaFingerprint;
     uint32_t stage_days;
@@ -40,6 +58,9 @@ struct PersistedPetState
     uint32_t captureTargetFingerprint;
     uint64_t captureSeenMask;
 #endif
+#if ENABLE_EVENT_LINKS
+    EventProgress journey;
+#endif
     uint32_t crc32;
 };
 
@@ -52,6 +73,10 @@ struct PetStatSnapshot
     uint8_t outfitSlot;
     uint32_t customStats[kCustomStatCount];
 #if ENABLE_STAT_EVENTS
+#if ENABLE_EVENT_LINKS
+    EventProgress journey = {};
+    uint16_t requestedRoute = UINT16_MAX;
+#endif
     uint16_t activeStatEvent = kNoActiveStatEvent;
 #endif
 };
@@ -62,13 +87,17 @@ public:
     static constexpr uint32_t kPetStateMagic = 0x50455431;
     static constexpr uint16_t kPetStateBaseVersion = ENABLE_SHOP ? 20 : 19;
     static constexpr uint16_t kPetStatePreCaptureVersion = kPetStateBaseVersion + (ENABLE_COLLECTION_GAME_EVENTS ? 2 : 0);
-    static constexpr uint16_t kPetStateVersion = kPetStatePreCaptureVersion + (ENABLE_CAPTURE_GAME ? 4 : 0);
+    static constexpr uint16_t kPetStateVersion = kPetStatePreCaptureVersion + (ENABLE_CAPTURE_GAME ? 4 : 0) + (ENABLE_EVENT_LINKS ? 8 : 0);
     static constexpr uint32_t kStageDaysMax = 864000UL;
 
     Pet();
 
     void setDefaultState(uint32_t fingerprint = 0);
     bool isDead() const;
+#if ENABLE_EVENT_LINKS
+    const EventProgress &progress() const { return st.journey; }
+    void setProgress(const EventProgress &next) { st.journey = next; }
+#endif
 #if ENABLE_STAT_EVENTS
     bool isRoundComplete() const;
     void completeRound();
@@ -108,6 +137,11 @@ public:
                                       const PetStatSnapshot &consumedStats);
     bool isFirstLaunchComplete() const;
     void markFirstLaunchComplete();
+#if ENABLE_EVENT_LINKS
+    bool consumeStartupAction();
+    uint16_t startupCursor() const { return st.startupCursor; }
+    void advanceStartupCursor() { ++st.startupCursor; }
+#endif
     bool isFirstStartCompleted() const;
     void markFirstStartCompleted();
     void resetFirstStartCompleted();

@@ -370,6 +370,9 @@ bool applyPetBehaviorInstructionResults(const PetBehaviorConfig &config,
 
 uint8_t PetBehaviorConfig::stateFor(const PetStatSnapshot &snapshot) const
 {
+#if ENABLE_EVENT_LINKS
+    if (snapshot.journey.idle) return snapshot.journey.idle - 1;
+#endif
     const auto context = makeRuntimeValueContext(snapshot.customStats, activePetBehaviorStatMask(*this),
                                                  snapshot.stage_days, snapshot.speciesSlot, snapshot.outfitSlot);
     for (uint8_t slot = 0; slot < petStateCount; ++slot)

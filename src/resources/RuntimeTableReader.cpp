@@ -37,7 +37,7 @@ bool readEnvelope(const Source &source, AssetData::RuntimeManifest &manifest,
         readU16(header + 26) != kSectionEntrySize)
         return false;
     const uint16_t version = readU16(header + 4);
-    if (version != kDeviceVersion && (version != kStartupSpeciesVersion || !ENABLE_APPEARANCE_SELECTION))
+    if (version != kDeviceVersion && !(ENABLE_EVENT_LINKS && version == 46) && (version != kStartupSpeciesVersion || !ENABLE_APPEARANCE_SELECTION))
         return false;
 
     featureFlags = readU32(header + 12);

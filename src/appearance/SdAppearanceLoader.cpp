@@ -213,6 +213,25 @@ EvolutionLookupResult SdAppearanceLoader::findEvolutionTarget(const PetStatSnaps
         {
             EvolutionRecord evolution;
             const uint32_t index = uint32_t(readU16(plan.firstEvolution)) + offset;
+#if ENABLE_EVENT_LINKS
+            bool allowed = stats.requestedRoute == index;
+            if (stats.requestedRoute == UINT16_MAX)
+            {
+                allowed = true;
+                if (const Section *links = table.find(EventLinks))
+                    for (uint16_t i = 0; i < links->count; ++i)
+                    {
+                        uint8_t link[12];
+                        if (!table.source.read(links->offset + i * sizeof(link), link, sizeof(link))) return false;
+                        if ((link[0] == 4 || link[0] == 7) && readU16(link + 4) == index)
+                        {
+                            allowed = false;
+                            break;
+                        }
+                    }
+            }
+            if (!allowed) continue;
+#endif
             if (!readAppearanceRow(table, Evolutions, index, evolution) ||
                 evolution.sourceSpecies != stats.speciesSlot ||
                 (evolution.mode != EvolutionAnimationMode::Disabled &&

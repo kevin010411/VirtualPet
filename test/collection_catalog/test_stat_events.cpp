@@ -143,3 +143,54 @@ void verifyBingbingEvents(const std::filesystem::path &root)
     }
     puts("[PASS] Bingbing SD: day 14 remains playable until bedtime; branches and fallback, animation-free training, full-screen frames, atomic evolution and retry, reboot, and collection retention.");
 }
+
+#if ENABLE_EVENT_LINKS
+void verifyEventLinks(const std::filesystem::path &root)
+{
+    hostMillis = 0;
+    SdFat sd;
+    mountBundle(sd, root);
+    for (bool resume : {false, true})
+    {
+        Adafruit_ST7735 display;
+        Pet pet;
+        PetStorage storage(&sd);
+        AssetResources resources(&sd);
+        Renderer renderer(&display, resources);
+        SdAppearanceLoader loader(&sd);
+        Game game(pet, storage, renderer, resources, loader);
+        assert(game.setup_game());
+        tick(game, 1000);
+        RuntimeContract config = {};
+        assert(loadRuntimeContract(&sd, pet.speciesSlot(), pet.outfitSlot(), config));
+        if (!resume)
+        {
+            assert(pet.customStat(0) == 0);
+            if (config.statEvents.startupActionPlusOne)
+                game.startStartupAnimation();
+            else
+            {
+                game.OnRightKey();
+                game.OnConfirmKey();
+            }
+            for (unsigned long now = 1200; now <= (config.statEvents.startupFollowing ? 15000UL : 5000UL); now += 200) tick(game, now);
+            if (config.behavior.manualDays)
+            {
+                assert(pet.progress().options == 2);
+                game.OnRightKey();
+                game.OnConfirmKey();
+                tick(game, 5200);
+            }
+        }
+        if (config.statEvents.startupActionPlusOne)
+        {
+            assert(!pet.consumeStartupAction());
+            assert(pet.startupCursor() == config.statEvents.startupFollowing);
+            if (resume) assert(!game.startStartupAnimation());
+        }
+        assert(pet.customStat(0) == (config.behavior.manualDays ? 67 : 37));
+        assert(pet.progress().phase == (config.behavior.manualDays ? 1 : 0));
+        assert(pet.progress().history[0] & 1);
+    }
+}
+#endif

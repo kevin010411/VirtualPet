@@ -104,3 +104,10 @@ python tools/profile_size_report.py --check-capacity
 實機需另驗收 SD／TFT／按鍵、RTC／STOP、低電壓及音訊輸出。
 驗收 STM32 在喚醒和低電壓切換後的背光亮度，以及 GD32 連續動畫配樂的 DMA 補樣。
 軟體通過不表示上述設備行為已通過。未完成需求集中在[功能待辦](bingbing-development-todo.md)。
+
+### v46 專案事件
+
+帶有 `ENABLE_EVENT_LINKS` 的專案需重新匯出配對的 SD 與韌體設定。
+時段、選項與每輪事件經歷會增加 40 bytes 的存檔資料。此設定使用新版存檔。
+可用 `test/collection_catalog/run_host_test.ps1 -EventLinks -FixtureRoot <匯出資料夾>`
+執行 Web 的自動換日獎勵或手動雙選項案例，涵蓋按鍵、數值及重新啟動。

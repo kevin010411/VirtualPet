@@ -5,6 +5,7 @@
 #include "display/Renderer.h"
 #include "collection/CollectionGameEvent.h"
 #include "pet/Pet.h"
+#include "pet/PetBehaviorRuntime.h"
 #include "resources/AssetResources.h"
 
 namespace
@@ -35,17 +36,38 @@ bool Game::settleStatMutation(const PetStatSnapshot &after, uint8_t actionSlot, 
     if (pet.isRoundComplete()) return false;
     PetStatEventResult events = {};
     // User Actions already give their immediate death condition precedence in Web.
-    if (actionSlot != UINT8_MAX && wouldDie(runtime.behavior, after))
-        events.values = after;
-    else if (!settleStatEvents(resources.sdCard(), runtime.statEvents, runtime.behavior, before, after, events))
+    events.values = after;
+#if ENABLE_EVENT_LINKS
+    if (runtime.statEvents.linkCount && actionSlot < kDeniedAction && !wouldDie(runtime.behavior, after)
+        && !applyActionBranch(resources.sdCard(), runtime.statEvents, runtime.behavior, actionSlot, events))
+        return false;
+    const auto settled = events.values;
+    const bool skip = events.branchTerminal || (actionSlot >= kDeniedAction && actionSlot != UINT8_MAX);
+#else
+    const auto &settled = after;
+    constexpr bool skip = false;
+#endif
+    if (!skip && !(actionSlot != UINT8_MAX && wouldDie(runtime.behavior, settled)) &&
+        !settleStatEvents(resources.sdCard(), runtime.statEvents, runtime.behavior, before, settled, events))
     {
         resources.recordAssetDataErrorResource("runtime.bin");
         return false;
     }
+#if ENABLE_EVENT_LINKS
+    if (runtime.statEvents.linkCount && !events.terminal && !wouldDie(runtime.behavior, events.values))
+    {
+        if (!settleEventLinks(resources.sdCard(), runtime.statEvents, runtime.behavior, before, events,
+                              actionSlot, daily, optionIndex)) return false;
+        if (actionSlot >= kDeniedAction) actionSlot = UINT8_MAX;
+    }
+#endif
     if (events.pageCount > sizeof(events.pages) / sizeof(events.pages[0]) - statEventPageCount)
         return false;
 
     if (!pet.commitStatSnapshot(events.values, kPetCustomStatCount)) return false;
+#if ENABLE_EVENT_LINKS
+    pet.setProgress(events.values.journey);
+#endif
     if (runtime.statEvents.persistentStatEvents) pet.setActiveStatEvent(events.values.activeStatEvent);
 #if ENABLE_COLLECTION_CATALOG
     for (uint8_t index = 0; index < runtime.behavior.trackedActionCount; ++index)
@@ -62,9 +84,13 @@ bool Game::settleStatMutation(const PetStatSnapshot &after, uint8_t actionSlot, 
     AppearanceSelection target = {};
     bool ready = true;
     bool activatedTarget = false;
-    if (!pet.isDead() && !pet.isRoundComplete() && daily)
+    bool evaluate = daily;
+#if ENABLE_EVENT_LINKS
+    evaluate = (daily || events.values.requestedRoute != UINT16_MAX) && !pet.progress().options;
+#endif
+    if (!pet.isDead() && !pet.isRoundComplete() && evaluate)
     {
-        const auto evolutionResult = appearanceLoader.findEvolutionTarget(pet.statSnapshot(), target);
+        const auto evolutionResult = appearanceLoader.findEvolutionTarget(events.values, target);
         if (evolutionResult == EvolutionLookupResult::LoadFailed)
         {
             resources.recordAssetDataErrorResource(appearanceLoader.firstAssetDataErrorResource());
@@ -125,8 +151,29 @@ bool Game::redrawStatEvents()
     return true;
 }
 
+#if ENABLE_EVENT_LINKS
+bool Game::showOption()
+{
+    showingOptions = true;
+    statEventPageStarted = millis();
+    return readChoicePage(resources.sdCard(), runtime.statEvents, pet.progress().firstOption + optionIndex,
+                          optionFrame, statEventPresentation) && redrawStatEvents();
+}
+#endif
+
 bool Game::presentStatEvents(unsigned long now)
 {
+#if ENABLE_EVENT_LINKS
+    if (showingOptions)
+    {
+        if (now - statEventPageStarted >= statEventPresentation.durationMs)
+        {
+            ++optionFrame;
+            if (!showOption()) enterRuntimeFatal();
+        }
+        return true;
+    }
+#endif
     const bool presenting = hasQueuedStatEvents() || isRoundComplete();
     if (presenting && animations->hasFinitePlayback())
     {
@@ -141,6 +188,19 @@ bool Game::presentStatEvents(unsigned long now)
     }
     if (statEventPage < statEventPageCount)
     {
+#if ENABLE_EVENT_LINKS && ENABLE_DEATH
+        if (statEventPages[statEventPage] == kDeathPage)
+        {
+            ++statEventPage;
+            if (runtime.behavior.deathAnimation.valid())
+            {
+                Animation step = Animation::complete(runtime.behavior.deathAnimation);
+                if (animations->replace(AnimationSequence(&step, 1)) != PlaybackResult::Accepted)
+                    enterRuntimeFatal();
+            }
+            return true;
+        }
+#endif
         if (!readStatEventPage(resources.sdCard(), runtime.statEvents, statEventPages[statEventPage],
                                statEventPresentation))
         {
@@ -199,6 +259,10 @@ void Game::clearStatEventPresentation()
 {
     statEventPageCount = statEventPage = 0;
     statEventPresentation = {};
+#if ENABLE_EVENT_LINKS
+    showingOptions = false;
+    optionIndex = optionFrame = 0;
+#endif
     committedEvolution = {};
     playingCommittedEvolution = false;
 }

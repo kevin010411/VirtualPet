@@ -175,8 +175,23 @@ private:
     StatEventPage statEventPresentation;
     unsigned long statEventPageStarted = 0;
     bool playingCommittedEvolution = false;
-    bool hasQueuedStatEvents() const { return statEventPageCount || committedEvolution.speciesSlot; }
-    bool statEventsActive() const { return runtime.statEvents.statEventTriggerCount != 0; }
+#if ENABLE_EVENT_LINKS
+    uint8_t optionIndex = 0;
+    uint8_t optionFrame = 0;
+    bool showingOptions = false;
+    bool showOption();
+#endif
+    bool hasQueuedStatEvents() const {
+#if ENABLE_EVENT_LINKS
+        if (showingOptions) return true;
+#endif
+        return statEventPageCount || committedEvolution.speciesSlot;
+    }
+    bool statEventsActive() const { return runtime.statEvents.statEventTriggerCount != 0
+#if ENABLE_EVENT_LINKS
+        || runtime.statEvents.linkCount
+#endif
+        ; }
     bool settleStatMutation(const PetStatSnapshot &after, uint8_t actionSlot, bool daily);
     bool presentStatEvents(unsigned long now);
     bool redrawStatEvents();
@@ -239,6 +254,10 @@ private:
     void completeFirstStartIfReady(const PlaybackTickResult &playbackResult);
     void enterCommand();
     bool finishStartup();
+#if ENABLE_EVENT_LINKS
+    bool startupSequenceActive = false;
+    void runStartupStep(uint8_t action);
+#endif
 #if ENABLE_APPEARANCE_SELECTION
     void confirmStartupSpecies();
 #endif

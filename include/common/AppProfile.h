@@ -13,6 +13,9 @@
 #ifndef ENABLE_PROJECT_MENUS
 #define ENABLE_PROJECT_MENUS 0
 #endif
+#ifndef ENABLE_EVENT_LINKS
+#define ENABLE_EVENT_LINKS 0
+#endif
 #ifndef ENABLE_STAT_EVENTS
 #define ENABLE_STAT_EVENTS 0
 #endif

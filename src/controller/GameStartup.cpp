@@ -205,6 +205,6 @@ void Game::confirmStartupSpecies()
         return;
     }
 #endif
-    enterCommand();
+    finishStartup();
 }
 #endif
