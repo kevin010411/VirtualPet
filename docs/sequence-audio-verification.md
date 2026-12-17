@@ -1,3 +1,21 @@
+## 選用的主畫面背景音樂
+
+跨端格式參見 Web `contracts/README.md`。從 Web 執行
+`./backend/.venv/Scripts/python.exe -m scripts.generate_sequence_audio_fixtures`。
+在本 repo 執行以下測試，依實際 Web 工作樹位置調整路徑。
+
+```powershell
+$track = "../web/tests/fixtures/sequence_audio/background/bgm.data"
+./test/game_startup/run_host_test.ps1 -BackgroundFile $track
+./test/game_startup/run_host_test.ps1 -BackgroundFile $track -MuteBackground
+```
+
+以單一 PWM/DMA 通道播放，沿用兩個 512 樣本緩衝，平均 8000 bytes/s，
+每半區需在 64 ms 內補完。IRQ 不存取 SD。播放位置取自已消耗的樣本，
+不使用預讀游標。按鍵提示音沿用播放中抑制規則。Host 使用實際匯出檔
+與韌體補區函式，替代計時器及顯示硬體。實機仍需測試 SD/TFT 競爭、
+DMA 中斷延遲、切換音質、STOP 電流和喚醒。
+
 ## 動畫配樂 v21（2026-10-15）
 
 2026-10-16：已清理舊 action/idle 載入與資料欄位，以及被忽略的播放 API 參數。

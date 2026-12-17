@@ -95,6 +95,11 @@
 #error "ENABLE_SEQUENCE_AUDIO must be 0 or 1."
 #endif
 
+#ifndef ENABLE_BACKGROUND_MUSIC
+#define ENABLE_BACKGROUND_MUSIC 0
+#endif
+#define PLAY_BACKGROUND_MUSIC (ENABLE_SEQUENCE_AUDIO && ENABLE_BACKGROUND_MUSIC && !FIRMWARE_MUTE)
+
 // Suppress hardware audio while retaining the project's animation timing.
 #ifndef FIRMWARE_MUTE
 #define FIRMWARE_MUTE 0

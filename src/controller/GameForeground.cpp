@@ -167,7 +167,11 @@ void Game::renderActiveFrame(unsigned long now, bool wake, void (*clearPanel)())
 #endif
     {
         if (wake) animations->requestFullRedraw();
-        if (!completePlaybackTick(tickPlayback(now, clearPanel))) return;
+        const auto playback = tickPlayback(now, clearPanel);
+#if PLAY_BACKGROUND_MUSIC
+        const bool home = flow.is(AppStage::Command) && playback.result == PlaybackResult::Accepted;
+#endif
+        if (!completePlaybackTick(playback)) return;
 #if ENABLE_APPEARANCE_SELECTION
         if (wake && flow.is(AppStage::Appearance))
         {
@@ -176,6 +180,10 @@ void Game::renderActiveFrame(unsigned long now, bool wake, void (*clearPanel)())
         }
 #endif
         layout->updateValues(pet.persistentState());
+#if PLAY_BACKGROUND_MUSIC
+        if (home && flow.is(AppStage::Command) && !animations->isBusy())
+            animations->resumeBackground();
+#endif
     }
     if (!wake && dirtySelect) layout->drawSelection();
     dirtySelect = false;
@@ -269,12 +277,18 @@ void Game::OnReturnHome()
 
 void Game::stopPlaybackForSleep()
 {
+#if PLAY_BACKGROUND_MUSIC
+    animations->pauseBackground();
+#endif
     animations->cancelAll();
     petBehaviorRuntime->interruptPendingActionPlayback();
     synchronizePlaybackClock();
 }
 void Game::startBatteryAnimation()
 {
+#if PLAY_BACKGROUND_MUSIC
+    animations->pauseBackground();
+#endif
     if (!initialized)
         return;
 #if ENABLE_INSTRUCTION_RESPONSE

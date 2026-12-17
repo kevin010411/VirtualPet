@@ -71,6 +71,11 @@ void Game::loop_game(bool confirmPending)
     if (!initialized)
         return;
 
+#if PLAY_BACKGROUND_MUSIC
+    // Menus and games may skip the animation tick for many DMA periods.
+    if (pet.isDead()) animations->pauseBackground();
+    SequenceAudioPlatform::service();
+#endif
     if (resources.firstAssetDataError() != AssetData::BundleError::None)
     {
         enterRuntimeFatal();
@@ -646,6 +651,9 @@ void Game::handleEvolutionResult(EvolutionResult result)
 
 void Game::enterFatalState()
 {
+#if PLAY_BACKGROUND_MUSIC
+    animations->pauseBackground();
+#endif
     initialized = false;
     pendingFirstStartCompletion = false;
     cheatEvolutionPending = false;
@@ -661,6 +669,9 @@ void Game::enterRuntimeFatal()
 
 bool Game::beginStartupAnimation()
 {
+#if PLAY_BACKGROUND_MUSIC
+    animations->pauseBackground();
+#endif
 #if ENABLE_STARTUP_ANIMATION
     const bool hasIntro = animations->hasAnimation(FirmwarePlaybackRole::StartIntro);
     const bool hasSpeciesStart = animations->hasAnimation(FirmwarePlaybackRole::Start)

@@ -41,10 +41,18 @@ SequenceAudioRef AnimationController::audioFor(const AssetData::AnimationRef &an
 }
 #endif
 
+#if PLAY_BACKGROUND_MUSIC
+void AnimationController::resumeBackground()
+{
+    if (!dirtyAnimation && !renderer.animationFrameFailed() && showAnimation.valid() && showAnimation == base.animation)
+        audioPlayer.resumeBackground(resources.sdCard());
+}
+#endif
+
 void AnimationController::setup(const AssetData::AnimationRef &baseAnimation)
 {
     cancelAll();
-#if ENABLE_SEQUENCE_AUDIO
+#if ENABLE_SEQUENCE_AUDIO && !ENABLE_BACKGROUND_MUSIC
     baseAudio = {};
 #endif
     base = {};
@@ -80,7 +88,7 @@ bool AnimationController::rotateBaseAfterLoop()
 void AnimationController::setBaseAnimation(const AssetData::AnimationRef &baseAnimation)
 {
     bool changed = baseAnimation.valid() && !(baseAnimation == base.animation) && chooseBaseVersion(baseAnimation);
-#if ENABLE_SEQUENCE_AUDIO
+#if ENABLE_SEQUENCE_AUDIO && !ENABLE_BACKGROUND_MUSIC
     const auto mappedAudio = audioFor(base.animation);
     changed = changed || baseAudio.offset != mappedAudio.offset ||
         baseAudio.sampleCount != mappedAudio.sampleCount;
@@ -308,7 +316,9 @@ void AnimationController::preparePlayback(unsigned long now)
     lastPlaybackUpdateTime = now;
     updateElapsed(elapsed);
     tryStartNextAnimation();
-#if ENABLE_SEQUENCE_AUDIO
+    // The project track replaces repeated home music only. Explicit sequences
+    // still resolve their own bindings, even for the same animation.
+#if ENABLE_SEQUENCE_AUDIO && !ENABLE_BACKGROUND_MUSIC
     if (!isBusy() && baseAudio.bound())
     {
         prepareBasePlayback(now);
@@ -370,7 +380,7 @@ PlaybackTickResult AnimationController::renderPrepared()
         animateDone |= renderer.advanceAnimationFrame();
         frameFailed = renderer.animationFrameFailed();
     }
-    if (frameFailed && hasActiveAnimation)
+    if (frameFailed && (hasActiveAnimation || PLAY_BACKGROUND_MUSIC))
         return {PlaybackResult::PlaybackFailed, activeAnimation.playbackRole};
     return {PlaybackResult::Accepted, FirmwarePlaybackRole::None};
 }

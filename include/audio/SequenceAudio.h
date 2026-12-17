@@ -17,6 +17,10 @@ enum class SequenceAudioError : uint8_t { None, ReadFailed, Underrun, HardwareFa
 namespace SequenceAudioPlatform
 {
 bool prepare(SdFat *sd, const SequenceAudioRef &reference);
+#if PLAY_BACKGROUND_MUSIC
+bool startBackground(SdFat *sd, uint32_t position);
+uint32_t backgroundPosition();
+#endif
 bool start();
 void service();
 uint32_t consumedSamples();
@@ -33,9 +37,18 @@ public:
     uint32_t timelineMs(uint32_t now);
     void stop(bool fade = false);
     bool audible() const;
+#if PLAY_BACKGROUND_MUSIC
+    void resumeBackground(SdFat *sd);
+    void pauseBackground();
+#endif
     bool ownsTimeline() const { return timelineStarted_; }
     SequenceAudioError firstError() const { return firstError_; }
 private:
+#if PLAY_BACKGROUND_MUSIC
+    uint32_t position_ = 0;
+    bool background_ = false;
+    bool failed_ = false;
+#endif
     bool prepared_ = false;
     bool timelineStarted_ = false;
     bool clockFallback_ = false;

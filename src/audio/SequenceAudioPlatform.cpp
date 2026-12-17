@@ -1,6 +1,7 @@
 #include "audio/SequenceAudio.h"
 #if ENABLE_SEQUENCE_AUDIO && !FIRMWARE_MUTE
 #include <Arduino.h>
+#include "audio/LoopPcm.h"
 #include <SdFat.h>
 #include <HardwareTimer.h>
 #include <string.h>
@@ -18,6 +19,9 @@ volatile bool running = false;
 volatile uint16_t fadeRemaining = 0;
 uint16_t fadeCursor = 0;
 uint32_t sampleCount = 0, loaded = 0;
+#if PLAY_BACKGROUND_MUSIC
+bool looping = false;
+#endif
 volatile SequenceAudioError failure = SequenceAudioError::None;
 
 void silenceHardware()
@@ -36,6 +40,9 @@ bool fillHalf(uint8_t half)
     const uint32_t available = sampleCount - loaded;
     const uint16_t count = available < kHalfSamples ? available : kHalfSamples;
     uint8_t *const destination = samples + half * kHalfSamples;
+#if PLAY_BACKGROUND_MUSIC
+    if (looping) return fillLoopPcm(audioFile, sampleCount, loaded, destination, kHalfSamples);
+#endif
     if (count && audioFile.read(destination, count) != count) return false;
     memset(destination + count, 128, kHalfSamples - count);
     loaded += count;
@@ -61,7 +68,14 @@ extern "C" void DMA1_Channel7_IRQHandler()
         const uint32_t flag = half == 0 ? DMA_ISR_HTIF7 : DMA_ISR_TCIF7;
         if (!(flags & flag)) continue;
         completed += kHalfSamples;
-        if (completed >= sampleCount) { silenceHardware(); return; }
+        if (completed >= sampleCount)
+        {
+#if PLAY_BACKGROUND_MUSIC
+            if (looping) completed -= sampleCount;
+            else
+#endif
+            { silenceHardware(); return; }
+        }
         const uint8_t next = uint8_t(1U << (1U - half));
         if ((refillMask & next) || (flags & DMA_ISR_HTIF7 && flags & DMA_ISR_TCIF7))
         {
@@ -88,10 +102,36 @@ static void audioFadeTick()
 
 namespace SequenceAudioPlatform
 {
+#if PLAY_BACKGROUND_MUSIC
+bool startBackground(SdFat *sd, uint32_t position)
+{
+    stop(false);
+    looping = true;
+    failure = SequenceAudioError::None;
+    refillMask = 0;
+    loaded = completed = position;
+    if (sd && audioFile.open("/bgm.data", O_RDONLY))
+    {
+        sampleCount = audioFile.fileSize();
+        if (audioFile.seekSet(position) && fillHalf(0) && fillHalf(1)) return start();
+    }
+    failure = SequenceAudioError::ReadFailed;
+    audioFile.close();
+    return false;
+}
+
+uint32_t backgroundPosition()
+{
+    return consumedSamples() % sampleCount;
+}
+#endif
 bool prepare(SdFat *sd, const SequenceAudioRef &reference)
 {
     stop(false);
     failure = SequenceAudioError::None;
+#if PLAY_BACKGROUND_MUSIC
+    looping = false;
+#endif
     sampleCount = reference.sampleCount;
     loaded = completed = 0;
     refillMask = 0;

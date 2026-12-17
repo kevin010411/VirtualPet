@@ -25,6 +25,10 @@ public:
     bool isBusy() const;
     bool hasFinitePlayback() const;
 #if ENABLE_SEQUENCE_AUDIO
+#if PLAY_BACKGROUND_MUSIC
+    void pauseBackground() { audioPlayer.pauseBackground(); }
+    void resumeBackground();
+#endif
     bool audioActive() const { return audioPlayer.audible(); }
     SequenceAudioError audioError() const { return audioPlayer.firstError(); }
 #endif
@@ -73,12 +77,14 @@ private:
 
 #if ENABLE_SEQUENCE_AUDIO
     SequenceAudioPlayer audioPlayer;
+#if !ENABLE_BACKGROUND_MUSIC
     SequenceAudioRef baseAudio;
+    uint32_t baseLoopDuration = 0;
+    void prepareBasePlayback(unsigned long now);
+#endif
     enum class SynchronizedMode : uint8_t { None, Base, Sequence };
     SynchronizedMode synchronizedMode = SynchronizedMode::None;
     bool timelineStarted = false;
-    uint32_t baseLoopDuration = 0;
-    void prepareBasePlayback(unsigned long now);
     bool sequenceLoops = false;
     uint32_t synchronizedPassMs[kMaxQueuedAnimations] = {};
     uint32_t synchronizedDurationMs[kMaxQueuedAnimations] = {};
