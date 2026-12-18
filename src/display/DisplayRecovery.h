@@ -12,11 +12,13 @@ public:
         return repaint;
     }
 
+    bool redrawPending() const { return phase == Phase::Requested; }
+
     template<class Draw>
     bool draw(Draw drawOnce)
     {
         // Don't add a new highlight over a failed erase. The next tick repaints both.
-        if (phase == Phase::Requested) return true;
+        if (redrawPending()) return true;
         for (unsigned attempt = 0; attempt < 2; ++attempt)
         {
             bool transferFailed = false;

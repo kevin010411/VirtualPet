@@ -18,7 +18,9 @@ public:
     void setCursor(int, int) {}
     void print(const char *) {}
     void startWrite() {}
-    void setAddrWindow(int, int, uint16_t, uint16_t) {}
+    struct Window { int x, y, w, h; };
+    std::vector<Window> windows;
+    void setAddrWindow(int x, int y, uint16_t w, uint16_t h) { windows.push_back({x, y, w, h}); }
     void endWrite() {}
     void writePixels(uint16_t *data, uint32_t count) { pixels.insert(pixels.end(), data, data + count); }
     void drawRGBBitmap(int, int, uint16_t *, uint16_t, uint16_t) {}

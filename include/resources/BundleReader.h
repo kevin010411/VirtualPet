@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 #include <SdFat.h>
+#include "common/AppProfile.h"
 
 namespace AssetData
 {
@@ -87,13 +88,40 @@ struct SectorTail
     uint16_t size = 0;
 };
 
+// The two largest C8 shop profiles use the indexed path and VPS1.
+// Do not charge these profiles for manipulating unused stream flags.
+#if defined(ARDUINO_GENERIC_F103C8TX) && ENABLE_SHOP && (ENABLE_EVENT_LINKS || ENABLE_CAPTURE_GAME)
+#define VP_INDEXED_ONLY_CENTER 1
+#else
+#define VP_INDEXED_ONLY_CENTER 0
+#endif
 struct FrameReadBuffer
 {
     alignas(uint16_t) uint8_t bytes[kDataReadBufferBytes] = {};
     SectorTail tail;
+#if VP_INDEXED_ONLY_CENTER
     uint16_t begin = 0, end = 0;
+    static constexpr bool holdStream = false, holdReady = false;
+    void setHoldStream(bool) {}
+    void setHoldReady(bool) {}
+#else
+    // The input window never exceeds one 512-byte SD sector. Share the
+    // existing end word with the stream flags to keep the C8 RAM budget.
+    FrameReadBuffer() : end(0), holdStream(false), holdReady(false) {}
+    uint16_t begin = 0;
+    uint16_t end : 14;
+    uint16_t holdStream : 1;
+    uint16_t holdReady : 1;
+    void setHoldStream(bool value) { holdStream = value; }
+    void setHoldReady(bool value) { holdReady = value; }
+#endif
+#if defined(ENABLE_TFT_FRAME_TIMING) && ENABLE_TFT_FRAME_TIMING && defined(STM32F103xB)
+    uint32_t prefetchUs = 0;
+#endif
     const SdBaseFile *streamOwner = nullptr;
-    void discardStreamBytes() { begin = end = 0; streamOwner = nullptr; }
+    // SD scratch can be borrowed without disturbing the pixels on the panel.
+    void releaseStreamBytes() { begin = end = 0; streamOwner = nullptr; }
+    void discardStreamBytes() { releaseStreamBytes(); setHoldReady(false); }
 };
 
 enum class BundleError : uint8_t
@@ -154,13 +182,15 @@ private:
     SdBaseFile assetDirectory_;
 #endif
     AssetData::BundleId bundleId_;
-    bool bundleConfigured_ = false;
     AssetData::AssetFrameAddress resolvedAddress_ = {};
     AssetData::AnimationRecord resolvedAnimation_ = {};
-    bool hasResolvedAnimation_ = false;
     uint8_t descriptors_[8 * AssetData::kFrameDescriptorBytes];
     uint32_t nextDescriptorOffset_ = 0;
     uint32_t rootCrc_ = 0;
+    // Keep byte-sized state together so the address and descriptor cache
+    // don't each require a separate alignment gap on Cortex-M3.
+    bool bundleConfigured_ = false;
+    bool hasResolvedAnimation_ = false;
     uint8_t descriptorBytes_ = 0;
     AssetData::BundleError firstError_ = AssetData::BundleError::None;
     char firstErrorResource_[20] = {};

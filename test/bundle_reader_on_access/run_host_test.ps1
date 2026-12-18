@@ -16,13 +16,15 @@ if ($Gd32Dma) {
 Push-Location $repoRoot
 try {
     New-Item -ItemType Directory -Force (Split-Path $outputPath) | Out-Null
+    $rendererSources = @()
+    if ($Gd32Dma) { $rendererSources = @('src/display/Renderer.cpp') }
     & g++ -std=c++17 @defines -Itest/bundle_reader_on_access -Itest/host_stubs -Iinclude `
         test/bundle_reader_on_access/test_main.cpp `
         src/resources/AssetResources.cpp `
         src/resources/BundleReader.cpp `
         src/common/CopyResourceName.cpp `
         src/display/FrameDecoder.cpp `
-        src/display/AnimationStream.cpp `
+        src/display/AnimationStream.cpp @rendererSources `
         -o $outputPath
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE

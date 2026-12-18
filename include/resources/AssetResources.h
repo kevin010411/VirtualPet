@@ -30,7 +30,7 @@ public:
     uint8_t *readBuffer()
     {
         readBuffer_.tail.size = 0;
-        readBuffer_.discardStreamBytes();
+        readBuffer_.releaseStreamBytes();
         return readBuffer_.bytes;
     }
 

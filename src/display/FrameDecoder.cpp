@@ -5,6 +5,7 @@
 #include "display/DisplayRect.h"
 #include "display/FrameTiming.h"
 #include "TftFrameWriteSession.h"
+#include "SdFrameReadSession.h"
 #include "platform/TftDmaTransfer.h"
 
 namespace FrameDecoder
@@ -25,37 +26,6 @@ void showAssetDataError(Panel *tft, const char *resource)
 namespace
 {
 constexpr uint16_t kSdSectorBytes = 512;
-
-#if defined(STM32F103xB) && defined(ENABLE_DEDICATED_SPI) && ENABLE_DEDICATED_SPI
-class SdFrameReadSession
-{
-public:
-    explicit SdFrameReadSession(SdFat *sd)
-    {
-        if (sd && sd->hasDedicatedSpi() && !sd->isDedicatedSpi() &&
-            sd->setDedicatedSpi(true))
-            storage = sd;
-    }
-
-    ~SdFrameReadSession() { finish(); }
-
-    bool finish()
-    {
-        if (!storage)
-            return true;
-        SdFat *sd = storage;
-        storage = nullptr;
-        if (sd->setDedicatedSpi(false))
-            return true;
-        // Even a failed read stop releases the bus. Restore the previous SPI mode.
-        sd->setDedicatedSpi(false);
-        return false;
-    }
-
-private:
-    SdFat *storage = nullptr;
-};
-#endif
 
 inline void fillRun(uint16_t *dst, unsigned count, uint16_t pixel)
 {

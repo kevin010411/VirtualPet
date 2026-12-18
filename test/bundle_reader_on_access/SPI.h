@@ -16,6 +16,7 @@ public:
     }
 
     unsigned failBatch = 0;
+    unsigned failThrough = 0;
     unsigned batches = 0;
     std::vector<uint8_t> bytes;
     std::vector<size_t> transferSizes;

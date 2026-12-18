@@ -391,6 +391,11 @@ PlaybackTickResult AnimationController::renderPrepared()
         animateDone |= renderer.advanceAnimationFrame();
         frameFailed = renderer.animationFrameFailed();
     }
+#if defined(STM32F103xB) && !ENABLE_SEQUENCE_AUDIO
+    if (preparedFrame == PreparedFrame::Hold && !fixed &&
+        millis() - lastFrameTime + 5 < frameInterval)
+        renderer.prefetchStream();
+#endif
     if (frameFailed && (hasActiveAnimation || PLAY_BACKGROUND_MUSIC))
         return {PlaybackResult::PlaybackFailed, activeAnimation.playbackRole};
     return {PlaybackResult::Accepted, FirmwarePlaybackRole::None};

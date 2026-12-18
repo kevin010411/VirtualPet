@@ -25,6 +25,9 @@ inline bool failRelativeOpen = false;
 inline size_t streamStarts = 0;
 inline size_t streamStops = 0;
 inline bool failStreamStop = false;
+inline const uint8_t *streamData = nullptr;
+inline size_t streamSize = 0;
+inline size_t failStreamReadAt = 0;
 inline const uint8_t *shardData = nullptr;
 inline size_t shardSize = 0;
 }
@@ -38,6 +41,9 @@ public:
     int read(void *destination, size_t count)
     {
         ++BundleReaderHostSd::readCalls;
+        if (BundleReaderHostSd::failStreamReadAt && data_ == BundleReaderHostSd::streamData &&
+            position_ == BundleReaderHostSd::failStreamReadAt)
+            return -1;
         if (destination == nullptr || count > size_ - position_)
             return -1;
         uint8_t *bytes = static_cast<uint8_t *>(destination);
@@ -76,6 +82,11 @@ public:
         {
             data_ = BundleReaderHostSd::shardData;
             size_ = BundleReaderHostSd::shardSize;
+        }
+        else if (strcmp(path, "/assets/00000040.vps") == 0 || strcmp(path, "/assets/00000042.vps") == 0)
+        {
+            data_ = BundleReaderHostSd::streamData;
+            size_ = BundleReaderHostSd::streamSize;
         }
         if (data_) ++BundleReaderHostSd::liveHandles;
         position_ = 0;

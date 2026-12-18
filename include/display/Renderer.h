@@ -40,6 +40,7 @@ public:
     bool animationFrameFailed() const;
 #if defined(STM32F103xB)
     bool takeDisplayRedraw();
+    void prefetchStream();
 #endif
 #if ENABLE_PROJECT_MENUS
     void clearMenuBelow(uint8_t y);
@@ -54,7 +55,7 @@ public:
     void showTrainingRecall(uint16_t recentChoices, uint8_t count);
 #endif
     // Immediate scene drawing borrows the decoder workspace and display.
-    Panel &pixelDisplay() { return *tft; }
+    Panel &pixelDisplay();
     uint16_t *pixelWorkspace();
     bool writePixelBand(uint8_t top, uint8_t width, uint8_t rows);
 

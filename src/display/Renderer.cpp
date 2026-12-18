@@ -8,7 +8,9 @@
 #if ENABLE_ASSET_ERROR_DETAIL
 #include <stdio.h>
 #endif
+#include "common/LittleEndian.h"
 #include "display/FrameDecoder.h"
+#include "display/FrameTiming.h"
 #include "resources/AssetResources.h"
 #include "platform/TftDmaTransfer.h"
 
@@ -25,6 +27,8 @@ struct Renderer::AnimationState
     SdBaseFile stream;
     uint32_t streamDirectory = 0;
     uint16_t streamFrame = 0;
+    uint32_t streamResume = 0;
+    uint16_t streamAhead = 0;
 #endif
     bool playOnce = false;
     bool animationFrameFailed = false;
@@ -53,6 +57,11 @@ Renderer::~Renderer()
 
 void Renderer::setAnimationArea(uint8_t x, uint8_t y, uint8_t width, uint8_t height)
 {
+#if defined(STM32F103xB)
+    if (FrameDecoder::kCenterStreams && (state->animationX != x || state->animationY != y ||
+        state->animationWidth != width || state->animationHeight != height))
+        resources.frameReadBuffer().discardStreamBytes();
+#endif
     state->animationX = x;
     state->animationY = y;
     state->animationWidth = width;
@@ -60,6 +69,40 @@ void Renderer::setAnimationArea(uint8_t x, uint8_t y, uint8_t width, uint8_t hei
 }
 
 #if defined(STM32F103xB)
+void Renderer::prefetchStream()
+{
+    auto &buffer = resources.frameReadBuffer();
+    if (!FrameDecoder::kCenterStreams || !state->streamDirectory || state->fullScreen || buffer.holdStream || state->streamFrame != state->nextFrame ||
+        state->nextFrame >= state->maxFrame || buffer.streamOwner != &state->stream ||
+        state->streamAhead >= FrameDecoder::kAheadBytes) return;
+    // Most small frames already meet their budget. Avoid speculative reads
+    // for these frames, especially during rapid menu navigation.
+    // A length split across sectors is unknown. Read it on demand instead
+    // of charging two speculative sectors to a potentially small frame.
+    if (buffer.end - buffer.begin < 2 || LittleEndian::readU16(buffer.bytes + buffer.begin) <= 8192)
+        return;
+    auto &file = state->stream;
+    if (file.fileSize() - file.curPosition() < 512) return;
+    // One sector per idle tick. Any other use of the workspace drops the
+    // pending bytes. streamResume still points to the next frame length.
+    auto *ahead = reinterpret_cast<uint8_t *>(state->lineBuffer + 2 * FrameDecoder::kStreamBatch);
+#if TFT_FRAME_TIMING_ENABLED
+    const uint32_t started = micros();
+#endif
+    if (file.read(ahead + state->streamAhead, 512) != 512)
+    {
+        buffer.discardStreamBytes();
+        file.close();
+        state->streamDirectory = 0;
+        return;
+    }
+#if TFT_FRAME_TIMING_ENABLED
+    if (!state->streamAhead) buffer.prefetchUs = 0;
+    buffer.prefetchUs += micros() - started;
+#endif
+    state->streamAhead += 512;
+}
+
 bool Renderer::takeDisplayRedraw()
 {
     if (!state->recovery.beginTick()) return false;
@@ -76,7 +119,14 @@ bool Renderer::ShowDataFrame(const AssetData::AssetFrameAddress &address,
                              const DisplayRect *crop)
 {
     auto &buffer = resources.frameReadBuffer();
-    buffer.discardStreamBytes();
+#if defined(STM32F103xB)
+    // A button entirely above/below the animation only borrows the SD buffer.
+    if (FrameDecoder::kCenterStreams && !state->fullScreen && !crop && ymin >= 0 && expectedHeight &&
+        (ymin + expectedHeight <= state->animationY || ymin >= state->animationY + state->animationHeight))
+        buffer.releaseStreamBytes();
+    else
+#endif
+        buffer.discardStreamBytes();
     const bool ok = state->recovery.draw([&](bool &failed) {
         const bool drawn = FrameDecoder::showDataFrame(
             resources.frameReader(), address, tft, buffer.bytes, sizeof(buffer.bytes),
@@ -103,6 +153,7 @@ bool Renderer::ShowDataFrame(const AssetData::AssetFrameAddress &address,
 #if ENABLE_PROJECT_MENUS
 void Renderer::clearMenuBelow(uint8_t y)
 {
+    if (FrameDecoder::kCenterStreams) resources.frameReadBuffer().discardStreamBytes();
     tft->fillRect(0, y, 128, 160 - y, ST77XX_BLACK);
 }
 #endif
@@ -124,39 +175,40 @@ bool Renderer::ShowAnimationFrame(const AssetData::AnimationRef &animation,
     }
     if (xmin < 0 && ymin < 0)
     {
-        if (state->fullScreen && versionIndex == state->versionIndex && animation == state->animation)
-        {
-            xmin = ymin = 0;
-            expectedWidth = 128;
-            expectedHeight = 160;
+        const bool current = versionIndex == state->versionIndex && animation == state->animation;
+        const bool full = current && state->fullScreen;
+        if (!full && !state->animationWidth) return true;
+        xmin = full ? 0 : state->animationX;
+        ymin = full ? 0 : state->animationY;
+        expectedWidth = full ? 128 : state->animationWidth;
+        expectedHeight = full ? 160 : state->animationHeight;
 #if defined(STM32F103xB)
-            if (state->streamDirectory && pixelSpi && tft && tft->width() >= 128 && tft->height() >= 160 &&
-                batchLines == FrameDecoder::kWorkingBatchLines &&
-                (frameIndex == 1 || frameIndex == state->streamFrame + 1) && frameIndex <= state->maxFrame)
-            {
-                const auto address = animation.frameAddress(versionIndex, frameIndex - 1);
-                if (FrameDecoder::showStreamFrame(state->stream, resources.frameReader(),
-                        state->streamDirectory, state->maxFrame, address, *tft, pixelSpi,
-                        resources.frameReadBuffer(), state->lineBuffer))
-                {
-                    state->streamFrame = frameIndex;
-#if ENABLE_BOOT_WAKE_TIMING
-                    state->hasRenderedFrame = true;
-#endif
-                    return true;
-                }
-                state->stream.close();
-                state->streamDirectory = 0;
-            }
-#endif
-        }
-        else
+        if (state->recovery.redrawPending()) return true;
+        const bool center = FrameDecoder::kCenterStreams && current && !xmin &&
+                            expectedWidth == 128 && expectedHeight > 0;
+        if ((full || center) && state->streamDirectory && pixelSpi && tft &&
+            tft->width() >= 128 && tft->height() >= ymin + expectedHeight &&
+            batchLines == FrameDecoder::kWorkingBatchLines &&
+            (frameIndex == 1 || frameIndex == state->streamFrame + 1) && frameIndex <= state->maxFrame)
         {
-            if (state->animationWidth == 0)
+            const auto address = animation.frameAddress(versionIndex, frameIndex - 1);
+            const uint16_t prefetched = state->streamAhead;
+            if (FrameDecoder::kCenterStreams) state->streamAhead = 0;
+            if (FrameDecoder::showStreamFrame(state->stream, resources.frameReader(),
+                    state->streamDirectory, state->maxFrame, address, *tft, pixelSpi,
+                    resources.frameReadBuffer(), state->lineBuffer, ymin, full, state->streamResume, prefetched, expectedHeight))
+            {
+                state->streamFrame = frameIndex;
+#if ENABLE_BOOT_WAKE_TIMING
+                state->hasRenderedFrame = true;
+#endif
                 return true;
-            expectedWidth = state->animationWidth;
-            expectedHeight = state->animationHeight;
+            }
+            resources.frameReadBuffer().discardStreamBytes();
+            state->stream.close();
+            state->streamDirectory = 0;
         }
+#endif
     }
     return ShowDataFrame(animation.frameAddress(versionIndex, frameIndex - 1),
                          xmin, ymin, batchLines, expectedWidth, expectedHeight);
@@ -171,9 +223,11 @@ bool Renderer::setAnimation(const AssetData::AnimationRef &animation,
     state->maxFrame = 0;
     state->fullScreen = false;
 #if defined(STM32F103xB)
+    if (FrameDecoder::kCenterStreams) resources.frameReadBuffer().discardStreamBytes();
     state->stream.close();
     state->streamDirectory = 0;
     state->streamFrame = 0;
+    if (FrameDecoder::kCenterStreams) state->streamAhead = 0;
 #endif
     AssetData::AnimationRecord record = {};
     if (!resources.resolveAnimation(animation, versionIndex, record))
@@ -186,7 +240,7 @@ bool Renderer::setAnimation(const AssetData::AnimationRef &animation,
     state->layoutId = record.layoutId;
     state->fullScreen = record.fullScreen;
 #if defined(STM32F103xB)
-    if (record.fullScreen && record.hasStream)
+    if (record.hasStream && (record.fullScreen || FrameDecoder::kCenterStreams))
         state->streamDirectory = record.frameDirectoryOffset;
 #endif
     state->playOnce = playOnce;
@@ -237,6 +291,7 @@ bool Renderer::animationFrameFailed() const
 #if ENABLE_STAT_EVENTS
 void Renderer::showRoundComplete()
 {
+    if (FrameDecoder::kCenterStreams) resources.frameReadBuffer().discardStreamBytes();
     tft->fillRect(0, 0, 128, 160, ST77XX_BLACK);
     tft->setTextSize(1);
     tft->setTextColor(0xffff, ST77XX_BLACK);
@@ -254,6 +309,7 @@ void Renderer::showResourceError()
 
 void Renderer::showResourceError(const char *resource)
 {
+    if (FrameDecoder::kCenterStreams) resources.frameReadBuffer().discardStreamBytes();
     FrameDecoder::showAssetDataError(tft, resource);
 #if ENABLE_ASSET_ERROR_DETAIL
     showAssetDataDebug(resource);
@@ -303,7 +359,11 @@ void Renderer::showAssetDataDebug(const char *fallbackResource,
 #endif
 
 #if ENABLE_STARTUP_ERROR_DETAIL || ENABLE_ASSET_ERROR_DETAIL || ENABLE_SAVE_STATUS_DISPLAY
-void Renderer::renderDebugOverlay() { debug.render(); }
+void Renderer::renderDebugOverlay()
+{
+    if (FrameDecoder::kCenterStreams) resources.frameReadBuffer().discardStreamBytes();
+    debug.render();
+}
 #endif
 #if ENABLE_BOOT_WAKE_TIMING
 bool Renderer::hasRenderedFrame() const { return state->hasRenderedFrame; }
@@ -311,11 +371,20 @@ bool Renderer::hasRenderedFrame() const { return state->hasRenderedFrame; }
 
 #if ENABLE_INSTRUCTION_RESPONSE
 #if ENABLE_LEGACY_INSTRUCTION_RESPONSE
-void Renderer::clearInstructionPromptTop() { tft->fillRect(0, 0, 128, 32, ST77XX_BLACK); }
+void Renderer::clearInstructionPromptTop()
+{
+    if (FrameDecoder::kCenterStreams) resources.frameReadBuffer().discardStreamBytes();
+    tft->fillRect(0, 0, 128, 32, ST77XX_BLACK);
+}
 #endif
-void Renderer::clearInstructionOptions() { tft->fillRect(0, 128, 128, 32, ST77XX_BLACK); }
+void Renderer::clearInstructionOptions()
+{
+    if (FrameDecoder::kCenterStreams) resources.frameReadBuffer().discardStreamBytes();
+    tft->fillRect(0, 128, 128, 32, ST77XX_BLACK);
+}
 void Renderer::showInstructionFeedback(bool correct)
 {
+    if (FrameDecoder::kCenterStreams) resources.frameReadBuffer().discardStreamBytes();
     tft->fillRect(0, 32, 128, 96, ST77XX_BLACK);
     if (correct)
     {
@@ -332,6 +401,7 @@ void Renderer::showInstructionFeedback(bool correct)
 #if ENABLE_TRAINING_COURSES
 void Renderer::showTrainingRecall(uint16_t choices, uint8_t count)
 {
+    if (FrameDecoder::kCenterStreams) resources.frameReadBuffer().discardStreamBytes();
     constexpr uint16_t colors[] = {0xAAA8, 0xEF18, 0x53F3};
     uint8_t remaining = count > 5 ? 5 : count;
     while (remaining)
@@ -345,6 +415,7 @@ void Renderer::showTrainingRecall(uint16_t choices, uint8_t count)
 
 void Renderer::showTrainingResult(uint8_t score, uint8_t total, bool passed)
 {
+    if (FrameDecoder::kCenterStreams) resources.frameReadBuffer().discardStreamBytes();
     tft->fillScreen(ST77XX_BLACK);
     showInstructionFeedback(passed);
     const char display[] = {
@@ -365,7 +436,17 @@ void Renderer::showTrainingResult(uint8_t score, uint8_t total, bool passed)
 #endif
 #endif
 
-uint16_t *Renderer::pixelWorkspace() { return state->lineBuffer; }
+Panel &Renderer::pixelDisplay()
+{
+    if (FrameDecoder::kCenterStreams) resources.frameReadBuffer().discardStreamBytes();
+    return *tft;
+}
+
+uint16_t *Renderer::pixelWorkspace()
+{
+    resources.frameReadBuffer().discardStreamBytes();
+    return state->lineBuffer;
+}
 
 bool Renderer::writePixelBand(uint8_t top, uint8_t width, uint8_t rows)
 {

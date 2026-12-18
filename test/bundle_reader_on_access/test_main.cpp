@@ -1,5 +1,8 @@
 #include "resources/AssetResources.h"
 #include "display/FrameDecoder.h"
+#if defined(STM32F103xB)
+#include "display/Renderer.h"
+#endif
 #include "../../src/display/DisplayRecovery.h"
 #include "SPI.h"
 
@@ -235,6 +238,221 @@ void testPixelVolume(const AssetData::BundleId &id, const std::vector<uint8_t> &
 }
 
 #if defined(STM32F103xB)
+void testHoldRecovery(const AssetData::BundleId &id, uint8_t height)
+{
+    // Two identical frames. The indexed fallback is red (0xf800).
+    std::vector<uint8_t> payload;
+    for (unsigned y = 0; y < height; ++y) payload.insert(payload.end(), {255, 0, 248});
+    auto index = packForPayload(id, AssetData::kCodecRgb565RunLiteral, payload, 128, height);
+    constexpr unsigned directory = 66;
+    index.insert(index.begin() + directory, 12, 0);
+    writeU32(index, 24, index.size());
+    writeU32(index, 32, directory + 24);
+    writeU16(index, 58, 2);
+    index[63] = height == 160;
+    index[64] = 1;
+    writeU32(index, directory + 12, directory + 24);
+    memcpy(index.data() + directory, index.data() + directory + 12, 12);
+    std::vector<uint8_t> stream(29 + 384 + 128 * height);
+    memcpy(stream.data(), "VP3H", 4);
+    memcpy(stream.data() + 4, id.bytes, 16);
+    writeU32(stream, 20, directory);
+    writeU16(stream, 24, 2);
+    writeU16(stream, 26, stream.size() - 28);
+    stream[29] = 248;
+    stream.insert(stream.end(), {1, 0, 2});
+    BundleReaderHostSd::streamData = stream.data();
+    BundleReaderHostSd::streamSize = stream.size();
+    for (unsigned fault : {0u, 1u, 2u, 3u})
+    {
+        SdFat sd(index.data(), index.size());
+        AssetResources resources(&sd);
+        assert(resources.configureBundle(id));
+        Adafruit_ST7735 display;
+        SPIClass spi;
+        Renderer renderer(&display, resources, &spi);
+        renderer.setAnimationArea(0, 0, 128, height);
+        assert(renderer.setAnimation({0, 0, 1}, 0, false));
+        assert(!renderer.takeDisplayRedraw());
+        if (fault == 1) BundleReaderHostSd::failStreamReadAt = 1024;
+        if (fault == 2) spi.failBatch = 3;
+        // Fail the stream and both indexed attempts. Next tick must
+        // redraw frame zero, not silently accept its following HOLD.
+        if (fault == 3) spi.failThrough = 3;
+        assert(!renderer.advanceAnimationFrame());
+        BundleReaderHostSd::failStreamReadAt = 0;
+        if (fault == 3)
+        {
+            assert(spi.batches == 3 && spi.bytes.empty());
+            assert(renderer.takeDisplayRedraw());
+            assert(!renderer.advanceAnimationFrame());
+        }
+        assert(!renderer.animationFrameFailed());
+        auto checkFull = [&]() {
+            assert(spi.bytes.size() >= 256u * height);
+            for (size_t j = spi.bytes.size() - 256u * height; j < spi.bytes.size(); j += 2)
+                assert(spi.bytes[j] == 248 && spi.bytes[j + 1] == 0);
+        };
+        checkFull();
+        assert(resources.frameReadBuffer().holdReady == (fault == 0));
+        spi.bytes.clear();
+        assert(!renderer.advanceAnimationFrame() && renderer.willRestartAnimationLoop());
+        if (fault) checkFull();
+        else assert(spi.bytes.empty());
+    }
+    BundleReaderHostSd::streamData = nullptr;
+    BundleReaderHostSd::streamSize = 0;
+}
+
+void testCenterStream(const AssetData::BundleId &id)
+{
+    std::vector<uint8_t> bytes(26);
+    memcpy(bytes.data(), "VPS3", 4);
+    memcpy(bytes.data() + 4, id.bytes, 16);
+    writeU32(bytes, 20, 64);
+    writeU16(bytes, 24, 2);
+    for (uint8_t color : {0x12, 0x56})
+    {
+        size_t start = bytes.size();
+        bytes.resize(start + 2 + 384);
+        bytes[start + 2] = color;
+        bytes[start + 3] = 0x34;
+        // Build a row from a literal and a wrapping wire-order delta,
+        // then copy vertically across row, sector and DMA boundaries.
+        bytes[start + 2 + 96 * 2] = 1;
+        bytes.insert(bytes.end(), {192, uint8_t(color - 1), 0x34, 96, 255, 94});
+        for (unsigned i = 1; i < 96; ++i)
+            bytes.insert(bytes.end(), {223, 125});
+        writeU16(bytes, start, bytes.size() - start - 2);
+    }
+    BundleReaderHostSd::streamData = bytes.data();
+    BundleReaderHostSd::streamSize = bytes.size();
+    SdFat sd(nullptr, 0);
+    BundleReader reader(&sd);
+    assert(reader.configureBundle(id));
+    AssetData::FrameReadBuffer buffer;
+    uint16_t lines[FrameDecoder::kLineBufferPixels];
+    Adafruit_ST7735 display;
+    SdBaseFile file;
+    uint32_t resume = 0;
+    auto draw = [&](uint16_t index, unsigned fail = 0) {
+        SPIClass spi;
+        spi.failBatch = fail;
+        const bool ok = FrameDecoder::showStreamFrame(file, reader, 64, 2,
+            {0, 0, 1, 0, index}, display, &spi, buffer, lines, 32, false, resume);
+        if (fail) { assert(!ok); return; }
+        assert(ok && spi.bytes.size() == 128 * 96 * 2);
+        for (unsigned i = 0; i < spi.bytes.size(); i += 2)
+            assert(spi.bytes[i] == (index ? 0x56 : 0x12) - (i % 256 == 0) && spi.bytes[i + 1] == 0x34);
+    };
+    draw(0);
+    buffer.discardStreamBytes();
+    draw(1);
+    draw(0, 3);
+    draw(0, 24);
+    draw(0);
+    assert(!sd.isDedicatedSpi());
+    file.close();
+
+    // Two independent full frames, each followed by one or more HOLDs.
+    bytes.resize(26);
+    memcpy(bytes.data(), "VP3H", 4);
+    writeU16(bytes, 24, 5);
+    auto appendFull = [&](uint8_t color) {
+        const unsigned start = bytes.size();
+        bytes.resize(start + 3 + 384 + 128 * 80);
+        bytes[start + 3] = color;
+        writeU16(bytes, start, bytes.size() - start - 2);
+    };
+    appendFull(0x12);
+    const unsigned firstHold = bytes.size();
+    bytes.insert(bytes.end(), {1, 0, 2, 1, 0, 2});
+    appendFull(0x56);
+    bytes.insert(bytes.end(), {1, 0, 2});
+    BundleReaderHostSd::streamData = bytes.data();
+    BundleReaderHostSd::streamSize = bytes.size();
+    auto play = [&](unsigned i, unsigned fail = 0) {
+        SPIClass spi;
+        spi.failBatch = fail;
+        display.windows.clear();
+        bool ok = FrameDecoder::showStreamFrame(file, reader, 64, 5, {0, 0, 1, 0, uint16_t(i)},
+            display, &spi, buffer, lines, 40, false, resume, 0, 80);
+        assert(!sd.isDedicatedSpi());
+        if (!ok) { assert(!buffer.holdReady); return false; }
+        if (i == 0 || i == 3)
+        {
+            assert(display.windows.size() == 1 && display.windows[0].y == 40);
+            assert(display.windows[0].w == 128 && display.windows[0].h == 80);
+            assert(spi.bytes.size() == 128 * 80 * 2);
+            for (unsigned j = 0; j < spi.bytes.size(); j += 2)
+                assert(spi.bytes[j] == (i ? 0x56 : 0x12) && spi.bytes[j+1] == 0);
+        }
+        else assert(spi.bytes.empty() && display.windows.empty());
+        return true;
+    };
+    assert(play(0) && play(1) && play(2) && play(3) && play(4));
+    // A failed restart cannot reuse the preceding loop's successful image.
+    for (unsigned batch : {1u, 10u, 20u})
+    {
+        assert(!play(0, batch) && !play(1));
+        assert(play(0) && play(1));
+    }
+    for (unsigned pos : {26u, 512u, 1024u, 10240u})
+    {
+        BundleReaderHostSd::failStreamReadAt = pos;
+        assert(!play(0) && !play(0));
+        BundleReaderHostSd::failStreamReadAt = 0;
+        assert(!play(1));
+        assert(play(0) && play(1));
+    }
+    BundleReaderHostSd::failStreamStop = true;
+    assert(!play(0) && !play(1));
+    assert(play(0));
+    buffer.releaseStreamBytes();
+    assert(play(1));
+    buffer.discardStreamBytes();
+    assert(!play(2));
+    assert(play(0) && play(1) && play(2) && !play(3, 10) && !play(4));
+    // A failed HOLD read must not carry the previous success forward.
+    assert(play(0));
+    buffer.releaseStreamBytes();
+    BundleReaderHostSd::failStreamReadAt = firstHold;
+    assert(!play(1));
+    BundleReaderHostSd::failStreamReadAt = 0;
+    assert(!play(2));
+    assert(play(0) && play(1));
+    file.close();
+
+    // One paired full frame. Each batch starts with a direct word, then
+    // two wrapping deltas followed by a repeat covering the rest of a row.
+    bytes.resize(26);
+    writeU16(bytes, 24, 1);
+    bytes.insert(bytes.end(), {0, 0, 1});
+    const size_t palette = bytes.size();
+    bytes.resize(palette + 448);
+    writeU16(bytes, palette + 64, 65535);
+    writeU16(bytes, palette, 2);
+    writeU16(bytes, palette + 384, 1);
+    for (unsigned row = 0; row < 4; ++row)
+        bytes.insert(bytes.end(), {32, 0, 255, 93});
+    writeU16(bytes, 26, bytes.size() - 28);
+    BundleReaderHostSd::streamData = bytes.data();
+    BundleReaderHostSd::streamSize = bytes.size();
+    SPIClass pairSpi;
+    assert(FrameDecoder::showStreamFrame(file, reader, 64, 1, {0, 0, 1, 0, 0},
+        display, &pairSpi, buffer, lines, 0, false, resume, 0, 4));
+    assert(pairSpi.bytes.size() == 1024);
+    for (unsigned row = 0; row < 4; ++row)
+    {
+        const auto *data = pairSpi.bytes.data() + row * 256;
+        assert(data[0] == 255 && data[1] == 255 && data[2] == 1 && data[3] == 0);
+        assert(data[4] == 2 && data[5] == 0 && data[254] == 2 && data[255] == 0);
+    }
+    file.close();
+    BundleReaderHostSd::streamData = nullptr;
+    BundleReaderHostSd::streamSize = 0;
+}
+
 void testAdjacentFrames(const AssetData::BundleId &id)
 {
     // The first descriptor straddles a sector; the next ten span a cache window.
@@ -518,6 +736,8 @@ int main(int argc, char **argv)
     assert(decodePayload(bundleId, AssetData::kCodecRgb565RunLiteral, rgbLiterals, &literalSpi));
 #if defined(STM32F103xB)
     assert(literalSpi.bytes == expectedWire);
+    testCenterStream(bundleId);
+    for (uint8_t h : {80, 96, 160}) testHoldRecovery(bundleId, h);
 #endif
     rgbLiterals.pop_back();
     assert(!decodePayload(bundleId, AssetData::kCodecRgb565RunLiteral, rgbLiterals));
