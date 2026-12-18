@@ -13,7 +13,8 @@ public:
     TftDmaTransfer &operator=(const TftDmaTransfer &) = delete;
 
     bool active() const { return configured; }
-    bool send(const uint16_t *pixels, size_t count);
+    // Consumes the scratch batch. C8 converts it to wire order in place.
+    bool send(uint16_t *pixels, size_t count, bool wireOrder = false);
     bool finish();
     uint32_t transferUs() const { return elapsedUs; }
 

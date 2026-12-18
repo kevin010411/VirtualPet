@@ -19,7 +19,7 @@ bool waitForSpiIdle()
 {
     // DMA completes before the last word leaves the SPI shifter.
     for (uint32_t attempts = 4096; attempts != 0; --attempts)
-        if ((SPI2->SR & SPI_SR_BSY) == 0)
+        if ((SPI2->SR & (SPI_SR_TXE | SPI_SR_BSY)) == SPI_SR_TXE)
             return true;
     return false;
 }
@@ -33,12 +33,14 @@ extern "C" void DMA1_Channel5_IRQHandler()
     DMA1->IFCR = DMA_IFCR_CGIF5;
 
     const bool complete = (flags & DMA_ISR_TCIF5) && !(flags & DMA_ISR_TEIF5) && waitForSpiIdle();
+#if defined(ARDUINO_GENERIC_F103C8TX)
+    // TX-only DMA in full duplex leaves unread data. Clear OVR (DR then SR)
+    // before the next byte transaction can observe a stale RXNE.
+    (void)SPI2->DR;
+    (void)SPI2->SR;
+#endif
     completedUs = micros();
     result = complete ? Result::Complete : Result::Failed;
-#if defined(ARDUINO_GENERIC_F103C8TX)
-    // Latch completion even if the IRQ lands between the pending check and WFE.
-    __SEV();
-#endif
 }
 
 TftDmaTransfer::TftDmaTransfer(SPIClass *spi)
@@ -55,6 +57,7 @@ TftDmaTransfer::TftDmaTransfer(SPIClass *spi)
     NVIC_SetPriority(DMA1_Channel5_IRQn, 3);
     NVIC_EnableIRQ(DMA1_Channel5_IRQn);
 
+#if !defined(ARDUINO_GENERIC_F103C8TX)
     // Keep the Arduino transaction's clock/mode and transmit native RGB565
     // halfwords MSB-first, using the MOSI pin in one-line transmit mode.
     savedControl = SPI2->CR1;
@@ -62,6 +65,7 @@ TftDmaTransfer::TftDmaTransfer(SPIClass *spi)
     SPI2->CR1 = (savedControl & ~(SPI_CR1_SPE | SPI_CR1_RXONLY)) |
                 SPI_CR1_DFF | SPI_CR1_BIDIMODE | SPI_CR1_BIDIOE;
     SPI2->CR1 |= SPI_CR1_SPE;
+#endif
     configured = true;
 }
 
@@ -76,20 +80,28 @@ bool TftDmaTransfer::waitForBatch()
         return true;
     while (result == Result::Pending && micros() - startedUs < kBatchTimeoutUs)
     {
-#if defined(ARDUINO_GENERIC_F103C8TX)
-        // No buffer is reusable yet. SysTick also wakes us for the timeout.
-        __WFE();
-#endif
+        // Poll only while the previous buffer is still owned by DMA.
     }
-    pending = false;
     if (result != Result::Complete)
         return false;
+    pending = false;
     elapsedUs += completedUs - startedUs;
     return true;
 }
 
-bool TftDmaTransfer::send(const uint16_t *pixels, size_t count)
+bool TftDmaTransfer::send(uint16_t *pixels, size_t count, bool wireOrder)
 {
+#if defined(ARDUINO_GENERIC_F103C8TX)
+    // Leave SPI2 in the same 8-bit mode as ST7735 commands.
+    if (!wireOrder)
+        for (size_t i = 0; i < count; ++i)
+            pixels[i] = __builtin_bswap16(pixels[i]);
+    count *= 2;
+    constexpr uint32_t width = 0;
+#else
+    (void)wireOrder;
+    constexpr uint32_t width = DMA_CCR_PSIZE_0 | DMA_CCR_MSIZE_0;
+#endif
     if (!waitForBatch())
         return false;
     DMA1_Channel5->CMAR = reinterpret_cast<uint32_t>(pixels);
@@ -98,8 +110,7 @@ bool TftDmaTransfer::send(const uint16_t *pixels, size_t count)
     pending = true;
     __DMB();
     startedUs = micros();
-    DMA1_Channel5->CCR = DMA_CCR_DIR | DMA_CCR_MINC | DMA_CCR_PSIZE_0 |
-                         DMA_CCR_MSIZE_0 | DMA_CCR_TCIE | DMA_CCR_TEIE | DMA_CCR_EN;
+    DMA1_Channel5->CCR = DMA_CCR_DIR | DMA_CCR_MINC | width | DMA_CCR_TCIE | DMA_CCR_TEIE | DMA_CCR_EN;
     SPI2->CR2 |= SPI_CR2_TXDMAEN;
     return true;
 }
@@ -115,9 +126,20 @@ bool TftDmaTransfer::finish()
     DMA1->IFCR = DMA_IFCR_CGIF5;
     NVIC_ClearPendingIRQ(DMA1_Channel5_IRQn);
     const bool idle = waitForSpiIdle();
+#if defined(ARDUINO_GENERIC_F103C8TX)
+    if (!complete || !idle)
+    {
+        const uint32_t control = SPI2->CR1;
+        __HAL_RCC_SPI2_FORCE_RESET();
+        __HAL_RCC_SPI2_RELEASE_RESET();
+        SPI2->CR1 = control & ~SPI_CR1_SPE;
+        SPI2->CR1 = control;
+    }
+#else
     SPI2->CR1 &= ~SPI_CR1_SPE;
     SPI2->CR1 = savedControl & ~SPI_CR1_SPE;
     SPI2->CR1 = savedControl;
+#endif
     configured = false;
     return complete && idle;
 }

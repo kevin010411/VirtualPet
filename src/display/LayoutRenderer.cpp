@@ -124,15 +124,15 @@ bool LayoutRenderer::drawAll(void (*backgroundReady)())
     return true;
 }
 
-void LayoutRenderer::drawSelection()
+bool LayoutRenderer::drawSelection()
 {
+    if (!hasActiveLayout) return true;
     const int prevIdx = commands.previousSlot();
-    if (commands.isSlotVisible(prevIdx))
-        drawSlot(prevIdx, false);
+    if (commands.isSlotVisible(prevIdx) && !drawSlot(prevIdx, false))
+        return false;
 
     const int curIdx = commands.selectedSlot();
-    if (commands.isSlotVisible(curIdx))
-        drawSlot(curIdx, true);
+    return !commands.isSlotVisible(curIdx) || drawSlot(curIdx, true);
 }
 
 bool LayoutRenderer::syncPlayback(const PetStatSnapshot &snapshot, void (*backgroundReady)())

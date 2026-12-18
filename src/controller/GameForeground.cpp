@@ -194,7 +194,8 @@ void Game::renderActiveFrame(unsigned long now, bool wake, void (*clearPanel)())
             animations.resumeBackground();
 #endif
     }
-    if (!wake && dirtySelect) layout.drawSelection();
+    if (!wake && dirtySelect && !layout.drawSelection())
+        animations.requestFullRedraw();
     dirtySelect = false;
 #if ENABLE_STARTUP_ERROR_DETAIL || ENABLE_ASSET_ERROR_DETAIL || ENABLE_SAVE_STATUS_DISPLAY
     renderer.renderDebugOverlay();

@@ -23,7 +23,7 @@ public:
     void begin();
     void setCommandsVisible(bool visible) { commandsVisible = visible; }
     bool drawAll(void (*backgroundReady)() = nullptr);
-    void drawSelection();
+    bool drawSelection();
     void updateValues(const PetStatSnapshot &snapshot);
     void updateValues(const PersistedPetState &state);
     bool syncPlayback(const PetStatSnapshot &snapshot, void (*backgroundReady)() = nullptr);

@@ -189,12 +189,14 @@ bool Renderer::advanceAnimationFrame()
                 selectedAnimationId, selectedVersion, selectedFrame);
     return false;
 }
+static int failLayoutFrame = -1;
 bool Renderer::ShowAnimationFrame(
     const AssetData::AnimationRef &reference, uint8_t versionIndex,
     uint16_t frameIndex, int, int, int, uint16_t, uint16_t)
 {
     recordEvent(RenderEventChannel::SdRead, RenderEventKind::LayoutFrame,
                 reference.animationId, versionIndex, frameIndex);
+    if (frameIndex == failLayoutFrame) return false;
     recordEvent(RenderEventChannel::TftDraw, RenderEventKind::LayoutFrame,
                 reference.animationId, versionIndex, frameIndex);
     return true;
@@ -498,6 +500,18 @@ int main(int argc, char **argv)
     assert(events[3].channel == RenderEventChannel::TftDraw);
     assert(events[3].kind == RenderEventKind::LayoutFrame);
     assert(events[3].frame == 4);
+
+    // Never paint a second highlight when erasing the previous one failed.
+    events.clear();
+    failLayoutFrame = 3;
+    assert(!layout.drawSelection());
+    assert(events.size() == 1);
+    events.clear();
+    failLayoutFrame = 4;
+    assert(!layout.drawSelection());
+    assert(events.size() == 3);
+    failLayoutFrame = -1;
+    assert(layout.drawSelection());
 
     // Appearance changes redraw before the next frame without pre-scanning products.
     events.clear();

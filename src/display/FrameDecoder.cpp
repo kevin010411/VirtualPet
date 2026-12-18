@@ -304,32 +304,34 @@ bool showDataFrame(BundleReader &bundleReader,
     if (lineCapacity > lineBufferPixels)
         return rejectDataFrame(bundleReader, address, frame);
 
-    bool fullScreenDma = false;
+    bool fullWidthDma = false;
 #if defined(STM32F103xB)
-    fullScreenDma = pixelSpi && xmin == 0 && ymin == 0 && !crop &&
-                    descriptor.width == AssetData::kMaxWidth &&
-                    descriptor.height == AssetData::kMaxHeight &&
-                    descriptor.width <= tft->width() && descriptor.height <= tft->height();
+    // C8 also reuses the sector tail between frames of the central animation.
+    fullWidthDma = pixelSpi && xmin == 0 && !crop && descriptor.width == AssetData::kMaxWidth &&
+                   descriptor.width <= tft->width() && ymin >= 0 && ymin + descriptor.height <= tft->height();
+#if !defined(ARDUINO_GENERIC_F103C8TX)
+    fullWidthDma = fullWidthDma && ymin == 0 && descriptor.height == AssetData::kMaxHeight;
+#endif
 #endif
     const bool indexed = descriptor.codec == AssetData::kCodecPal8RunLiteral;
     uint16_t *palette = reinterpret_cast<uint16_t *>(readBuffer + kSdSectorBytes);
-    // Let full-screen DMA consume pixels between individual SD sector reads.
+    // Let full-width DMA consume pixels between individual SD sector reads.
     // Crops may finish early, so keep their original read-ahead limit.
-    const uint16_t readCapacity = indexed || crop || fullScreenDma ? kSdSectorBytes : kDataReadBufferBytes;
+    const uint16_t readCapacity = indexed || crop || fullWidthDma ? kSdSectorBytes : kDataReadBufferBytes;
     const uint16_t firstReadLimit = crop ? readCapacity
         : kSdSectorBytes - descriptor.payloadOffset % kSdSectorBytes;
     EncodedStream reader{frame.file, readBuffer, descriptor.encodedSize, readCapacity, firstReadLimit};
     bool readFromFile = true;
     if (tail)
     {
-        if (fullScreenDma && !reader.useSectorTail(frame, *tail))
+        if (fullWidthDma && !reader.useSectorTail(frame, *tail))
             return rejectDataFrame(bundleReader, address, frame);
         readFromFile = reader.unread != 0;
         tail->size = 0;
     }
 #if defined(STM32F103xB) && defined(ENABLE_DEDICATED_SPI) && ENABLE_DEDICATED_SPI
     // SD uses SPI1 and TFT DMA uses SPI2. Keep sequential SD reads open only during this frame.
-    SdFrameReadSession readSession(fullScreenDma && descriptor.encodedSize >= 4 * kSdSectorBytes
+    SdFrameReadSession readSession(fullWidthDma && descriptor.encodedSize >= 4 * kSdSectorBytes
                                       ? bundleReader.storage() : nullptr);
 #endif
     uint16_t paletteCount = 0;
@@ -383,6 +385,14 @@ bool showDataFrame(BundleReader &bundleReader,
         if (dmaRows < static_cast<size_t>(rowsPerBatch))
             rowsPerBatch = static_cast<int>(dmaRows);
     }
+#if defined(ARDUINO_GENERIC_F103C8TX)
+    // A short final batch bounds the wait after the last sector has been decoded.
+    if (frameFullyVisible && descriptor.height == kDefaultAnimHeight && rowsPerBatch == 6)
+        rowsPerBatch = 5;
+    if (frameFullyVisible && indexed)
+        for (unsigned i = 0; i < paletteCount; ++i)
+            palette[i] = __builtin_bswap16(palette[i]);
+#endif
     const size_t dmaBufferPixels = static_cast<size_t>(rowsPerBatch) * descriptor.width;
 #endif
 
@@ -456,7 +466,11 @@ bool showDataFrame(BundleReader &bundleReader,
         const size_t pixels = static_cast<size_t>(outputWidth) * actualLines;
 #if defined(STM32F103xB)
         // send() waits for the preceding batch before giving its buffer back.
+#if defined(ARDUINO_GENERIC_F103C8TX)
+        if (!dma.send(batchBuffer, pixels, indexed))
+#else
         if (!dma.send(batchBuffer, pixels))
+#endif
         {
             frame.file.close();
             return false;
@@ -469,7 +483,7 @@ bool showDataFrame(BundleReader &bundleReader,
 
     const bool complete = endRow < descriptor.height ||
                           (producedPixels == pixelCount && packetRemaining == 0 && reader.exhausted());
-    if (complete && fullScreenDma && tail && readFromFile)
+    if (complete && fullWidthDma && tail && readFromFile)
         reader.keepSectorTail(frame, *tail);
 #if defined(STM32F103xB) && defined(ENABLE_DEDICATED_SPI) && ENABLE_DEDICATED_SPI
     if (!readSession.finish())
