@@ -8,6 +8,7 @@
 
 class BundleReader;
 struct AppearanceSelection;
+namespace RuntimeTableInternal { class RuntimeTableFile; }
 
 // Reads the bounded /runtime.bin envelope before any asset pack is configured.
 // Export and the host inspector own complete catalog and integrity validation.
@@ -24,6 +25,7 @@ bool loadCompleteRuntimeTable(SdFat *sd,
                               uint8_t outfitSlot,
                               RuntimeContract &config,
                               AppearanceSelection *initialAppearance = nullptr,
-                              bool *initialAppearanceResolved = nullptr);
+                              bool *initialAppearanceResolved = nullptr,
+                              RuntimeTableInternal::RuntimeTableFile *opened = nullptr);
 
 #endif // RUNTIME_TABLE_BEHAVIOR_H

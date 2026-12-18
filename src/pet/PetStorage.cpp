@@ -141,7 +141,7 @@ bool clearReadOnly(SdFat *sd, const char *path)
 }
 #endif
 
-bool writeStateSlot(SdFat *sd, const char *path, const PersistedPetState &state)
+bool writeStateSlot(SdFat *sd, const char *path, PersistedPetState &state)
 {
     SdBaseFile f;
     if (!f.open(sd, path, O_WRONLY | O_CREAT))
@@ -162,12 +162,28 @@ bool writeStateSlot(SdFat *sd, const char *path, const PersistedPetState &state)
         if (!f.open(sd, path, O_WRONLY | O_CREAT | O_TRUNC))
             return false;
     }
-    const size_t written = f.write(reinterpret_cast<const uint8_t *>(&state), sizeof(state));
-    const bool synced = written == sizeof(state) && f.sync();
+    // Keep the original on-card format. The CRC covers the real magic, but
+    // don't publish it until the full candidate has been synchronized.
+    state.magic = 0;
+    const auto *bytes = reinterpret_cast<const uint8_t *>(&state);
+    const size_t written = f.write(bytes, sizeof(state));
+    bool committed = false;
+    if (written == sizeof(state) && f.sync() && f.seekSet(0))
+    {
+        state.magic = Pet::kPetStateMagic;
+        committed = f.write(bytes, sizeof(state.magic)) == sizeof(state.magic) && f.sync();
+        if (!committed && f.seekSet(0))
+        {
+            // Invalidate even if the directory entry cannot be removed.
+            state.magic = 0;
+            f.write(bytes, sizeof(state.magic));
+            f.sync();
+        }
+    }
     const bool empty = f.fileSize() == 0;
     f.close();
-    if (!synced && (written || empty)) sd->remove(path);
-    return synced;
+    if (!committed && (written || empty)) sd->remove(path);
+    return committed;
 }
 } // namespace
 

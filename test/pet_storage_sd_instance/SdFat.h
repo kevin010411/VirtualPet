@@ -22,14 +22,18 @@ struct HostFileEntry
     int failedReads = 0;
 };
 
+// Abrupt interruption bypasses PetStorage's normal failed-write cleanup.
+struct PowerCut {};
+
 class File
 {
 public:
     File() = default;
     explicit File(std::shared_ptr<HostFileEntry> entry,
                   size_t writeLimit = static_cast<size_t>(-1),
-                  bool syncOk = true)
-        : entry_(entry), writeLimit_(writeLimit), syncOk_(syncOk) {}
+                  bool syncOk = true, unsigned failSyncAt = 0, int cutAfter = -1)
+        : entry_(entry), writeLimit_(writeLimit), syncOk_(syncOk),
+          failSyncAt_(failSyncAt), cutAfter_(cutAfter) {}
 
     explicit operator bool() const { return entry_ != nullptr; }
     size_t fileSize() const { return entry_ == nullptr ? 0 : entry_->bytes.size(); }
@@ -52,14 +56,26 @@ public:
     {
         if (entry_ == nullptr || entry_->readOnly)
             return 0;
-        const size_t actual = count < writeLimit_ ? count : writeLimit_;
+        size_t actual = count < writeLimit_ ? count : writeLimit_;
+        if (cutAfter_ >= 0 && size_t(cutAfter_) < actual) actual = size_t(cutAfter_);
         if (entry_->bytes.size() < position_ + actual)
             entry_->bytes.resize(position_ + actual);
         for (size_t index = 0; index < actual; ++index)
             entry_->bytes[position_++] = source[index];
+        if (cutAfter_ >= 0)
+        {
+            cutAfter_ -= int(actual);
+            if (!cutAfter_) throw PowerCut{};
+        }
         return actual;
     }
-    bool sync() { return entry_ != nullptr && syncOk_; }
+    bool seekSet(uint32_t offset)
+    {
+        if (!entry_ || offset > entry_->bytes.size()) return false;
+        position_ = offset;
+        return true;
+    }
+    bool sync() { return entry_ != nullptr && syncOk_ && ++syncCalls_ != failSyncAt_; }
     int attrib() const { return entry_ == nullptr ? -1 : (entry_->readOnly ? FS_ATTRIB_READ_ONLY : 0); }
     bool attrib(uint8_t attributes)
     {
@@ -75,6 +91,8 @@ private:
     size_t position_ = 0;
     size_t writeLimit_ = static_cast<size_t>(-1);
     bool syncOk_ = true;
+    unsigned failSyncAt_ = 0, syncCalls_ = 0;
+    int cutAfter_ = -1;
 };
 
 class SdFat;
@@ -89,6 +107,7 @@ public:
     int read(void *destination, size_t count) { return file_.read(destination, count); }
     size_t write(const uint8_t *source, size_t count) { return file_.write(source, count); }
     bool sync() { return file_.sync(); }
+    bool seekSet(uint32_t offset) { return file_.seekSet(offset); }
     int attrib() const { return file_.attrib(); }
     bool attrib(uint8_t attributes) { return file_.attrib(attributes); }
     void close() { file_.close(); }
@@ -117,7 +136,7 @@ public:
             if ((flags & O_TRUNC) != 0)
                 entry->bytes.clear();
             files_[key] = entry;
-            return File(entry, writeLimit_, syncOk_);
+            return File(entry, writeLimit_, syncOk_, failSyncAt_, cutAfter_);
         }
         return found == files_.end() ? File() : File(found->second);
     }
@@ -127,6 +146,7 @@ public:
     }
     bool remove(const char *path)
     {
+        if (removeBlocked_) return false;
         const std::string key(path == nullptr ? "" : path);
         auto found = files_.find(key);
         if (found == files_.end() || found->second->readOnly)
@@ -158,6 +178,9 @@ public:
         errorData_ = data;
     }
     void clearCardError() { errorCode_ = errorData_ = 0; }
+    void blockRemove() { removeBlocked_ = true; }
+    void failSyncAt(unsigned call) { failSyncAt_ = call; }
+    void cutAfter(int bytes) { cutAfter_ = bytes; }
     void failSync(uint8_t code, uint8_t data)
     {
         syncOk_ = false;
@@ -168,6 +191,9 @@ public:
 private:
     std::map<std::string, std::shared_ptr<HostFileEntry>> files_;
     bool failOpen_ = false;
+    bool removeBlocked_ = false;
+    unsigned failSyncAt_ = 0;
+    int cutAfter_ = -1;
     size_t writeLimit_ = static_cast<size_t>(-1);
     bool syncOk_ = true;
     uint8_t errorCode_ = 0;

@@ -37,6 +37,11 @@ bool RuntimeTableFile::open(SdFat *sd, const AssetData::RuntimeManifest &manifes
         cache.card = nullptr;
         return false;
     }
+    return readDirectory(sd, manifest);
+}
+
+bool RuntimeTableFile::readDirectory(SdFat *sd, const AssetData::RuntimeManifest &manifest)
+{
     const Source source = {&file_, file_.fileSize()};
     const RuntimeTableDirectory *directory = (cache.card == sd && cache.manifest.matches(manifest)) ? &cache.directory : nullptr;
     if (!readRuntimeTable(source, manifest, table_, directory))
@@ -49,23 +54,25 @@ bool RuntimeTableFile::open(SdFat *sd, const AssetData::RuntimeManifest &manifes
     cache.card = sd;
     return true;
 }
-} // namespace RuntimeTableInternal
-
-bool loadRuntimeManifest(SdFat *sd, AssetData::RuntimeManifest &manifest)
+bool RuntimeTableFile::openManifest(SdFat *sd, AssetData::RuntimeManifest &manifest)
 {
-    using namespace RuntimeTableInternal;
     manifest = {};
-    SdBaseFile file;
-    if (!sd || !file.open(kRuntimeTablePath, FILE_READ))
+    if (!sd || !file_.open(kRuntimeTablePath, FILE_READ))
     {
         cache.card = nullptr;
         return false;
     }
-    const Source source = {&file, file.fileSize()};
+    const Source source = {&file_, file_.fileSize()};
     const bool decoded = readRuntimeManifest(source, manifest);
-    file.close();
     if (!decoded || cache.card != sd || !cache.manifest.matches(manifest)) cache.card = nullptr;
     return decoded;
+}
+} // namespace RuntimeTableInternal
+
+bool loadRuntimeManifest(SdFat *sd, AssetData::RuntimeManifest &manifest)
+{
+    RuntimeTableInternal::RuntimeTableFile file;
+    return file.openManifest(sd, manifest);
 }
 
 bool loadRuntimeIdleButtons(SdFat *sd, uint32_t offset, ButtonBindings &bindings)

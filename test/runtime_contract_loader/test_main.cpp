@@ -4,6 +4,7 @@
 #include "appearance/AppearanceLoader.h"
 #include "resources/RuntimeContractLoader.h"
 #include "resources/RuntimeTableBehavior.h"
+#include "resources/detail/RuntimeTableFile.h"
 #include "resources/BundleReader.h"
 
 namespace
@@ -32,7 +33,9 @@ void reset()
 }
 } // namespace
 
-bool loadRuntimeManifest(SdFat *, AssetData::RuntimeManifest &manifest)
+using RuntimeTableInternal::RuntimeTableFile;
+RuntimeTableFile::~RuntimeTableFile() = default;
+bool RuntimeTableFile::openManifest(SdFat *, AssetData::RuntimeManifest &manifest)
 {
     ++manifestReads;
     manifest.fileSize = 42;
@@ -54,8 +57,10 @@ const char *BundleReader::firstErrorResource() const
 bool loadCompleteRuntimeTable(SdFat *, const AssetData::RuntimeManifest &manifest,
                               BundleReader &, uint8_t speciesSlot, uint8_t outfitSlot,
                               RuntimeContract &config,
-                              AppearanceSelection *selection, bool *initialAppearanceResolved)
+                              AppearanceSelection *selection, bool *initialAppearanceResolved,
+                              RuntimeTableFile *opened)
 {
+    assert(opened != nullptr);
     ++completeTableReads;
     config = {};
     if (selection != nullptr) *selection = {};

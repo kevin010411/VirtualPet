@@ -16,6 +16,8 @@ public:
     RuntimeTableFile &operator=(const RuntimeTableFile &) = delete;
 
     bool open(SdFat *sd, const AssetData::RuntimeManifest &manifest);
+    bool openManifest(SdFat *sd, AssetData::RuntimeManifest &manifest);
+    bool readDirectory(SdFat *sd, const AssetData::RuntimeManifest &manifest);
     const RuntimeTable &table() const { return table_; }
 
 private:

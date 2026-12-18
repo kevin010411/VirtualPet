@@ -6,27 +6,11 @@
 
 using namespace RuntimeTableInternal;
 
-bool loadCompleteRuntimeTable(SdFat *sd,
-                              const AssetData::RuntimeManifest &manifest,
-                              BundleReader &bundleReader,
-                              uint8_t speciesSlot,
-                              uint8_t outfitSlot,
-                              RuntimeContract &config,
-                              AppearanceSelection *initialAppearance,
-                              bool *initialAppearanceResolved)
+static bool decodeTable(const RuntimeTable &table, const AssetData::RuntimeManifest &manifest,
+                        BundleReader &bundleReader, uint8_t speciesSlot, uint8_t outfitSlot,
+                        RuntimeContract &config, AppearanceSelection *initialAppearance,
+                        bool *initialAppearanceResolved)
 {
-    // Keep one configuration on memory-constrained targets. Runtime-contract
-    // failures are fatal to the session, so decode into the caller-owned buffer
-    // instead of retaining a second configuration on the startup stack.
-    config.reset();
-    if (initialAppearance != nullptr)
-        *initialAppearance = {};
-    if (initialAppearanceResolved != nullptr)
-        *initialAppearanceResolved = false;
-    RuntimeTableFile tableFile;
-    if (!tableFile.open(sd, manifest))
-        return false;
-    const RuntimeTable &table = tableFile.table();
 
     AppearanceSelection decodedInitial = {};
     bool decoded = true;
@@ -55,4 +39,34 @@ bool loadCompleteRuntimeTable(SdFat *sd,
     if (initialAppearance != nullptr)
         *initialAppearance = decodedInitial;
     return true;
+}
+
+bool loadCompleteRuntimeTable(SdFat *sd,
+                              const AssetData::RuntimeManifest &manifest,
+                              BundleReader &bundleReader,
+                              uint8_t speciesSlot,
+                              uint8_t outfitSlot,
+                              RuntimeContract &config,
+                              AppearanceSelection *initialAppearance,
+                              bool *initialAppearanceResolved,
+                              RuntimeTableFile *opened)
+{
+    // Keep one configuration on memory-constrained targets. Runtime-contract
+    // failures are fatal to the session, so decode into the caller-owned buffer
+    // instead of retaining a second configuration on the startup stack.
+    config.reset();
+    if (initialAppearance != nullptr)
+        *initialAppearance = {};
+    if (initialAppearanceResolved != nullptr)
+        *initialAppearanceResolved = false;
+    if (!opened)
+    {
+        RuntimeTableFile file;
+        if (!file.open(sd, manifest)) return false;
+        return decodeTable(file.table(), manifest, bundleReader, speciesSlot, outfitSlot,
+                           config, initialAppearance, initialAppearanceResolved);
+    }
+    if (!opened->readDirectory(sd, manifest)) return false;
+    return decodeTable(opened->table(), manifest, bundleReader, speciesSlot, outfitSlot,
+                       config, initialAppearance, initialAppearanceResolved);
 }

@@ -109,6 +109,7 @@ public:
     File open(const char *path, uint8_t flags)
     {
         const std::string key(path == nullptr ? "" : path);
+        if (key == "/runtime.bin") ++runtimeOpens_;
         auto found = files_.find(key);
         if (found != files_.end() && found->second->readOnly &&
             (flags & O_WRONLY) != 0)
@@ -191,11 +192,13 @@ public:
         return found == reads.end() ? 0 : found->second;
     }
     size_t writeAttempts() const { return writeAttempts_; }
+    size_t runtimeOpens() const { return runtimeOpens_; }
 
 private:
     std::map<std::string, std::shared_ptr<HostFileEntry>> files_;
     bool failOpen_ = false;
     size_t writeAttempts_ = 0;
+    size_t runtimeOpens_ = 0;
     size_t writeLimit_ = static_cast<size_t>(-1);
     size_t successfulWritesBeforeLimit_ = 0;
     bool syncOk_ = true;

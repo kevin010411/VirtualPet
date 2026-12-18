@@ -326,6 +326,7 @@ static void verifyCatchUpCollectionWindow(const std::filesystem::path &root)
     mountBundle(sd, root);
     RuntimeContract config = {};
     assert(loadRuntimeContract(&sd, 1, 1, config));
+    assert(sd.runtimeOpens() == 1); // Manifest and directory share the handle.
     std::ifstream input(root / "runtime.bin", std::ios::binary);
     std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
     auto put = [&](size_t offset, uint64_t value, uint8_t width) {

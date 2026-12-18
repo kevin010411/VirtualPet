@@ -65,6 +65,33 @@ int main()
         }
     }
     printf("[PASS] %zu cuts including stale tails (%zu-byte save)\n", 2 * (old.size()+1), old.size());
+    // Interrupt the real two-phase writer on each byte. At the last byte the
+    // stub already exposes the complete marker, even before the final sync.
+    const size_t total = old.size() + sizeof(PersistedPetState::magic);
+    for (size_t n = 0; n <= total; ++n)
+    {
+        for (bool reuse : {false, true})
+        {
+            SdFat sd;
+            seed(sd, A, old);
+            if (reuse) seed(sd, B, latest);
+            Pet pet;
+            PetStorage writer(&sd);
+            assert(writer.load(pet, schema));
+            pet.setStageDays(38);
+            sd.cutAfter(int(n));
+            try
+            {
+                writer.save(pet);
+                assert(false && "expected power cut");
+            }
+            catch (const PowerCut &) {}
+            Pet reboot;
+            assert(PetStorage(&sd).load(reboot, schema));
+            assert(reboot.stageDays() == (n == total ? 38u : (reuse ? 37u : 36u)));
+        }
+    }
+    printf("[PASS] %zu actual writer interruptions including partial commit marker\n", 2*(total+1));
     for (size_t i = 0; i < covered * 8; ++i)
     {
         Bytes bad = latest;
@@ -180,5 +207,45 @@ int main()
                ok ? "PASS" : "FAIL", int(sd.exists(A)), ok ? "day 36" : "unavailable");
         failures += !ok;
     }
+    for (bool block : {false, true})
+    {
+        SdFat sd;
+        Pet pet;
+        pet.setDefaultState(schema);
+        pet.setStageDays(36);
+        PetStorage writer(&sd);
+        assert(writer.save(pet));
+        pet.setStageDays(37);
+        sd.failSync(0x55, 0x66);
+        if (block) sd.blockRemove();
+        assert(!writer.save(pet));
+        sd.clearCardError();
+        Pet reboot;
+        const bool loaded = PetStorage(&sd).load(reboot, schema);
+        const bool ok = loaded && reboot.stageDays() == 36;
+        printf("[%s] sync failed, remove=%s, candidate=%c seq=%u, reboot day=%u (expected 36)\n",
+            ok ? "PASS" : "FAIL", block ? "blocked" : "allowed", writer.lastSaveSlot(),
+            unsigned(writer.lastSaveSequence()), unsigned(reboot.stageDays()));
+        failures += !ok;
+    }
+    for (bool block : {false, true})
+    {
+        SdFat sd;
+        seed(sd, A, old);
+        seed(sd, B, latest);
+        Pet pet;
+        PetStorage writer(&sd);
+        assert(writer.load(pet, schema) && pet.stageDays() == 37);
+        pet.setStageDays(38);
+        sd.failSyncAt(2);
+        if (block) sd.blockRemove();
+        assert(!writer.save(pet));
+        Pet restored;
+        assert(PetStorage(&sd).load(restored, schema) && restored.stageDays() == 37);
+        sd.failSyncAt(0);
+        assert(writer.save(pet) && writer.lastSaveSlot() == 'A' && writer.lastSaveSequence() == 3);
+        assert(PetStorage(&sd).load(restored, schema) && restored.stageDays() == 38);
+    }
+    puts("[PASS] final marker sync failure with/without removal, then successful retry");
     return failures ? 1 : 0;
 }
