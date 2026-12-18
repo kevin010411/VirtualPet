@@ -3,9 +3,9 @@
 int runFaultScenarios()
 {
     int failures = 0;
-    std::string labels[4];
-    const char *cases[] = {"read save", "write first save", "preview outfit", "runtime"};
-    for (int i = 0; i < 4; ++i)
+    std::string labels[5];
+    const char *cases[] = {"read save", "write first save", "preview outfit", "runtime", "startup write"};
+    for (int i = 0; i < 5; ++i)
     {
         EventFixture f;
         auto &d = f.data;
@@ -21,7 +21,16 @@ int runFaultScenarios()
             assert(d.savedPet.setOutfitSlot(1));
             d.previewSucceeds = false;
         }
-        assert(!f.game.setup_game());
+        if (i == 4)
+        {
+            d.commandAction = true;
+            d.events.startupActionPlusOne = 1;
+            assert(f.game.setup_game());
+            d.failSaveAt = d.saves + 1;
+            f.game.startStartupAnimation();
+            for (int n = 0; n < 8 && f.game.isReady(); ++n) f.step();
+        }
+        else assert(!f.game.setup_game());
         assert(!f.game.isReady() && d.resourceShows > 0);
         if (i == 0 || i == 2 || i == 3) assert(d.saves == 0);
         labels[i] = d.lastShownResource;
@@ -29,10 +38,22 @@ int runFaultScenarios()
                cases[i], d.saves, labels[i].c_str());
         if (labels[i].empty()) ++failures;
         if (i == 2) assert(labels[i] == "saved outfit");
+        if (i == 4) assert(labels[i] == "startup save A");
         for (int j = 0; j < i; ++j)
             if (labels[i] == labels[j]) ++failures;
     }
-    printf("[%s] distinct, nonempty hints for four injected faults\n", failures ? "FAIL" : "PASS");
+    printf("[%s] distinct, nonempty hints for five injected faults\n", failures ? "FAIL" : "PASS");
+    {
+        EventFixture start;
+        start.data.commandAction = true;
+        start.data.events.startupActionPlusOne = 1;
+        assert(start.game.setup_game());
+        start.data.attemptedSlot = 'B';
+        start.data.failSaveAt = start.data.saves + 1;
+        start.game.startStartupAnimation();
+        for (int n = 0; n < 8 && start.game.isReady(); ++n) start.step();
+        assert(!start.game.isReady() && !strcmp(start.data.lastShownResource, "startup save B"));
+    }
     {
         EventFixture idle;
         idle.data.events = {};
@@ -52,7 +73,7 @@ int runFaultScenarios()
         idle.game.loop_game();
         assert(idle.data.playbackDraws > draws);
     }
-    puts("[PASS] B slot idle warnings, redraw after 1200 ms across timer wrap");
+    puts("[PASS] B slot startup and idle warnings, redraw after 1200 ms across timer wrap");
 
     EventFixture f;
     auto &d = f.data;

@@ -308,9 +308,12 @@ void Game::runStartupStep(uint8_t action, bool first)
     // executeAction persists effects (or the pending playback) together with this cursor.
     if (first) pet.markStartupActionStarted();
     else pet.advanceStartupCursor();
+    petSaves.setStartupStep(true);
     const auto result = executeCommand({CommandResultKind::UserAction, action});
-    if (result == PetBehaviorActionResult::ResourceReadFailed ||
-        (result == PetBehaviorActionResult::Rejected && !saveNow()))
+    const bool failed = result == PetBehaviorActionResult::ResourceReadFailed ||
+                        (result == PetBehaviorActionResult::Rejected && !saveNow());
+    petSaves.setStartupStep(false);
+    if (failed)
     {
         pet.undoStartupStep(first);
         enterRuntimeFatal();

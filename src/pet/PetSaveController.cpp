@@ -58,6 +58,13 @@ PetSaveResult PetSaveController::saveSnapshot(bool immediate)
         return PetSaveResult::Deferred;
     }
     const bool saved = petStorage.save(pet);
+#if ENABLE_EVENT_LINKS
+    // Only a real storage failure during this step should override the fallback
+    // diagnostic. A failed action may also be caused by a runtime table read.
+    if (!saved && startupStep)
+        resources.recordAssetDataErrorResource(petStorage.lastSaveSlot() == 'A'
+            ? "startup save A" : "startup save B");
+#endif
 #if ENABLE_SAVE_STATUS_DISPLAY
     char title[21] = {};
     char detail[21] = {};

@@ -21,6 +21,10 @@ Web 的 `scripts/preflight.ps1 -BackendOnly`。
 `fixed-panel` 核對 C8 與 GD32 共用的 SPI 命令、視窗邊界、裁切、文字換行、斜線和喚醒命令，並模擬 TXE、RXNE 和 BSY 卡住後再次傳輸。
 `event-recovery` 使用記憶體內的事件表，覆蓋開機動作寫入失敗及重開、選項阻擋補算、先處理完成分支再換日，以及低電量啟動後選物種。
 
+另有[故障注入與定位測試](fault_injection/README.md)。從韌體根目錄執行
+`../../web/backend/.venv/Scripts/python.exe test/fault_injection/run.py`。
+這套測試獨立於 Core，會對尚未處理的故障回傳非零結束碼。
+
 `-Core` 執行不需要 Web fixture 的案例，涵蓋啟動、寵物規則、數值事件規則、交易、存檔、SD 和電源。
 用 `-Case` 單獨驗證需讀取 Web 匯出資料的功能。兩款 MCU 的 Flash 門檻使用[容量驗收](../docs/development-workflow.md#驗證與尺寸)。
 

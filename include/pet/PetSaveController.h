@@ -35,6 +35,9 @@ public:
     PetSaveResult saveLifeState() { return saveSnapshot(true); }
     void resetTransientState() { saveCounter = 0; batching = batchDirty = retryOnRecovery = warned = false; }
     const char *takeWriteWarning(PetSaveResult result);
+#if ENABLE_EVENT_LINKS
+    void setStartupStep(bool active) { startupStep = active; }
+#endif
     // Immediate event commits bypass a periodic RTC catch-up save batch.
     PetSaveResult saveCollectionProgress(bool forceSave, bool immediate = false);
     PetSaveResult saveDailyProgress(bool forceSave = false);
@@ -59,6 +62,9 @@ private:
     bool batchDirty = false;
     bool retryOnRecovery = false;
     bool warned = false;
+#if ENABLE_EVENT_LINKS
+    bool startupStep = false;
+#endif
 };
 
 #endif

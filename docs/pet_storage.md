@@ -36,3 +36,6 @@ Fingerprint 的輸入見[跨端規格](README.md#跨端規格)中的持久化身
 | `pet state` | 無法還原進度或低電量恢復後仍寫入失敗。保留兩份存檔，檢查 SD 卡。 |
 | `saved outfit` | 還原造型失敗。核對專案、物種與造型，若讀取器有具體檔名會優先顯示。 |
 | `runtime.bin` | 初始執行表無法載入，檢查匯出套件。 |
+| `startup save A` 或 `startup save B` | 首次開機動作寫入指定槽失敗。停止動作，保留上一個成功步驟。 |
+
+可用[故障注入測試](../test/fault_injection/README.md)重現各階段故障。
