@@ -1,0 +1,80 @@
+// Reuse EventFixture so storage faults reach the production Game and PetSession.
+// This probe captures the renderer argument, not pixels on a physical LCD.
+int runFaultScenarios()
+{
+    int failures = 0;
+    {
+        EventFixture idle;
+        idle.data.events = {};
+        assert(idle.game.setup_game());
+        idle.game.synchronizeTime(0);
+        idle.game.synchronizeTime(2);
+        idle.data.attemptedSlot = 'B';
+        idle.data.saveSucceeds = false;
+        hostMillis = 65530;
+        idle.game.synchronizeTime(4);
+        assert(!strcmp(idle.data.lastShownResource, "NOT SAVED B"));
+        const int draws = idle.data.playbackDraws;
+        hostMillis += 1199;
+        idle.game.loop_game();
+        assert(idle.data.playbackDraws == draws);
+        ++hostMillis;
+        idle.game.loop_game();
+        assert(idle.data.playbackDraws > draws);
+    }
+    puts("[PASS] B slot idle warnings, redraw after 1200 ms across timer wrap");
+
+    EventFixture f;
+    auto &d = f.data;
+    d.events = {};
+    assert(f.game.setup_game());
+    f.game.synchronizeTime(0);
+    f.game.synchronizeTime(1000);
+    assert(f.pet.stageDays() == 1 && f.game.hasPendingTime());
+    for (int i = 0; i < 300; ++i)
+    {
+        const int saved = d.saves, messages = d.resourceShows;
+        d.saveSucceeds = i%3 == 0;
+        f.game.enterLowBattery();
+        assert(d.saves == saved + 1);
+        d.saveSucceeds = i%3 != 2;
+        f.game.endBatteryAnimation();
+        assert(f.game.isReady() && d.saves == saved + 1 + (i%3 != 0));
+        assert(d.resourceShows == messages + (i%3 == 2));
+        if (i%3 == 2) assert(strcmp(d.lastShownResource,"pet state") == 0);
+    }
+    puts("[PASS] 300 low-battery cycles during pending time: immediate, retry, both failed");
+    for (bool batch : {false, true})
+    {
+        EventFixture run;
+        auto &data = run.data;
+        data.events = {};
+        assert(run.game.setup_game());
+        run.game.synchronizeTime(0);
+        const int before = data.saves, shown = data.resourceShows;
+        data.saveSucceeds = false;
+        for (unsigned day = 1; day <= 60; ++day)
+            run.game.synchronizeTime(batch ? 120 : day * 2);
+        assert(run.pet.stageDays() == 60 && run.game.isReady());
+        assert(data.saves > before && data.savedPet.stageDays() == 0);
+        const int hints = data.resourceShows - shown;
+        printf("[%s] %s save, RAM day=60, disk day=0, failed writes=%d, warnings=%d\n",
+               hints ? "PASS" : "FAIL", batch ? "batch" : "periodic", data.saves-before, hints);
+        if (!hints) ++failures;
+        assert(hints == 1 && !strcmp(data.lastShownResource, "NOT SAVED A"));
+        data.saveSucceeds = true;
+        for (unsigned day = 61; day <= 64; ++day)
+        {
+            run.game.synchronizeTime(day*2);
+            const unsigned disk = data.savedPet.stageDays();
+            printf("[TRACE] %s recovered, day=%u, disk=%u\n", batch ? "batch" : "periodic", day, disk);
+            assert(run.pet.stageDays() == day && disk <= day);
+            if (day >= 62) assert(disk >= day-1);
+        }
+        data.saveSucceeds = false;
+        run.game.synchronizeTime(130);
+        assert(data.resourceShows == shown+2);
+    }
+    puts("[PASS] periodic and batch writes recovered and reported a subsequent failure");
+    return failures ? 1 : 0;
+}

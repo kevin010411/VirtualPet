@@ -154,6 +154,15 @@ void Game::redrawForeground(RedrawMode mode)
 
 void Game::renderActiveFrame(unsigned long now, bool wake, void (*clearPanel)())
 {
+    // Keep the idle frame from immediately painting over a save warning.
+    // Never defer wake, foreground transitions or finite playback.
+    if (showingSaveWarning)
+    {
+        if (!wake && flow.is(AppStage::Command) && !animations.hasFinitePlayback() &&
+            static_cast<uint16_t>(now - saveWarningAt) < 1200) return;
+        showingSaveWarning = false;
+        animations.requestFullRedraw();
+    }
 #if ENABLE_APPEARANCE_SELECTION
     if (flow.is(AppStage::Appearance))
     {

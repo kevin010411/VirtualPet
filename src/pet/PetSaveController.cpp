@@ -73,10 +73,18 @@ PetSaveResult PetSaveController::saveSnapshot(bool immediate)
 #endif
     if (saved)
     {
+        warned = false;
         saveCounter = 0;
         batchDirty = false;
     }
     return saved ? PetSaveResult::Persisted : PetSaveResult::Failed;
+}
+
+const char *PetSaveController::takeWriteWarning(PetSaveResult result)
+{
+    if (result != PetSaveResult::Failed || warned) return nullptr;
+    warned = true;
+    return petStorage.lastSaveSlot() == 'A' ? "NOT SAVED A" : "NOT SAVED B";
 }
 
 PetSaveResult PetSaveController::saveDailyProgress(bool forceSave)

@@ -139,6 +139,9 @@ private:
     PetBehaviorRuntime petBehaviorRuntime;
     PetSession petSession;
     uint8_t nextStatusSetIndex = 0;
+    bool showingSaveWarning = false;
+    uint16_t saveWarningAt = 0;
+    void warnOnSaveFailure(PetSaveResult result);
     CommandController commands;
     LayoutRenderer layout;
 #if ENABLE_PROJECT_MENUS

@@ -182,6 +182,7 @@ struct Scenario
     int reloads = 0;
     int saves = 0;
     int failSaveAt = 0;
+    char attemptedSlot = 'A';
     bool readFailed = false;
 #if ENABLE_EVENT_LINKS
     StatEventSettings events = {};
@@ -2921,7 +2922,7 @@ bool PetStorage::save(const Pet &pet)
     scenario->hasSave = true;
     return true;
 }
-char PetStorage::lastSaveSlot() const { return 'A'; }
+char PetStorage::lastSaveSlot() const { return scenario->attemptedSlot; }
 uint32_t PetStorage::lastSaveSequence() const { return 1; }
 
 AssetResources::AssetResources(SdFat *sd)
@@ -3836,12 +3837,14 @@ void Renderer::showRoundComplete() {}
 namespace
 {
 #include "event_recovery.inc"
+#include "../fault_injection/game.inc"
 }
 #endif
 
 int main(int argc, char **argv)
 {
 #if ENABLE_EVENT_LINKS
+    if (argc == 2 && strcmp(argv[1], "--faults") == 0) return runFaultScenarios();
     testPendingChoiceDuringCatchUp();
     testStartupWriteFailure(false);
     testStartupWriteFailure(true);

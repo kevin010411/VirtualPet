@@ -348,6 +348,16 @@ bool Game::persistPetMutation(bool resolveUnlocks)
     return true;
 }
 
+void Game::warnOnSaveFailure(PetSaveResult result)
+{
+    if (const char *warning = petSaves.takeWriteWarning(result))
+    {
+        renderer.showResourceError(warning);
+        saveWarningAt = static_cast<uint16_t>(millis());
+        showingSaveWarning = true;
+    }
+}
+
 #if ENABLE_COLLECTION_CATALOG
 bool Game::finishCollectionSave(PetSaveResult result)
 {
@@ -359,7 +369,7 @@ bool Game::finishCollectionSave(PetSaveResult result)
         if (resources.firstAssetDataError() != AssetData::BundleError::None)
             enterRuntimeFatal();
         else
-            renderer.showResourceError("pet state");
+            warnOnSaveFailure(result);
         return false;
     }
     collectionSavePending = false;
@@ -476,7 +486,7 @@ Game::EvolutionResult Game::settleMutation(Settlement source)
     if (statEventsActive()) return EvolutionResult::NoChange;
     const bool daily = source == Settlement::DailyProgress;
 #if !ENABLE_COLLECTION_CATALOG
-    if (daily) (void)petSaves.maybeSave();
+    if (daily) warnOnSaveFailure(petSaves.maybeSave());
 #endif
     if (!petSession.refreshUnlockState(false, !ENABLE_COLLECTION_CATALOG))
     {
@@ -552,8 +562,7 @@ void Game::synchronizeTime(uint32_t rtcSeconds)
     // Time spent draining the snapshot must precede new input too.
     if (initialized && petClock.caughtUp(rtcSeconds))
     {
-        // Periodic write failures retain their existing retry cadence.
-        (void)petSaves.endBatch();
+        warnOnSaveFailure(petSaves.endBatch());
     }
 }
 
