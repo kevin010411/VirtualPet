@@ -221,6 +221,9 @@ bool Game::startStartupAnimation()
 
 bool Game::beginStartupAnimation()
 {
+#if PLAY_BACKGROUND_MUSIC
+    animations.pauseBackground();
+#endif
 #if ENABLE_STARTUP_ANIMATION
     const bool hasIntro = animations.hasAnimation(FirmwarePlaybackRole::StartIntro);
     const bool hasSpeciesStart = animations.hasAnimation(FirmwarePlaybackRole::Start)

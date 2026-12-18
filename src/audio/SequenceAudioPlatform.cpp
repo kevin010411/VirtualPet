@@ -1,6 +1,7 @@
 #include "audio/SequenceAudio.h"
 #if ENABLE_SEQUENCE_AUDIO && !FIRMWARE_MUTE
 #include <Arduino.h>
+#include "audio/LoopPcm.h"
 #include <SdFat.h>
 #if !defined(HAL_TIM_MODULE_DISABLED)
 #include <HardwareTimer.h>
@@ -22,6 +23,11 @@ volatile bool running = false;
 volatile uint16_t fadeRemaining = 0;
 uint16_t fadeCursor = 0;
 uint32_t sampleCount = 0, loaded = 0;
+#if PLAY_BACKGROUND_MUSIC
+bool looping = false;
+// The song cursor can wrap or resume independently of the DMA ring.
+volatile uint16_t ringBoundary = 0;
+#endif
 volatile SequenceAudioError failure = SequenceAudioError::None;
 
 void silenceHardware()
@@ -40,6 +46,9 @@ bool fillHalf(uint8_t half)
     const uint32_t available = sampleCount - loaded;
     const uint16_t count = available < kHalfSamples ? available : kHalfSamples;
     uint8_t *const destination = samples + half * kHalfSamples;
+#if PLAY_BACKGROUND_MUSIC
+    if (looping) return fillLoopPcm(audioFile, sampleCount, loaded, destination, kHalfSamples);
+#endif
     if (count && audioFile.read(destination, count) != count) return false;
     memset(destination + count, 128, kHalfSamples - count);
     loaded += count;
@@ -64,8 +73,18 @@ extern "C" void AUDIO_DMA_IRQ_HANDLER()
     {
         const uint32_t flag = half == 0 ? AUDIO_DMA_HALF : AUDIO_DMA_FULL;
         if (!(flags & flag)) continue;
+#if PLAY_BACKGROUND_MUSIC
+        ringBoundary = half == 0 ? kHalfSamples : 0;
+#endif
         completed += kHalfSamples;
-        if (completed >= sampleCount) { silenceHardware(); return; }
+        if (completed >= sampleCount)
+        {
+#if PLAY_BACKGROUND_MUSIC
+            if (looping) completed -= sampleCount;
+            else
+#endif
+            { silenceHardware(); return; }
+        }
         const uint8_t next = uint8_t(1U << (1U - half));
         if ((refillMask & next) || (flags & AUDIO_DMA_HALF && flags & AUDIO_DMA_FULL))
         {
@@ -95,10 +114,36 @@ static void audioFadeTick()
 
 namespace SequenceAudioPlatform
 {
+#if PLAY_BACKGROUND_MUSIC
+bool startBackground(SdFat *sd, uint32_t position)
+{
+    stop(false);
+    looping = true;
+    failure = SequenceAudioError::None;
+    refillMask = 0;
+    loaded = completed = position;
+    if (sd && audioFile.open("/bgm.data", O_RDONLY))
+    {
+        sampleCount = audioFile.fileSize();
+        if (audioFile.seekSet(position) && fillHalf(0) && fillHalf(1)) return start();
+    }
+    failure = SequenceAudioError::ReadFailed;
+    audioFile.close();
+    return false;
+}
+
+uint32_t backgroundPosition()
+{
+    return consumedSamples() % sampleCount;
+}
+#endif
 bool prepare(SdFat *sd, const SequenceAudioRef &reference)
 {
     stop(false);
     failure = SequenceAudioError::None;
+#if PLAY_BACKGROUND_MUSIC
+    looping = false;
+#endif
     sampleCount = reference.sampleCount;
     loaded = completed = 0;
     refillMask = 0;
@@ -115,6 +160,9 @@ bool prepare(SdFat *sd, const SequenceAudioRef &reference)
 bool start()
 {
     if (failure != SequenceAudioError::None || sampleCount == 0) return false;
+#if PLAY_BACKGROUND_MUSIC
+    ringBoundary = 0;
+#endif
 #if !defined(HAL_TIM_MODULE_DISABLED)
     static HardwareTimer sampleTimer(AUDIO_SAMPLE_TIMER);
     sampleTimer.pause();
@@ -191,10 +239,17 @@ uint32_t consumedSamples()
 {
     __disable_irq();
     const uint32_t blocks = completed;
+#if PLAY_BACKGROUND_MUSIC
+    const uint16_t boundary = ringBoundary;
+#endif
     const uint16_t remain = AUDIO_DMA_CHANNEL->CNDTR;
     const bool playing = running && !fadeRemaining;
     __enable_irq();
+#if PLAY_BACKGROUND_MUSIC
+    return playing ? AudioDma::consumed(blocks, remain, boundary) : blocks;
+#else
     return playing ? AudioDma::consumed(blocks, remain) : blocks;
+#endif
 }
 bool active() { return running; }
 SequenceAudioError error() { return failure; }

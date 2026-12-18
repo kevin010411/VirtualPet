@@ -14,4 +14,9 @@ constexpr uint32_t consumed(uint32_t completed, uint16_t remaining)
     const uint32_t cursor = kRingSamples - remaining;
     return completed + (cursor - completed) % kRingSamples;
 }
+
+constexpr uint32_t consumed(uint32_t position, uint16_t remaining, uint16_t ringBoundary)
+{
+    return position + (consumed(ringBoundary, remaining) - ringBoundary);
+}
 }

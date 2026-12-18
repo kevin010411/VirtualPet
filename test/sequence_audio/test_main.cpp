@@ -147,6 +147,9 @@ static void testDmaProgress()
             const uint32_t total = completed + delta;
             const uint16_t remaining = kRingSamples - total % kRingSamples;
             assert(consumed(completed, remaining) == total);
+            // Resume mid-track, then loop across a non-aligned song boundary.
+            const uint32_t position = (317 + completed) % 1301;
+            assert(consumed(position, remaining, completed % kRingSamples) == position + delta);
             if (remaining == kRingSamples) assert(consumed(completed, 0) == total);
         }
     }

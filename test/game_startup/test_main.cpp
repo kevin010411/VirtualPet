@@ -3,6 +3,11 @@
 #include <stdio.h>
 #include <string.h>
 #include <string>
+#if ENABLE_BACKGROUND_MUSIC
+#include <fstream>
+#include <vector>
+#include "audio/LoopPcm.h"
+#endif
 
 #include <Adafruit_ST7735.h>
 #include "controller/Game.h"
@@ -22,15 +27,63 @@ unsigned long hostMillis = 0;
 #if ENABLE_SEQUENCE_AUDIO
 namespace SequenceAudioPlatform
 {
+#if ENABLE_BACKGROUND_MUSIC
+unsigned starts = 0, homes = 0, openings = 0, loops = 0;
+uint32_t resumeAt = 0, loaded = 0, cursor = 0;
+bool streaming = false;
+bool soundEvent = false;
+struct Track {
+    std::ifstream file;
+    bool seekSet(uint32_t offset) { return bool(file.seekg(offset)); }
+    int read(uint8_t *out, uint16_t count) {
+        file.read(reinterpret_cast<char *>(out), count);
+        return file.gcount();
+    }
+} track;
+std::vector<uint8_t> expected;
+#endif
 bool running = false;
 uint32_t startedAt = 0;
 bool prepare(SdFat *, const SequenceAudioRef &) { running = false; return true; }
 bool start() { running = true; startedAt = hostMillis; return true; }
-void service() {}
 uint32_t consumedSamples() { return uint32_t(hostMillis - startedAt) * 8; }
+void service()
+{
+#if PLAY_BACKGROUND_MUSIC
+    if (!streaming) return;
+    // Drive the firmware refill code from the simulated sample clock. Check
+    // every byte, including both sides of an unaligned wrap and event resume.
+    while (loaded < consumedSamples() + 512)
+    {
+        uint8_t half[512];
+        assert(fillLoopPcm(track, expected.size(), cursor, half, sizeof half));
+        for (unsigned i = 0; i < sizeof half; ++i)
+            assert(half[i] == expected[(resumeAt + loaded + i) % expected.size()]);
+        loaded += sizeof half;
+    }
+#endif
+}
+#if PLAY_BACKGROUND_MUSIC
+bool startBackground(SdFat *, uint32_t position)
+{
+    assert(openings && homes && !running);
+    ++starts;
+    resumeAt = cursor = position;
+    loaded = 0;
+    streaming = true;
+    assert(track.seekSet(position));
+    return start();
+}
+uint32_t backgroundPosition() { return (resumeAt + consumedSamples()) % expected.size(); }
+#endif
 bool active() { return running; }
 SequenceAudioError error() { return SequenceAudioError::None; }
-void stop(bool) { running = false; }
+void stop(bool) {
+#if PLAY_BACKGROUND_MUSIC
+    streaming = false;
+#endif
+    running = false;
+}
 }
 #endif
 
@@ -2062,6 +2115,83 @@ void testFinishLayoutFailure()
 }
 
 #if ENABLE_SEQUENCE_AUDIO
+#if ENABLE_BACKGROUND_MUSIC
+void testBackground(const char *path)
+{
+    using namespace SequenceAudioPlatform;
+    track.file.open(path, std::ios::binary);
+    expected.assign(std::istreambuf_iterator<char>(track.file), {});
+    assert(expected.size() > 80000 && expected.size() % 512);
+    assert(expected.front() == 96 && expected.back() == 88);
+    for (int mode = 0; mode < 2; ++mode)
+    {
+        starts = homes = openings = loops = hostMillis = 0;
+        running = false;
+        soundEvent = mode != 0;
+        Scenario data;
+        scenario = &data;
+        data.commandAction = true;
+        data.heldAnimationId = 6;
+        SdFat sd;
+        Pet pet;
+        PetStorage storage(&sd);
+        AssetResources resources(&sd);
+        Renderer renderer(nullptr, resources);
+        FakeAppearanceLoader appearance;
+        Game game(pet, storage, renderer, resources, appearance);
+        assert(game.setup_game() && game.startStartupAnimation());
+        for (; hostMillis < 5000 && !homes; hostMillis += 20)
+        {
+            assert(!game.audioActive() && !starts);
+            game.loop_game();
+        }
+        // A timed opening may draw the base in its final tick. Game enters
+        // Command on the next tick, before the next home frame is due.
+        game.loop_game();
+        assert(pet.isFirstStartCompleted());
+        assert(openings && homes == 1 && starts == !FIRMWARE_MUTE);
+        assert(!game.preventsIdleSleep());
+        const auto origin = startedAt;
+#if PLAY_BACKGROUND_MUSIC
+        assert(resumeAt == 0);
+#endif
+        for (unsigned i = 0; i < 100; ++i, hostMillis += 20) game.loop_game();
+        assert(loops >= 2 && starts == !FIRMWARE_MUTE);
+#if PLAY_BACKGROUND_MUSIC
+        assert(backgroundPosition() == (hostMillis - origin) * 8);
+#endif
+        game.OnConfirmKey();
+        game.loop_game();
+        assert(pet.customStat(0) == 8);
+#if PLAY_BACKGROUND_MUSIC
+        assert(streaming != soundEvent && running);
+#endif
+        const auto interrupted = (hostMillis - origin) * 8;
+        for (unsigned i = 0; i < 50; ++i) { hostMillis += 20; game.loop_game(); }
+#if PLAY_BACKGROUND_MUSIC
+        assert(game.audioActive() && starts == (soundEvent ? 2U : 1U));
+        assert(resumeAt == (soundEvent ? interrupted : 0U));
+        const auto paused = backgroundPosition();
+        game.stopPlaybackForSleep();
+        assert(!game.audioActive());
+        hostMillis += 2000;
+        game.redrawAllNow();
+        assert(game.audioActive() && resumeAt == paused);
+        const auto afterWake = starts;
+        while (consumedSamples() < expected.size() * 2)
+        {
+            hostMillis += 20;
+            game.loop_game();
+            assert(streaming && starts == afterWake && hostMillis < 40000);
+        }
+        assert(loaded > expected.size() * 2);
+#else
+        assert(!game.audioActive() && !starts);
+#endif
+    }
+    puts("[PASS] exported loop PCM, FirstStart, home loops, action and mute policy");
+}
+#endif
 void testIdleMusicGameLifecycle()
 {
     hostMillis = 0;
@@ -2579,6 +2709,9 @@ bool loadInitialRuntimeContract(SdFat *, AppearanceSelection &selection,
 #if ENABLE_SEQUENCE_AUDIO
     if (scenario->predictAudio)
         for (uint8_t id = 10; id <= 21; ++id) config.playback.animationAudio[id - 1] = {0, 800};
+#if ENABLE_BACKGROUND_MUSIC
+    if (SequenceAudioPlatform::soundEvent) config.playback.animationAudio[0] = {0, 800};
+#endif
     if (scenario->idleMusic) config.playback.animationAudio[config.behavior.idleAnimation.animationId - 1] = {0, 16000};
 #endif
     config.behavior.deathEnabled = scenario->deathEnabled;
@@ -2847,10 +2980,19 @@ bool Renderer::ShowAnimationFrame(const AssetData::AnimationRef &animation, uint
     ++scenario->playbackDraws;
     return true;
 }
-bool Renderer::willRestartAnimationLoop() const { return false; }
+bool Renderer::willRestartAnimationLoop() const {
+#if ENABLE_BACKGROUND_MUSIC
+    if (scenario->displayedAnimation.animationId == 5) { ++SequenceAudioPlatform::loops; return true; }
+#endif
+    return false;
+}
 bool Renderer::advanceAnimationFrame()
 {
     const uint8_t id = scenario->displayedAnimation.animationId;
+#if ENABLE_BACKGROUND_MUSIC
+    if (id == 6) { ++SequenceAudioPlatform::openings; assert(!SequenceAudioPlatform::running); }
+    if (id == 5) ++SequenceAudioPlatform::homes;
+#endif
     if (id == 95 && scenario->instructionFeedbackFrame >= scenario->instructionFeedbackFrames)
         return true;
     ++scenario->playbackDraws;
@@ -3705,6 +3847,9 @@ int main(int argc, char **argv)
     testStartupWriteFailure(true);
     testActionBeforeDayReset();
     puts("[PASS] Pending choice across RTC catch-up, first/following startup retry, branch before day reset");
+#endif
+#if ENABLE_BACKGROUND_MUSIC
+    if (argc == 3 && strcmp(argv[1], "--background") == 0) { testBackground(argv[2]); return 0; }
 #endif
 #if ENABLE_INSTRUCTION_RESPONSE
     if (argc == 2 && strcmp(argv[1], "--instruction") == 0)

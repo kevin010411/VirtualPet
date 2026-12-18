@@ -3,6 +3,7 @@
 #if ENABLE_SEQUENCE_AUDIO
 #include "display/Renderer.h"
 
+#if !ENABLE_BACKGROUND_MUSIC
 void AnimationController::prepareBasePlayback(unsigned long now)
 {
     uint32_t elapsed = (synchronizedMode == SynchronizedMode::Base) && timelineStarted ? audioPlayer.timelineMs(now) : 0;
@@ -34,6 +35,7 @@ void AnimationController::prepareBasePlayback(unsigned long now)
     synchronizedFrame = frame;
     dirtyAnimation = false;
 }
+#endif
 
 void AnimationController::prepareSynchronizedPlayback(unsigned long now)
 {

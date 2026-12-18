@@ -17,8 +17,29 @@ uint32_t SequenceAudioPlayer::timelineMs(uint32_t now)
 void SequenceAudioPlayer::stop(bool) { timelineStarted_ = false; }
 bool SequenceAudioPlayer::audible() const { return false; }
 #else
+#if PLAY_BACKGROUND_MUSIC
+void SequenceAudioPlayer::resumeBackground(SdFat *sd)
+{
+    if (background_ || failed_ || SequenceAudioPlatform::active()) return;
+    background_ = SequenceAudioPlatform::startBackground(sd, position_);
+    failed_ = !background_;
+    if (failed_ && firstError_ == SequenceAudioError::None)
+        firstError_ = SequenceAudioPlatform::error();
+}
+
+void SequenceAudioPlayer::pauseBackground()
+{
+    if (!background_) return;
+    position_ = SequenceAudioPlatform::backgroundPosition();
+    SequenceAudioPlatform::stop(false);
+    background_ = false;
+}
+#endif
 void SequenceAudioPlayer::prepare(SdFat *sd, const SequenceAudioRef &reference)
 {
+#if PLAY_BACKGROUND_MUSIC
+    if (reference.bound()) pauseBackground();
+#endif
     stop();
     prepared_ = reference.bound() && SequenceAudioPlatform::prepare(sd, reference);
     if (reference.bound() && !prepared_ && firstError_ == SequenceAudioError::None)
@@ -36,6 +57,17 @@ void SequenceAudioPlayer::start(uint32_t now)
 uint32_t SequenceAudioPlayer::timelineMs(uint32_t now)
 {
     SequenceAudioPlatform::service();
+#if PLAY_BACKGROUND_MUSIC
+    if (background_ && !SequenceAudioPlatform::active())
+    {
+        // A long display transfer can miss a refill. Resume from the last
+        // completed block at home, but do not retry a broken card every tick.
+        const auto failure = SequenceAudioPlatform::error();
+        if (firstError_ == SequenceAudioError::None) firstError_ = failure;
+        failed_ = failure != SequenceAudioError::Underrun;
+        pauseBackground();
+    }
+#endif
     if (!timelineStarted_) return 0;
     const auto failure = SequenceAudioPlatform::error();
     if (failure != SequenceAudioError::None && firstError_ == SequenceAudioError::None)
@@ -60,7 +92,10 @@ uint32_t SequenceAudioPlayer::timelineMs(uint32_t now)
 }
 void SequenceAudioPlayer::stop(bool fade)
 {
-    SequenceAudioPlatform::stop(fade);
+#if PLAY_BACKGROUND_MUSIC
+    if (!background_)
+#endif
+        SequenceAudioPlatform::stop(fade);
     prepared_ = false;
     timelineStarted_ = false;
 }
