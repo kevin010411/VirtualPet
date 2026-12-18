@@ -1,0 +1,163 @@
+#include "pet/PetStorage.h"
+#include "common/Crc32.h"
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+
+using Result = PetStorage::LoadResult;
+using Bytes = std::vector<uint8_t>;
+constexpr const char *A = "/state_a.bin", *B = "/state_b.bin";
+constexpr uint32_t schema = 123;
+
+// Start with the real writer's bytes. Only the sequence rollover tests rebuild CRC.
+Bytes snapshot(uint32_t days, uint32_t writes)
+{
+    Pet pet;
+    pet.setDefaultState(schema);
+    pet.setStageDays(days);
+    SdFat sd;
+    PetStorage writer(&sd);
+    for (uint32_t i = 0; i < writes; ++i) assert(writer.save(pet));
+    auto file = sd.open(writes % 2 ? A : B, FILE_READ);
+    Bytes bytes(sizeof(PersistedPetState));
+    assert(file.read(bytes.data(), bytes.size()) == int(bytes.size()));
+    return bytes;
+}
+
+void seed(SdFat &sd, const char *name, const Bytes &bytes)
+{
+    auto file = sd.open(name, O_WRONLY | O_CREAT | O_TRUNC);
+    assert(file.write(bytes.data(), bytes.size()) == bytes.size());
+    file.close();
+}
+
+void sequence(Bytes &bytes, uint32_t seq)
+{
+    constexpr auto at = offsetof(PersistedPetState, crc32);
+    memcpy(bytes.data() + offsetof(PersistedPetState, sequence), &seq, sizeof(seq));
+    const auto crc = Integrity::crc32(bytes.data(), at);
+    memcpy(bytes.data() + at, &crc, sizeof(crc));
+}
+
+int main()
+{
+    const Bytes old = snapshot(36, 1), latest = snapshot(37, 2), next = snapshot(38, 3);
+    const size_t covered = offsetof(PersistedPetState, crc32) + sizeof(uint32_t);
+    int failures = 0, unsafe = 0;
+    size_t firstBad = covered, lastBad = 0;
+    // Abrupt power loss cannot run the failed-write cleanup. Test both an empty
+    // target and a third write reusing A with an old suffix still on disk.
+    for (size_t n = 0; n <= old.size(); ++n)
+    {
+        for (bool reuse : {false, true})
+        {
+            SdFat sd;
+            const Bytes &incoming = reuse ? next : latest;
+            Bytes torn = reuse ? old : Bytes(n);
+            if (n) memcpy(torn.data(), incoming.data(), n);
+            seed(sd, A, reuse ? torn : old);
+            if (reuse) seed(sd, B, latest);
+            else seed(sd, B, torn);
+            Pet pet;
+            const uint32_t expected = (reuse ? 37 : 36) + int(torn == incoming);
+            assert(PetStorage(&sd).restore(pet, schema) == Result::Restored);
+            assert(pet.stageDays() == expected);
+        }
+    }
+    printf("[PASS] %zu cuts including stale tails (%zu-byte save)\n", 2 * (old.size()+1), old.size());
+    for (size_t i = 0; i < covered * 8; ++i)
+    {
+        Bytes bad = latest;
+        bad[i/8] ^= 1U << (i%8);
+        SdFat sd;
+        seed(sd, B, bad);
+        Pet pet;
+        const auto status = PetStorage(&sd).restore(pet, schema);
+        assert(sd.exists(B));
+        if (status != Result::Failed)
+        {
+            if (!unsafe) firstBad = i/8;
+            lastBad = i/8;
+            assert(status == Result::Incompatible);
+            ++unsafe;
+        }
+        seed(sd, A, old);
+        assert(PetStorage(&sd).restore(pet, schema) == Result::Restored && pet.stageDays() == 36);
+    }
+    printf("[PASS] %zu single-bit errors with backup\n", covered*8);
+    if (unsafe) printf("[TRACE] only B, single-bit errors at offsets %zu..%zu treated as incompatible\n",
+                       firstBad, lastBad);
+    printf("[%s] single-slot bit errors allowing fresh start: %d/%zu (version offset=%zu)\n",
+        unsafe ? "FAIL" : "PASS", unsafe, covered*8, offsetof(PersistedPetState, version));
+    failures += unsafe != 0;
+    int truncated = 0;
+    for (size_t n = 0; n < old.size(); ++n)
+    {
+        SdFat sd;
+        seed(sd, A, Bytes(old.begin(), old.begin()+n));
+        Pet pet;
+        const auto status = PetStorage(&sd).restore(pet, schema);
+        assert(status == Result::Failed || status == Result::Incompatible);
+        truncated += status == Result::Incompatible;
+    }
+    printf("[%s] single-slot truncated prefixes classified incompatible: %d/%zu\n",
+        truncated ? "FAIL" : "PASS", truncated, old.size());
+    failures += truncated != 0;
+    {
+        // Switching between complete v19/v20 profiles is still supported.
+        // v20 has four tail padding bytes, v19 has none.
+        const uint16_t otherVersion = ENABLE_SHOP ? 19 : 20;
+        const size_t crcAt = ENABLE_SHOP ? 132 : 296;
+        Bytes other(ENABLE_SHOP ? 136 : 304, 0);
+        memcpy(other.data(), old.data(), 4);
+        memcpy(other.data()+4, &otherVersion, sizeof(otherVersion));
+        const uint32_t crc = Integrity::crc32(other.data(), crcAt);
+        memcpy(other.data()+crcAt, &crc, sizeof(crc));
+        SdFat sd;
+        seed(sd, A, other);
+        Pet pet;
+        PetStorage storage(&sd);
+        assert(storage.restore(pet, schema) == Result::Incompatible);
+        sd.corrupt(A);
+        assert(storage.restore(pet, schema) == Result::Failed);
+        seed(sd, A, old);
+        assert(storage.restore(pet, schema + 1) == Result::Incompatible);
+        assert(storage.save(pet) && storage.lastSaveSlot() == 'B');
+        puts("[PASS] intact and damaged alternate profiles, new schema preserves old slot");
+    }
+    for (unsigned n = 0; n < 4; ++n)
+    {
+        for (bool newerA : {false,true})
+        {
+            auto older = old, newer = latest;
+            const uint32_t seq = UINT32_MAX - 2 + n;
+            sequence(older, seq);
+            sequence(newer, seq+1);
+            SdFat sd;
+            seed(sd, newerA ? B : A, older);
+            seed(sd, newerA ? A : B, newer);
+            Pet pet;
+            PetStorage reboot(&sd);
+            assert(reboot.restore(pet, schema) == Result::Restored && pet.stageDays() == 37);
+            assert(reboot.save(pet) && reboot.lastSaveSequence() == seq+2);
+            assert(reboot.lastSaveSlot() == (newerA ? 'B' : 'A'));
+        }
+    }
+    puts("[PASS] 8 sequence rollover cases and next write");
+    for (int a = 0; a <= 2; ++a)
+        for (int b = 0; b <= 2; ++b)
+        {
+            SdFat sd;
+            seed(sd, A, old);
+            seed(sd, B, latest);
+            sd.failReads(A,a);
+            sd.failReads(B,b);
+            Pet pet;
+            const auto result = PetStorage(&sd).restore(pet, schema);
+            if (a == 2 || b == 2) assert(result == Result::Failed);
+            else assert(result == Result::Restored && pet.stageDays() == 37);
+            assert(sd.exists(A) && sd.exists(B));
+        }
+    puts("[PASS] 9 paired read failure combinations");
+    return failures ? 1 : 0;
+}

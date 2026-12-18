@@ -55,6 +55,34 @@ bool isSequenceNewer(uint32_t candidate, uint32_t current)
 
 enum class Slot : uint8_t { Missing, Incompatible, Corrupt, IoError, Valid };
 
+// Switching firmware profiles can change the structure size. Only an intact
+// snapshot of another version is evidence of a format change. Use the caller's
+// buffer for the CRC so a larger profile doesn't increase the boot stack.
+Slot checkOtherFormat(SdBaseFile &file, size_t size, PersistedPetState &scratch)
+{
+    // v19..v34: base through shop + collection + capture + event progress.
+    if (size < 136 || size > 616 || size % 8) return Slot::Corrupt;
+    auto *bytes = reinterpret_cast<uint8_t *>(&scratch);
+    uint32_t crc = UINT32_MAX;
+    size_t remaining = size;
+    while (remaining > 8)
+    {
+        const size_t count = remaining - 8 < sizeof(scratch) ? remaining - 8 : sizeof(scratch);
+        if (file.read(bytes, count) != static_cast<int>(count)) return Slot::IoError;
+        if (remaining == size && (scratch.magic != Pet::kPetStateMagic ||
+            scratch.version == Pet::kPetStateVersion || scratch.version < 19 || scratch.version > 34))
+            return Slot::Corrupt;
+        crc = Integrity::crc32Update(crc, bytes, count);
+        remaining -= count;
+    }
+    // The trailing CRC may be followed by four bytes of alignment padding.
+    uint32_t tail[2];
+    if (file.read(tail, sizeof(tail)) != sizeof(tail)) return Slot::IoError;
+    return ~crc == tail[0] ||
+        ~Integrity::crc32Update(crc, reinterpret_cast<const uint8_t *>(tail), 4) == tail[1]
+        ? Slot::Incompatible : Slot::Corrupt;
+}
+
 Slot readSlot(SdFat *sd, const char *path, PersistedPetState &state)
 {
     SdBaseFile file;
@@ -69,11 +97,11 @@ Slot readSlot(SdFat *sd, const char *path, PersistedPetState &state)
         file.close();
         if (count != static_cast<int>(size)) return Slot::IoError;
         if (state.magic != Pet::kPetStateMagic) return Slot::Corrupt;
-        if (state.version != format.version) return Slot::Incompatible;
         auto *bytes = reinterpret_cast<uint8_t *>(&state);
         uint32_t storedCrc;
         memcpy(&storedCrc, bytes + format.crcOffset, sizeof(storedCrc));
         if (Integrity::crc32(bytes, format.crcOffset) != storedCrc) return Slot::Corrupt;
+        if (state.version != format.version) return Slot::Incompatible;
         if (format.version != Pet::kPetStateVersion)
         {
             state.version = Pet::kPetStateVersion;
@@ -86,8 +114,9 @@ Slot readSlot(SdFat *sd, const char *path, PersistedPetState &state)
         }
         return Slot::Valid;
     }
+    const Slot other = checkOtherFormat(file, size, state);
     file.close();
-    return Slot::Incompatible;
+    return other;
 }
 
 Slot readStateSlot(SdFat *sd, const char *path, PersistedPetState &state)
