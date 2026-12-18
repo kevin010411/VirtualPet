@@ -2,13 +2,17 @@
 #if ENABLE_SEQUENCE_AUDIO && !FIRMWARE_MUTE
 #include <Arduino.h>
 #include <SdFat.h>
+#if !defined(HAL_TIM_MODULE_DISABLED)
 #include <HardwareTimer.h>
+#endif
 #include <string.h>
 #include "platform/BoardConfig.h"
+#include "AudioSampleTimer.h"
+#include "AudioDmaProgress.h"
 
 namespace
 {
-constexpr uint16_t kHalfSamples = 512;
+using AudioDma::kHalfSamples;
 constexpr uint16_t kFadeSamples = 160; // 20ms at 8kHz.
 SdBaseFile audioFile;
 uint8_t samples[2 * kHalfSamples];
@@ -22,9 +26,9 @@ volatile SequenceAudioError failure = SequenceAudioError::None;
 
 void silenceHardware()
 {
-    TIM4->DIER = 0;
-    TIM4->CR1 = 0;
-    DMA1_Channel7->CCR &= ~DMA_CCR_EN;
+    AUDIO_SAMPLE_TIMER->DIER = 0;
+    AUDIO_SAMPLE_TIMER->CR1 = 0;
+    AUDIO_DMA_CHANNEL->CCR &= ~DMA_CCR_EN;
     TIM2->CCR3 = 128;
     digitalWrite(BoardConfig::AudioAmpEnablePin, LOW);
     TIM2->CR1 = 0;
@@ -43,11 +47,11 @@ bool fillHalf(uint8_t half)
 }
 }
 
-extern "C" void DMA1_Channel7_IRQHandler()
+extern "C" void AUDIO_DMA_IRQ_HANDLER()
 {
     const uint32_t flags = DMA1->ISR;
-    DMA1->IFCR = DMA_IFCR_CGIF7;
-    if (flags & DMA_ISR_TEIF7)
+    DMA1->IFCR = AUDIO_DMA_CLEAR;
+    if (flags & AUDIO_DMA_ERROR)
     {
         failure = SequenceAudioError::HardwareFailed;
         silenceHardware();
@@ -58,12 +62,12 @@ extern "C" void DMA1_Channel7_IRQHandler()
     // loop; IRQ never accesses SD or shares its SPI bus with the display.
     for (uint8_t half = 0; half < 2; ++half)
     {
-        const uint32_t flag = half == 0 ? DMA_ISR_HTIF7 : DMA_ISR_TCIF7;
+        const uint32_t flag = half == 0 ? AUDIO_DMA_HALF : AUDIO_DMA_FULL;
         if (!(flags & flag)) continue;
         completed += kHalfSamples;
         if (completed >= sampleCount) { silenceHardware(); return; }
         const uint8_t next = uint8_t(1U << (1U - half));
-        if ((refillMask & next) || (flags & DMA_ISR_HTIF7 && flags & DMA_ISR_TCIF7))
+        if ((refillMask & next) || (flags & AUDIO_DMA_HALF && flags & AUDIO_DMA_FULL))
         {
             failure = SequenceAudioError::Underrun;
             silenceHardware();
@@ -73,11 +77,14 @@ extern "C" void DMA1_Channel7_IRQHandler()
     }
 }
 
-// TIM4 has no application owner; PA9 backlight remains on TIM1. During a
-// requested short fade DMA stops and this sample-rate IRQ ramps to silence.
+// During a short fade DMA stops and the sample-rate IRQ ramps to silence.
+#if defined(HAL_TIM_MODULE_DISABLED)
+extern "C" void AUDIO_TIMER_IRQ_HANDLER()
+#else
 static void audioFadeTick()
+#endif
 {
-    TIM4->SR = 0;
+    AUDIO_SAMPLE_TIMER->SR = 0;
     if (fadeRemaining == 0) return;
     --fadeRemaining;
     const int32_t value = int32_t(samples[fadeCursor]) - 128;
@@ -108,14 +115,16 @@ bool prepare(SdFat *sd, const SequenceAudioRef &reference)
 bool start()
 {
     if (failure != SequenceAudioError::None || sampleCount == 0) return false;
-    static HardwareTimer sampleTimer(TIM4);
+#if !defined(HAL_TIM_MODULE_DISABLED)
+    static HardwareTimer sampleTimer(AUDIO_SAMPLE_TIMER);
     sampleTimer.pause();
     sampleTimer.setPrescaleFactor(72);
     sampleTimer.setOverflow(125, TICK_FORMAT);
     sampleTimer.attachInterrupt(audioFadeTick);
+#endif
     __HAL_RCC_GPIOA_CLK_ENABLE();
     __HAL_RCC_TIM2_CLK_ENABLE();
-    __HAL_RCC_TIM4_CLK_ENABLE();
+    AUDIO_TIMER_CLOCK_ENABLE();
     __HAL_RCC_DMA1_CLK_ENABLE();
     GPIO_InitTypeDef gpio = {};
     gpio.Pin = GPIO_PIN_2;
@@ -135,29 +144,29 @@ bool start()
     TIM2->CCER = TIM_CCER_CC3E;
     TIM2->EGR = TIM_EGR_UG;
     TIM2->CR1 = TIM_CR1_ARPE | TIM_CR1_CEN;
-    TIM4->CR1 = 0;
-    TIM4->PSC = timerHz / 1000000UL - 1;
-    TIM4->ARR = 124;
-    TIM4->CNT = 0;
-    TIM4->EGR = TIM_EGR_UG;
-    TIM4->SR = 0;
-    DMA1_Channel7->CCR = 0;
-    DMA1->IFCR = DMA_IFCR_CGIF7;
-    DMA1_Channel7->CPAR = reinterpret_cast<uint32_t>(&TIM2->CCR3);
-    DMA1_Channel7->CMAR = reinterpret_cast<uint32_t>(samples);
-    DMA1_Channel7->CNDTR = 2 * kHalfSamples;
+    AUDIO_SAMPLE_TIMER->CR1 = 0;
+    AUDIO_SAMPLE_TIMER->PSC = timerHz / 1000000UL - 1;
+    AUDIO_SAMPLE_TIMER->ARR = 124;
+    AUDIO_SAMPLE_TIMER->CNT = 0;
+    AUDIO_SAMPLE_TIMER->EGR = TIM_EGR_UG;
+    AUDIO_SAMPLE_TIMER->SR = 0;
+    AUDIO_DMA_CHANNEL->CCR = 0;
+    DMA1->IFCR = AUDIO_DMA_CLEAR;
+    AUDIO_DMA_CHANNEL->CPAR = reinterpret_cast<uint32_t>(&TIM2->CCR3);
+    AUDIO_DMA_CHANNEL->CMAR = reinterpret_cast<uint32_t>(samples);
+    AUDIO_DMA_CHANNEL->CNDTR = 2 * kHalfSamples;
     // DMA zero-extends each 8-bit PCM sample for the 16-bit compare write.
-    DMA1_Channel7->CCR = DMA_CCR_DIR | DMA_CCR_CIRC | DMA_CCR_MINC |
+    AUDIO_DMA_CHANNEL->CCR = DMA_CCR_DIR | DMA_CCR_CIRC | DMA_CCR_MINC |
         DMA_CCR_PSIZE_0 | DMA_CCR_PL_1 |
         DMA_CCR_HTIE | DMA_CCR_TCIE | DMA_CCR_TEIE | DMA_CCR_EN;
-    NVIC_SetPriority(DMA1_Channel7_IRQn, 2);
-    NVIC_EnableIRQ(DMA1_Channel7_IRQn);
-    NVIC_SetPriority(TIM4_IRQn, 2);
-    NVIC_EnableIRQ(TIM4_IRQn);
+    NVIC_SetPriority(AUDIO_DMA_IRQ, 2);
+    NVIC_EnableIRQ(AUDIO_DMA_IRQ);
+    NVIC_SetPriority(AUDIO_TIMER_IRQ, 2);
+    NVIC_EnableIRQ(AUDIO_TIMER_IRQ);
     running = true;
     digitalWrite(BoardConfig::AudioAmpEnablePin, HIGH);
-    TIM4->DIER = TIM_DIER_UDE;
-    TIM4->CR1 = TIM_CR1_CEN;
+    AUDIO_SAMPLE_TIMER->DIER = TIM_DIER_UDE;
+    AUDIO_SAMPLE_TIMER->CR1 = TIM_CR1_CEN;
     return true;
 }
 void service()
@@ -182,15 +191,10 @@ uint32_t consumedSamples()
 {
     __disable_irq();
     const uint32_t blocks = completed;
-    const uint32_t pending = DMA1->ISR;
-    const uint16_t remain = DMA1_Channel7->CNDTR;
+    const uint16_t remain = AUDIO_DMA_CHANNEL->CNDTR;
     const bool playing = running && !fadeRemaining;
     __enable_irq();
-    if (!playing) return blocks;
-    uint32_t progress = 2 * kHalfSamples - remain;
-    progress %= kHalfSamples;
-    // A main-loop snapshot may precede the IRQ handler for a boundary.
-    return blocks + progress + ((pending & (DMA_ISR_HTIF7 | DMA_ISR_TCIF7)) ? kHalfSamples : 0);
+    return playing ? AudioDma::consumed(blocks, remain) : blocks;
 }
 bool active() { return running; }
 SequenceAudioError error() { return failure; }
@@ -198,10 +202,10 @@ void stop(bool fade)
 {
     if (fade && running && !fadeRemaining)
     {
-        DMA1_Channel7->CCR &= ~DMA_CCR_EN;
-        fadeCursor = (2 * kHalfSamples - DMA1_Channel7->CNDTR) % (2 * kHalfSamples);
+        AUDIO_DMA_CHANNEL->CCR &= ~DMA_CCR_EN;
+        fadeCursor = (2 * kHalfSamples - AUDIO_DMA_CHANNEL->CNDTR) % (2 * kHalfSamples);
         fadeRemaining = kFadeSamples;
-        TIM4->DIER = TIM_DIER_UIE;
+        AUDIO_SAMPLE_TIMER->DIER = TIM_DIER_UIE;
     }
     else if (!fade)
     {

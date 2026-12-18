@@ -1,3 +1,4 @@
+#include "../../src/audio/AudioDmaProgress.h"
 #include "resources/AssetResources.h"
 #include <assert.h>
 #include <fstream>
@@ -135,8 +136,25 @@ uint16_t AssetResources::frameCountFor(const AssetData::AnimationRef &ref, uint8
 uint16_t AssetResources::versionCountFor(const AssetData::AnimationRef &) { ++versionQueries; return 1; }
 unsigned long AssetResources::frameIntervalFor(const AssetData::AnimationRef &ref, uint8_t version, unsigned long) { return metadata(ref, version).frameMs; }
 
+static void testDmaProgress()
+{
+    using namespace AudioDma;
+    for (uint32_t completed = 0; completed < 4 * kRingSamples; completed += kHalfSamples)
+    {
+        // The boundary interrupt can be serviced before or after the counter read.
+        for (uint32_t delta = 0; delta < kRingSamples; ++delta)
+        {
+            const uint32_t total = completed + delta;
+            const uint16_t remaining = kRingSamples - total % kRingSamples;
+            assert(consumed(completed, remaining) == total);
+            if (remaining == kRingSamples) assert(consumed(completed, 0) == total);
+        }
+    }
+}
+
 int main(int argc, char **argv)
 {
+    testDmaProgress();
     assert(argc == 3 || argc == 4);
     const auto bytes = readBytes(argv[1]);
     const bool animationFixture = argc == 4 && strcmp(argv[3], "--animation") == 0;

@@ -15,6 +15,7 @@
 #include "pet/PetStorage.h"
 #include "common/AppProfile.h"
 #include "common/FirmwareRandom.h"
+#include "platform/BootSeed.h"
 #include <SdFat.h>
 #if ENABLE_SD_BENCHMARK
 #include "platform/SdBenchmark.h"
@@ -33,10 +34,14 @@ AssetResources resources(&SD);
 Renderer renderer(&tft, resources, &SPI_2);
 SdAppearanceLoader appearanceLoader(&SD);
 Game game(pet, petStorage, renderer, resources, appearanceLoader);
+#if defined(HAL_EXTI_MODULE_DISABLED)
+ButtonInput buttons;
+#else
 ButtonInput buttons(
     BoardConfig::PreviousCommandButtonPin,
     BoardConfig::NextCommandButtonPin,
     BoardConfig::ConfirmCommandButtonPin);
+#endif
 
 // =========================
 // Low battery / PVD 設定

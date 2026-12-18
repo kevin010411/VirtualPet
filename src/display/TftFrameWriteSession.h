@@ -1,11 +1,11 @@
 #pragma once
 
-#include <Adafruit_ST7735.h>
+#include "platform/Panel.h"
 
 class TftFrameWriteSession
 {
 public:
-    TftFrameWriteSession(Adafruit_ST7735 *display,
+    TftFrameWriteSession(Panel *display,
                          bool enabled,
                          int x,
                          int y,
@@ -35,5 +35,5 @@ public:
     }
 
 private:
-    Adafruit_ST7735 *tft;
+    Panel *tft;
 };

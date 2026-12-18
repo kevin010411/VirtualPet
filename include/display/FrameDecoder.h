@@ -2,7 +2,7 @@
 #define FRAME_DECODER_H
 
 #include <Arduino.h>
-#include <Adafruit_ST7735.h>
+#include "platform/Panel.h"
 #include <SdFat.h>
 #include "resources/BundleReader.h"
 
@@ -17,16 +17,16 @@ constexpr uint16_t kWorkingBatchLines = 12;
 constexpr size_t kDataReadBufferBytes = AssetData::kDataReadBufferBytes;
 constexpr size_t kLineBufferPixels = static_cast<size_t>(kDefaultAnimWidth) * kWorkingBatchLines;
 
-void showAssetDataError(Adafruit_ST7735 *tft, const char *resource);
+void showAssetDataError(Panel *tft, const char *resource);
 #if defined(STM32F103xB)
 bool showStreamFrame(SdBaseFile &file, BundleReader &bundle, uint32_t directory,
                      uint16_t frameCount, const AssetData::AssetFrameAddress &address,
-                     Adafruit_ST7735 &tft, SPIClass *spi, AssetData::FrameReadBuffer &buffer,
+                     Panel &tft, SPIClass *spi, AssetData::FrameReadBuffer &buffer,
                      uint16_t *lines);
 #endif
 bool showDataFrame(BundleReader &bundleReader,
                    const AssetData::AssetFrameAddress &address,
-                   Adafruit_ST7735 *tft,
+                   Panel *tft,
                    uint8_t *readBuffer,
                    size_t readBufferSize,
                    uint16_t *lineBuffer,

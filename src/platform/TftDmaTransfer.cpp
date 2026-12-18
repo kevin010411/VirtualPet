@@ -35,6 +35,10 @@ extern "C" void DMA1_Channel5_IRQHandler()
     const bool complete = (flags & DMA_ISR_TCIF5) && !(flags & DMA_ISR_TEIF5) && waitForSpiIdle();
     completedUs = micros();
     result = complete ? Result::Complete : Result::Failed;
+#if defined(ARDUINO_GENERIC_F103C8TX)
+    // Latch completion even if the IRQ lands between the pending check and WFE.
+    __SEV();
+#endif
 }
 
 TftDmaTransfer::TftDmaTransfer(SPIClass *spi)
@@ -72,6 +76,10 @@ bool TftDmaTransfer::waitForBatch()
         return true;
     while (result == Result::Pending && micros() - startedUs < kBatchTimeoutUs)
     {
+#if defined(ARDUINO_GENERIC_F103C8TX)
+        // No buffer is reusable yet. SysTick also wakes us for the timeout.
+        __WFE();
+#endif
     }
     pending = false;
     if (result != Result::Complete)

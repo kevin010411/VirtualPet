@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Adafruit_ST7735.h>
+#include "platform/Panel.h"
 #include <SdFat.h>
 
-void runSdBenchmark(SdFat &sd, Adafruit_ST7735 &display, uint32_t initUs);
+void runSdBenchmark(SdFat &sd, Panel &display, uint32_t initUs);

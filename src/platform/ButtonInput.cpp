@@ -2,6 +2,13 @@
 
 namespace
 {
+volatile uint32_t wakeCount = 0;
+#if defined(HAL_EXTI_MODULE_DISABLED)
+constexpr uint32_t kWakePins = C8_WAKE_A | C8_WAKE_B;
+static_assert((C8_WAKE_A & C8_WAKE_B) == 0, "Each button requires its own EXTI line");
+#else
+void handleWakeInterrupt() { ++wakeCount; }
+#endif
 constexpr uint8_t kPrevious = 1;
 constexpr uint8_t kNext = 2;
 constexpr uint8_t kConfirm = 4;
@@ -10,20 +17,45 @@ constexpr unsigned long kLongPressMs = 2000;
 constexpr unsigned long kModeTimeoutMs = 30000;
 }
 
+#if !defined(HAL_EXTI_MODULE_DISABLED)
 ButtonInput::ButtonInput(int previousPinValue, int nextPinValue, int confirmPinValue, unsigned long cooldownMsValue)
     : previousPin(previousPinValue), nextPin(nextPinValue),
       confirmPin(confirmPinValue), cooldownMs(cooldownMsValue)
 {
 }
+#endif
 
 void ButtonInput::begin()
 {
+#if defined(HAL_EXTI_MODULE_DISABLED)
+    if (C8_WAKE_A) __HAL_RCC_GPIOA_CLK_ENABLE();
+    if (C8_WAKE_B) __HAL_RCC_GPIOB_CLK_ENABLE();
+    __HAL_RCC_AFIO_CLK_ENABLE();
+    GPIO_InitTypeDef buttons{};
+    buttons.Pin = C8_WAKE_A;
+    buttons.Mode = GPIO_MODE_IT_FALLING;
+    buttons.Pull = GPIO_PULLUP;
+    if (C8_WAKE_A) HAL_GPIO_Init(GPIOA, &buttons);
+    if (C8_WAKE_B)
+    {
+        buttons.Pin = C8_WAKE_B;
+        HAL_GPIO_Init(GPIOB, &buttons);
+    }
+    auto enable = [](IRQn_Type irq) {
+        HAL_NVIC_SetPriority(irq, 6, 0);
+        HAL_NVIC_EnableIRQ(irq);
+    };
+    if (kWakePins & GPIO_PIN_1) enable(EXTI1_IRQn);
+    if (kWakePins & 0x03e0U) enable(EXTI9_5_IRQn);
+    if (kWakePins & 0xfc00U) enable(EXTI15_10_IRQn);
+#else
     pinMode(previousPin, INPUT_PULLUP);
     pinMode(confirmPin, INPUT_PULLUP);
     pinMode(nextPin, INPUT_PULLUP);
     attachInterrupt(digitalPinToInterrupt(confirmPin), handleWakeInterrupt, FALLING);
     attachInterrupt(digitalPinToInterrupt(nextPin), handleWakeInterrupt, FALLING);
     attachInterrupt(digitalPinToInterrupt(previousPin), handleWakeInterrupt, FALLING);
+#endif
 }
 
 void ButtonInput::clearFlags()
@@ -44,6 +76,15 @@ void ButtonInput::clearFlags()
 
 uint8_t ButtonInput::readMask() const
 {
+#if defined(HAL_EXTI_MODULE_DISABLED)
+    // Only read populated ports, once each. Each EXTI line has a single owner.
+    uint32_t pressed = 0;
+    if (C8_WAKE_A) pressed |= ~GPIOA->IDR & (C8_WAKE_B ? C8_WAKE_A : 0xffffffffU);
+    if (C8_WAKE_B) pressed |= ~GPIOB->IDR & (C8_WAKE_A ? C8_WAKE_B : 0xffffffffU);
+    return ((pressed & (1U << C8_PREVIOUS_LINE)) ? kPrevious : 0) |
+           ((pressed & (1U << C8_NEXT_LINE)) ? kNext : 0) |
+           ((pressed & (1U << C8_CONFIRM_LINE)) ? kConfirm : 0);
+#else
 #if defined(STM32F103xB) && defined(GPIOA)
     if (previousPin == PA10 && nextPin == PA12 && confirmPin == PA11)
     {
@@ -55,6 +96,7 @@ uint8_t ButtonInput::readMask() const
     return (digitalRead(previousPin) == LOW ? kPrevious : 0) |
            (digitalRead(nextPin) == LOW ? kNext : 0) |
            (digitalRead(confirmPin) == LOW ? kConfirm : 0);
+#endif
 }
 
 bool ButtonInput::takeDeathPress()
@@ -219,8 +261,25 @@ CheatButtonEvent ButtonInput::handleStableInput(unsigned long now,
 }
 
 // The interrupt wakes STOP mode; update() owns all button interpretation.
-volatile uint32_t ButtonInput::wakeCount = 0;
-void ButtonInput::handleWakeInterrupt() { ++wakeCount; }
+uint32_t ButtonInput::wakeGeneration() const { return wakeCount; }
+
+#if defined(HAL_EXTI_MODULE_DISABLED)
+static inline void wakeOnLines(uint32_t lines)
+{
+    const uint32_t pending = __HAL_GPIO_EXTI_GET_IT(kWakePins & lines);
+    __HAL_GPIO_EXTI_CLEAR_IT(pending);
+    if (pending) ++wakeCount;
+}
+#if (C8_WAKE_A | C8_WAKE_B) & 0x0002
+extern "C" void EXTI1_IRQHandler() { wakeOnLines(GPIO_PIN_1); }
+#endif
+#if (C8_WAKE_A | C8_WAKE_B) & 0x03e0
+extern "C" void EXTI9_5_IRQHandler() { wakeOnLines(0x03e0U); }
+#endif
+#if (C8_WAKE_A | C8_WAKE_B) & 0xfc00
+extern "C" void EXTI15_10_IRQHandler() { wakeOnLines(0xfc00U); }
+#endif
+#endif
 
 #if ENABLE_INSTRUCTION_RESPONSE
 bool ButtonInput::instructionSample(uint8_t &held, uint8_t &pressed, uint32_t &timestamp)

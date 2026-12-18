@@ -2,7 +2,7 @@
 #define RENDERER_H
 
 #include <Arduino.h>
-#include <Adafruit_ST7735.h>
+#include "platform/Panel.h"
 #include "resources/AssetRuntimeContract.h"
 #include "common/AppProfile.h"
 #if ENABLE_STARTUP_ERROR_DETAIL || ENABLE_ASSET_ERROR_DETAIL || ENABLE_SAVE_STATUS_DISPLAY
@@ -16,7 +16,7 @@ struct DisplayRect;
 class Renderer
 {
 public:
-    Renderer(Adafruit_ST7735 *ref_tft, AssetResources &resources, SPIClass *pixelSpi = nullptr);
+    Renderer(Panel *ref_tft, AssetResources &resources, SPIClass *pixelSpi = nullptr);
     ~Renderer();
 
     void setAnimationArea(uint8_t x, uint8_t y, uint8_t width = 128, uint8_t height = 96);
@@ -51,7 +51,7 @@ public:
     void showTrainingRecall(uint16_t recentChoices, uint8_t count);
 #endif
     // Immediate scene drawing borrows the decoder workspace and display.
-    Adafruit_ST7735 &pixelDisplay() { return *tft; }
+    Panel &pixelDisplay() { return *tft; }
     uint16_t *pixelWorkspace();
     bool writePixelBand(uint8_t top, uint8_t width, uint8_t rows);
 
@@ -81,7 +81,7 @@ private:
                             const char *debugStage = nullptr);
 #endif
 
-    Adafruit_ST7735 *tft;
+    Panel *tft;
     AssetResources &resources;
     SPIClass *pixelSpi;
     AnimationState *state;

@@ -14,7 +14,11 @@ enum class CheatButtonEvent : uint8_t
 class ButtonInput
 {
 public:
+#if defined(HAL_EXTI_MODULE_DISABLED)
+    explicit ButtonInput(unsigned long cooldownMs = 250) : cooldownMs(cooldownMs) {}
+#else
     ButtonInput(int previousPin, int nextPin, int confirmPin, unsigned long cooldownMs = 250);
+#endif
     void begin();
 #if ENABLE_INSTRUCTION_RESPONSE
     bool instructionSample(uint8_t &held, uint8_t &pressed, uint32_t &timestamp);
@@ -27,14 +31,12 @@ public:
     bool isHeld() const { return readMask() != 0; }
     bool isDebouncedHeld() const { return stableMask != 0; }
     bool confirmHoldPending() const { return confirmPending; }
-    uint32_t wakeGeneration() const { return wakeCount; }
+    uint32_t wakeGeneration() const;
     CheatButtonEvent update(ButtonCallback onPrevious, ButtonCallback onNext,
                             ButtonCallback onConfirm, ButtonCallback onAnyPress,
                             ButtonCallback onConfirmHold = nullptr, bool allowShortPress = true);
 
 private:
-    static void handleWakeInterrupt();
-    static volatile uint32_t wakeCount;
     uint8_t readMask() const;
     CheatButtonEvent handleStableInput(unsigned long now, ButtonCallback singleKey, ButtonCallback onAnyPress);
 
@@ -45,9 +47,11 @@ private:
     uint32_t instructionConfirmAt = 0;
     bool instructionConfirmPending = false;
 #endif
+#if !defined(HAL_EXTI_MODULE_DISABLED)
     int previousPin;
     int nextPin;
     int confirmPin;
+#endif
     unsigned long cooldownMs;
     unsigned long lastShortPressAt = 0;
     unsigned long holdStartedAt = 0;

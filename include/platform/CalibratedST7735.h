@@ -3,7 +3,14 @@
 
 #include <Adafruit_ST7735.h>
 
-class CalibratedST7735 : public Adafruit_ST7735
+#if defined(C8_FIXED_PANEL) || defined(PLATFORM_MCU_GD32F103CBT6)
+#include "platform/FixedPanel.h"
+using PanelDriver = FixedPanel;
+#else
+using PanelDriver = Adafruit_ST7735;
+#endif
+
+class CalibratedST7735 final : public PanelDriver
 {
 public:
     CalibratedST7735(SPIClass *spiClass, int8_t cs, int8_t dc, int8_t rst);

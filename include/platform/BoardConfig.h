@@ -14,9 +14,15 @@ constexpr int TftRstPin = PB14;
 constexpr int TftBacklightPin = PA9;
 constexpr uint32_t TftSpiHz = 18000000;
 
+#if defined(C8_BUTTON_PREVIOUS)
+constexpr int PreviousCommandButtonPin = C8_BUTTON_PREVIOUS;
+constexpr int ConfirmCommandButtonPin = C8_BUTTON_CONFIRM;
+constexpr int NextCommandButtonPin = C8_BUTTON_NEXT;
+#else
 constexpr int NextCommandButtonPin = PA12;
 constexpr int PreviousCommandButtonPin = PA10;
 constexpr int ConfirmCommandButtonPin = PA11;
+#endif
 
 constexpr int AudioPwmPin = PA2;
 constexpr int AudioAmpEnablePin = PA4;

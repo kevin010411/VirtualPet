@@ -9,7 +9,7 @@
 
 namespace FrameDecoder
 {
-void showAssetDataError(Adafruit_ST7735 *tft, const char *resource)
+void showAssetDataError(Panel *tft, const char *resource)
 {
     if (tft == nullptr)
         return;
@@ -59,13 +59,21 @@ private:
 
 inline void fillRun(uint16_t *dst, unsigned count, uint16_t pixel)
 {
-    uint16_t *const limit = dst + count;
-    while (limit - dst >= 4)
+    // Two identical RGB565 pixels per word. memcpy also permits a halfword-aligned destination.
+    const uint32_t pair = uint32_t(pixel) * 0x10001U;
+    while (count >= 4)
     {
-        dst[0] = dst[1] = dst[2] = dst[3] = pixel;
+        memcpy(dst, &pair, sizeof(pair));
+        memcpy(dst + 2, &pair, sizeof(pair));
         dst += 4;
+        count -= 4;
     }
-    std::fill(dst, limit, pixel);
+    if (count >= 2)
+    {
+        memcpy(dst, &pair, sizeof(pair));
+        dst += 2;
+    }
+    if (count & 1U) *dst = pixel;
 }
 
 struct EncodedStream
@@ -262,7 +270,7 @@ bool rejectDataFrame(BundleReader &bundleReader,
 
 bool showDataFrame(BundleReader &bundleReader,
                    const AssetData::AssetFrameAddress &address,
-                   Adafruit_ST7735 *tft,
+                   Panel *tft,
                    uint8_t *readBuffer,
                    size_t readBufferSize,
                    uint16_t *lineBuffer,
@@ -355,6 +363,11 @@ bool showDataFrame(BundleReader &bundleReader,
     const bool frameFullyVisible = xmin >= 0 && ymin >= 0 &&
                                    xmin + outputWidth <= tft->width() && ymin + outputHeight <= tft->height();
     TftFrameWriteSession writeSession(tft, frameFullyVisible, xmin, ymin, outputWidth, outputHeight);
+    if (frameFullyVisible && !panelTransferOk(*tft))
+    {
+        frame.file.close();
+        return false;
+    }
     int rowsPerBatch = safeBatchLines;
     uint16_t *batchBuffer = lineBuffer;
 #if defined(STM32F103xB)
@@ -433,6 +446,11 @@ bool showDataFrame(BundleReader &bundleReader,
         if (!frameFullyVisible)
         {
             tft->drawRGBBitmap(xmin, ymin + outputRow, batchBuffer, outputWidth, actualLines);
+            if (!panelTransferOk(*tft))
+            {
+                frame.file.close();
+                return false;
+            }
             continue;
         }
         const size_t pixels = static_cast<size_t>(outputWidth) * actualLines;

@@ -1,13 +1,15 @@
 #include "platform/CalibratedST7735.h"
 
 CalibratedST7735::CalibratedST7735(SPIClass *spiClass, int8_t cs, int8_t dc, int8_t rst)
-    : Adafruit_ST7735(spiClass, cs, dc, rst)
+    : PanelDriver(spiClass, cs, dc, rst)
 {
 }
 
 void CalibratedST7735::setDisplayOffset(int8_t col, int8_t row)
 {
+#if !defined(C8_FIXED_PANEL) && !defined(PLATFORM_MCU_GD32F103CBT6)
     setColRowStart(col, row);
+#endif
     _xstart = col;
     _ystart = row;
 }
@@ -36,7 +38,7 @@ void CalibratedST7735::waitUntilWritable()
 void CalibratedST7735::startWrite()
 {
     waitUntilWritable();
-    Adafruit_ST7735::startWrite();
+    PanelDriver::startWrite();
 }
 
 void CalibratedST7735::beginStartup(unsigned long now)
@@ -115,11 +117,13 @@ void CalibratedST7735::sendPanelConfiguration()
     };
     displayInit(commands);
 
+#if !defined(C8_FIXED_PANEL) && !defined(PLATFORM_MCU_GD32F103CBT6)
     _width = ST7735_TFTWIDTH_128;
     _height = ST7735_TFTHEIGHT_160;
     rotation = 0;
     _colstart = 0;
     _rowstart = 0;
+#endif
     _xstart = 0;
     _ystart = 0;
 }

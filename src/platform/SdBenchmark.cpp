@@ -185,14 +185,14 @@ bool writeReport(SdFat &sd, const Result &result, uint32_t initUs, bool cleanupO
     return false;
 }
 
-void printMetric(Adafruit_ST7735 &display, const char *label, uint32_t value)
+void printMetric(Panel &display, const char *label, uint32_t value)
 {
     display.print(label);
     display.println(value);
 }
 }
 
-void runSdBenchmark(SdFat &sd, Adafruit_ST7735 &display, uint32_t initUs)
+void runSdBenchmark(SdFat &sd, Panel &display, uint32_t initUs)
 {
     display.setTextSize(1);
     display.setTextColor(ST77XX_WHITE, ST77XX_BLACK);

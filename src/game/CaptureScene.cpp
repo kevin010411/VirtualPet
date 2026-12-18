@@ -74,7 +74,7 @@ constexpr uint16_t captureScoreReturn[4][11] = {
     {0xffe0, 0x8020, 0x8020, 0x9f20, 0x9120, 0x9120, 0x9120, 0x9f20, 0x8020, 0x8020, 0xffe0},
 };
 
-void drawCaptureScoreLabel(Adafruit_ST7735 &screen, const uint16_t (&label)[4][11], int top)
+void drawCaptureScoreLabel(Panel &screen, const uint16_t (&label)[4][11], int top)
 {
     constexpr int left = (CaptureAssets::screenWidth - (4 * 12 - 1)) / 2;
     for (int glyph = 0; glyph < 4; ++glyph)

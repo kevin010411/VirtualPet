@@ -1,5 +1,33 @@
 # Profile 功能旗標
 
+## C8 板級設定
+
+C8 的完整設定由 Web 的 Profile Resolver 產生。這些選項只決定周邊的實作，保留各項功能的獨立旗標。
+
+- `C8_FIXED_PANEL` 使用固定直向 ST7735，透過同一個 `Panel` 介面提供文字、線段、裁切及圖像輸出。面板命令和啟動等待由 `CalibratedST7735` 管理。GD32 的 `PLATFORM_MCU_GD32F103CBT6` 也使用此面板，無需額外 C8 編譯腳本。一般 host 替身仍使用 Adafruit 介面。SPI2 每個發送、接收和忙碌旗標最多等待 4096 次，逾時放開 CS、重設 SPI2 並恢復控制暫存器。SD 卡使用的 SPI1 不受重設影響。
+- `HAL_EXTI_MODULE_DISABLED` 使用精簡 EXTI 路徑。C8 的三個按鍵預設 PA10、PA11、PA12。只需設定 `custom_c8_buttons`，建置腳本會從同一組腳位產生板級設定、EXTI 線號和 GPIO 遮罩。精簡路徑的 ButtonInput 建構子只接受冷卻時間。
+- `HAL_TIM_MODULE_DISABLED` 讓 C8 直接管理背光 TIM1、音訊 TIM2 和取樣 TIM4。TIM4 僅在淡出期間啟用更新中斷。
+- `PIO_FRAMEWORK_ARDUINO_SERIAL_DISABLED`、`NO_GLOBAL_SERIAL` 及 `ENABLE_ARDUINO_SERIAL=0` 同時關閉未接線的 UART 及函式庫的預設 Serial 介面。[建置腳本](../tools/c8_build.py) 排除使用 Serial 的 ST7796S 編譯單元。SD 計時和螢幕診斷仍由原開關控制。
+
+[雙功能容量與模擬驗證](c8-pair-verification.md)
+
+## C8 換板設定
+
+在 Web 匯出的 INI 內，將需要的選項加到實際的 `[env:project_58]` 區段（數字依專案而定）。不填時沿用 ST7735、TIM4 和 PA10／PA11／PA12。這些選項可獨立使用，重新匯出設定時須保留本機選項。
+
+```ini
+custom_c8_sample_timer = tim3
+custom_c8_buttons = PB10 PB11 PB1
+```
+
+- C8 固定使用直向 128×160 ST7735。舊測試設定請移除 `custom_c8_panel` 及 `custom_c8_drivers` 中的 `panel`。
+- 音訊取樣可選 `tim4` 或 `tim3`，依 [ST RM0008 第 13.3.7 節](https://www.st.com/resource/en/reference_manual/cd00171190.pdf#page=281) 分別配對 DMA1 通道 7 或 3。TIM3 模式不得同時開 SPI1 TX DMA。現有 SD 使用輪詢。背光仍用 TIM1，音訊輸出仍用 TIM2。未開音訊的專案不啟用取樣計時器。
+- 按鈕依序為上一項、確認、下一項，使用上拉和下降沿。可用 PA1、PA10～12、PB1、PB5～11。三個接腳的數字必須不同，避免共用 EXTI 線。換腳位前另確認 PCB 沒有接其他周邊。
+- 開發時可用 `custom_c8_drivers = buttons, timer` 選回 STM32duino 的 attachInterrupt 與 HardwareTimer。另有 `adc`（analogRead）、`serial`（恢復編譯支援，不會自動啟動 UART）。依需要單獨啟用。UART1 預設接腳與背光和按鍵重疊。這些選項不會修改 GD32 匯出檔。
+- 用 `python test/c8_build/test_drivers.py` 驗證選項。實際交付請用同一份功能配置先建置預設版，再建置換板版。完整 `firmware.bin` 必須小於 65,536 bytes 且不超過預設版的 108%。高用量配置未必容得下所有通用庫。不要藉由刪除遊戲功能來騰空間。
+
+## 功能與診斷開關
+
 `include/common/AppProfile.h` 是所有 `ENABLE_*` fallback 的唯一來源。
 14 個可選功能旗標預設 `0`；診斷開關 `ENABLE_DAILY_POST_PROCESSING` 預設 `1`。
 正式功能由 Web `backend/services/feature_sets/profile_resolver.py` 產生完整 ini 開啟，

@@ -14,7 +14,7 @@ constexpr int16_t kPanelHeight = 48;
 constexpr uint8_t kMaxVisibleChars = 20;
 } // namespace
 
-TftDebugDisplay::TftDebugDisplay(Adafruit_ST7735 *display)
+TftDebugDisplay::TftDebugDisplay(Panel *display)
     : tft(display)
 {
 }

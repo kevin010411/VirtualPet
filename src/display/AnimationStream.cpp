@@ -108,7 +108,7 @@ bool patchRow(StreamInput &reader, uint8_t *row, uint8_t lastColor)
 
 bool showStreamFrame(SdBaseFile &file, BundleReader &bundle, uint32_t directory,
                      uint16_t frameCount, const AssetData::AssetFrameAddress &address,
-                     Adafruit_ST7735 &tft, SPIClass *spi, AssetData::FrameReadBuffer &buffer, uint16_t *lines)
+                     Panel &tft, SPIClass *spi, AssetData::FrameReadBuffer &buffer, uint16_t *lines)
 {
 #if TFT_FRAME_TIMING_ENABLED
     const uint32_t started = micros();
@@ -143,6 +143,7 @@ bool showStreamFrame(SdBaseFile &file, BundleReader &bundle, uint32_t directory,
     constexpr unsigned shortRows = 2;
     constexpr unsigned longRows = kWorkingBatchLines - shortRows;
     TftFrameWriteSession window(&tft, true, 0, 0, width, height);
+    if (!panelTransferOk(tft)) return false;
     TftDmaTransfer dma(spi);
     if (!dma.active())
         return false;

@@ -1,0 +1,30 @@
+#pragma once
+
+// STM32F103 RM0008, DMA1 request mapping. Keep the update request,
+// interrupt vectors and flag masks together. TIM2 channel 3 outputs PWM.
+// TIM3_UP shares channel 3 with SPI1_TX. SD uses polled SPI1, never DMA.
+#if defined(C8_SAMPLE_TIM3)
+#define AUDIO_DMA_IRQ_HANDLER DMA1_Channel3_IRQHandler
+#define AUDIO_TIMER_IRQ_HANDLER TIM3_IRQHandler
+#define AUDIO_TIMER_CLOCK_ENABLE __HAL_RCC_TIM3_CLK_ENABLE
+#define AUDIO_DMA_IRQ DMA1_Channel3_IRQn
+#define AUDIO_TIMER_IRQ TIM3_IRQn
+#define AUDIO_DMA_CHANNEL DMA1_Channel3
+#define AUDIO_DMA_CLEAR DMA_IFCR_CGIF3
+#define AUDIO_DMA_ERROR DMA_ISR_TEIF3
+#define AUDIO_DMA_HALF DMA_ISR_HTIF3
+#define AUDIO_DMA_FULL DMA_ISR_TCIF3
+#define AUDIO_SAMPLE_TIMER TIM3
+#else
+#define AUDIO_DMA_IRQ_HANDLER DMA1_Channel7_IRQHandler
+#define AUDIO_TIMER_IRQ_HANDLER TIM4_IRQHandler
+#define AUDIO_TIMER_CLOCK_ENABLE __HAL_RCC_TIM4_CLK_ENABLE
+#define AUDIO_DMA_IRQ DMA1_Channel7_IRQn
+#define AUDIO_TIMER_IRQ TIM4_IRQn
+#define AUDIO_DMA_CHANNEL DMA1_Channel7
+#define AUDIO_DMA_CLEAR DMA_IFCR_CGIF7
+#define AUDIO_DMA_ERROR DMA_ISR_TEIF7
+#define AUDIO_DMA_HALF DMA_ISR_HTIF7
+#define AUDIO_DMA_FULL DMA_ISR_TCIF7
+#define AUDIO_SAMPLE_TIMER TIM4
+#endif

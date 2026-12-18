@@ -1,7 +1,7 @@
 #include "display/Renderer.h"
 
 #include <Arduino.h>
-#include <Adafruit_ST7735.h>
+#include "platform/Panel.h"
 #include <SdFat.h>
 #include <string.h>
 #if ENABLE_ASSET_ERROR_DETAIL
@@ -36,7 +36,7 @@ struct Renderer::AnimationState
 #endif
 };
 
-Renderer::Renderer(Adafruit_ST7735 *ref_tft, AssetResources &resourcesRef, SPIClass *pixelSpi)
+Renderer::Renderer(Panel *ref_tft, AssetResources &resourcesRef, SPIClass *pixelSpi)
     : tft(ref_tft), resources(resourcesRef), pixelSpi(pixelSpi), state(new AnimationState)
 #if ENABLE_STARTUP_ERROR_DETAIL || ENABLE_ASSET_ERROR_DETAIL || ENABLE_SAVE_STATUS_DISPLAY
       , debug(ref_tft)
@@ -355,8 +355,9 @@ bool Renderer::writePixelBand(uint8_t top, uint8_t width, uint8_t rows)
     uint16_t *pixels = pixelWorkspace();
     tft->startWrite();
     tft->setAddrWindow(0, top, width, rows);
-    bool sent = true;
+    bool sent = panelTransferOk(*tft);
 #if defined(STM32F103xB)
+    if (sent)
     {
         TftDmaTransfer dma(pixelSpi);
         if (dma.active())
@@ -371,5 +372,5 @@ bool Renderer::writePixelBand(uint8_t top, uint8_t width, uint8_t rows)
     tft->writePixels(pixels, width * rows);
 #endif
     tft->endWrite();
-    return sent;
+    return sent && panelTransferOk(*tft);
 }
