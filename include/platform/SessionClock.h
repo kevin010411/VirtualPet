@@ -13,15 +13,14 @@ public:
             started = true;
             awakeAnchor = nowMs;
         }
-        if (rtcReady)
+        const bool sameEpoch = haveRtc && epoch == rtcEpoch;
+        const uint32_t elapsedRtc = rtcSeconds - lastRtc;
+        // A transient backward sample must not become the next RTC anchor.
+        // Use awake time until the same counter catches up or is rebuilt.
+        if (rtcReady && (!sameEpoch || elapsedRtc < 0x80000000UL))
         {
-            if (haveRtc && epoch == rtcEpoch)
-            {
-                const uint32_t elapsed = rtcSeconds - lastRtc;
-                // Reject a backward jump; a counter rebuild is identified by epoch.
-                if (elapsed < 0x80000000UL && elapsed > countedAwake)
-                    seconds += elapsed - countedAwake;
-            }
+            if (sameEpoch && elapsedRtc > countedAwake)
+                seconds += elapsedRtc - countedAwake;
             lastRtc = rtcSeconds;
             rtcEpoch = epoch;
             haveRtc = true;

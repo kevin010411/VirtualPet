@@ -76,5 +76,24 @@ int runFaultScenarios()
         assert(data.resourceShows == shown+2);
     }
     puts("[PASS] periodic and batch writes recovered and reported a subsequent failure");
+    {
+        EventFixture run;
+        run.data.events = {};
+        SessionClock session;
+        assert(run.game.setup_game());
+        run.game.synchronizeTime(session.update(0, true, 1000, 1));
+        run.game.synchronizeTime(session.update(100, true, 900, 1));
+        for (int i = 0; i < 60; ++i)
+        {
+            run.game.synchronizeTime(session.update(1000, true, 1001, 1));
+            if (!run.game.hasPendingTime()) break;
+        }
+        const auto days = run.pet.stageDays();
+        const auto disk = run.data.savedPet.stageDays();
+        const bool ok = !days && !disk && !run.game.hasPendingTime();
+        printf("[%s] 1 s including transient RTC rollback: game day=%u, saved day=%u, warnings=%d\n",
+               ok ? "PASS" : "FAIL", unsigned(days), unsigned(disk), run.data.resourceShows);
+        if (!ok) ++failures;
+    }
     return failures ? 1 : 0;
 }

@@ -3832,6 +3832,7 @@ void testInstructionLifecycle()
 #endif
 
 #if ENABLE_EVENT_LINKS
+#include "platform/SessionClock.h"
 void Renderer::showRoundComplete() {}
 
 namespace

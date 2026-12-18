@@ -13,6 +13,7 @@ STORAGE = [
 CASES = {
     "storage": STORAGE,
     "shop-storage": ["-DENABLE_SHOP=1", *STORAGE],
+    "timing": ["test/fault_injection/timing.cpp"],
     "panel": ["-DC8_FIXED_PANEL", "-Itest/fixed_panel",
               "test/fault_injection/panel.cpp", "src/platform/FixedPanel.cpp"],
     "game": None,
