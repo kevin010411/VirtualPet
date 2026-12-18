@@ -126,25 +126,18 @@ Slot readStateSlot(SdFat *sd, const char *path, PersistedPetState &state)
 }
 
 #if ENABLE_READ_ONLY_SAVE_RECOVERY
-bool removeStateSlot(SdFat *sd, const char *path)
+bool clearReadOnly(SdFat *sd, const char *path)
 {
-    if (sd == nullptr || !sd->exists(path))
-        return true;
-    if (sd->remove(path))
-        return true;
-
-    // A corrupt save copied from another host can retain the FAT read-only
-    // attribute. It is app-owned state, so clear that attribute before the
-    // retry instead of permanently preventing a fresh pet from starting.
+    // An unrelated open failure must never delete a previously valid backup.
     SdBaseFile stale;
     if (!stale.open(sd, path, O_RDONLY))
         return false;
     const int attributes = stale.attrib();
-    const bool madeWritable = attributes >= 0 &&
+    const bool madeWritable = attributes >= 0 && (attributes & FS_ATTRIB_READ_ONLY) &&
                               stale.attrib(static_cast<uint8_t>(
                                   attributes & ~FS_ATTRIB_READ_ONLY));
     stale.close();
-    return madeWritable && sd->remove(path);
+    return madeWritable;
 }
 #endif
 
@@ -154,8 +147,7 @@ bool writeStateSlot(SdFat *sd, const char *path, const PersistedPetState &state)
     if (!f.open(sd, path, O_WRONLY | O_CREAT))
     {
 #if ENABLE_READ_ONLY_SAVE_RECOVERY
-        if (!sd->exists(path) || !removeStateSlot(sd, path) ||
-            !f.open(sd, path, O_WRONLY | O_CREAT | O_TRUNC))
+        if (!clearReadOnly(sd, path) || !f.open(sd, path, O_WRONLY | O_CREAT))
             return false;
 #else
         return false;
@@ -172,7 +164,9 @@ bool writeStateSlot(SdFat *sd, const char *path, const PersistedPetState &state)
     }
     const size_t written = f.write(reinterpret_cast<const uint8_t *>(&state), sizeof(state));
     const bool synced = written == sizeof(state) && f.sync();
+    const bool empty = f.fileSize() == 0;
     f.close();
+    if (!synced && (written || empty)) sd->remove(path);
     return synced;
 }
 } // namespace
@@ -192,14 +186,7 @@ bool PetStorage::save(const Pet &pet)
     state.crc32 = Integrity::crc32(reinterpret_cast<const uint8_t *>(&state), currentFormat.crcOffset);
 
     const char *path = writeSlotA ? kStateSlotAPath : kStateSlotBPath;
-    if (!writeStateSlot(sd, path, state))
-    {
-        // A complete buffered write followed by failed sync must not become a
-        // valid newer commit on the next boot. The other slot is the last
-        // successful transaction; remove only this attempted candidate.
-        sd->remove(path);
-        return false;
-    }
+    if (!writeStateSlot(sd, path, state)) return false;
 
     ++nextSequence;
     writeSlotA = !writeSlotA;

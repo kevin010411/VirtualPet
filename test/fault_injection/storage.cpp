@@ -159,5 +159,26 @@ int main()
             assert(sd.exists(A) && sd.exists(B));
         }
     puts("[PASS] 9 paired read failure combinations");
+    {
+        SdFat sd;
+        seed(sd, A, old);
+        seed(sd, B, latest);
+        Pet pet;
+        PetStorage writer(&sd);
+        assert(writer.load(pet, schema) && pet.stageDays() == 37);
+        // An open failure occurs before any bytes of the inactive slot change.
+        sd.failOpen(0x11, 0x22);
+        pet.setStageDays(38);
+        assert(!writer.save(pet) && writer.lastSaveSlot() == 'A');
+        sd.clearCardError();
+        Pet normal;
+        assert(PetStorage(&sd).load(normal, schema) && normal.stageDays() == 37);
+        sd.corrupt(B);
+        Pet fallback;
+        const bool ok = PetStorage(&sd).load(fallback, schema) && fallback.stageDays() == 36;
+        printf("[%s] failed open A, A exists=%d, intact B day=37, fallback after B damage=%s\n",
+               ok ? "PASS" : "FAIL", int(sd.exists(A)), ok ? "day 36" : "unavailable");
+        failures += !ok;
+    }
     return failures ? 1 : 0;
 }
