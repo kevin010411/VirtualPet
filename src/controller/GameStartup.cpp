@@ -59,7 +59,9 @@ bool Game::finish_setup_game(void (*backgroundReady)())
     {
         enterFatalState();
         const char *resource = "startup";
-        if (runtimeFailed)
+        if (preparationState == PetSession::State::RestoredAppearanceFailed)
+            resource = "saved outfit";
+        else if (runtimeFailed)
             resource = "runtime.bin";
         else if (preparationState == PetSession::State::PetStateFailed)
             resource = "pet state";

@@ -3,6 +3,36 @@
 int runFaultScenarios()
 {
     int failures = 0;
+    std::string labels[4];
+    const char *cases[] = {"read save", "write first save", "preview outfit", "runtime"};
+    for (int i = 0; i < 4; ++i)
+    {
+        EventFixture f;
+        auto &d = f.data;
+        d.events = {};
+        d.readFailed = i == 0;
+        d.saveSucceeds = i != 1;
+        d.initialLoadSucceeds = i != 3;
+        if (i == 2)
+        {
+            d.hasSave = true;
+            d.savedPet.setDefaultState(123);
+            assert(d.savedPet.setSpeciesSlot(2));
+            assert(d.savedPet.setOutfitSlot(1));
+            d.previewSucceeds = false;
+        }
+        assert(!f.game.setup_game());
+        assert(!f.game.isReady() && d.resourceShows > 0);
+        if (i == 0 || i == 2 || i == 3) assert(d.saves == 0);
+        labels[i] = d.lastShownResource;
+        printf("[TRACE] %-17s stopped, save attempts=%d, resource='%s'\n",
+               cases[i], d.saves, labels[i].c_str());
+        if (labels[i].empty()) ++failures;
+        if (i == 2) assert(labels[i] == "saved outfit");
+        for (int j = 0; j < i; ++j)
+            if (labels[i] == labels[j]) ++failures;
+    }
+    printf("[%s] distinct, nonempty hints for four injected faults\n", failures ? "FAIL" : "PASS");
     {
         EventFixture idle;
         idle.data.events = {};
