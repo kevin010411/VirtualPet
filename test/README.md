@@ -1,5 +1,7 @@
 # 韌體 host 測試
 
+[統一驗證入口](../docs/verification.md)可自動選測、產生常用 Web fixture 並輸出 JSON。
+
 使用 PowerShell 7 和可從 PATH 執行的 Windows MinGW-w64 `g++`（C++17）。測試在
 韌體根目錄的 `.pio/` 產生並執行 Windows 測試程式。同一 checkout 的 runner 共用輸出路徑，請依序執行。
 執行結束後會列出通過與失敗案例。任一失敗都會傳回非零退出碼。
@@ -15,6 +17,9 @@ Web 的 `scripts/preflight.ps1 -BackendOnly`。
 .\test\run_host_tests.ps1 -Case startup -RunnerOptions @{ EvolutionOnly = $true }
 .\test\run_host_tests.ps1 -Case shop -RunnerOptions @{ FixtureRoot = '../path/to/shop/list/card' }
 ```
+
+`fixed-panel` 核對 C8 與 GD32 共用的 SPI 命令、視窗邊界、裁切、文字換行、斜線和喚醒命令，並模擬 TXE、RXNE 和 BSY 卡住後再次傳輸。
+`event-recovery` 使用記憶體內的事件表，覆蓋開機動作寫入失敗及重開、選項阻擋補算、先處理完成分支再換日，以及低電量啟動後選物種。
 
 `-Core` 執行不需要 Web fixture 的案例，涵蓋啟動、寵物規則、數值事件規則、交易、存檔、SD 和電源。
 用 `-Case` 單獨驗證需讀取 Web 匯出資料的功能。兩款 MCU 的 Flash 門檻使用[容量驗收](../docs/development-workflow.md#驗證與尺寸)。

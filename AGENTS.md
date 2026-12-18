@@ -5,6 +5,13 @@ pet persistence, animation audio, SD loading, or firmware profiles, follow the
 [Web–firmware contract entry](docs/README.md#跨端規格). Keep shared contracts in
 the Web repository and firmware implementation notes in this repository.
 
+For C8 estimates, first consult [single-feature costs](docs/c8-feature-costs.md) and
+[exact pair sizes](docs/c8-pair-sizes.csv). Reuse measurements for planning unless
+architecture, flags, capacities or toolchain have materially changed. Validate close
+calls and release builds with the actual profile.
+
+For firmware changes, preview scoped checks with `./tools/verify.ps1 -Changed -Plan`.
+See the [verification entry](docs/verification.md) for capacity, contracts and Renode.
 For local builds and verification, use the [development workflow](docs/development-workflow.md)
 and [host test index](test/README.md).
 

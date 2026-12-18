@@ -1,8 +1,10 @@
 [CmdletBinding(DefaultParameterSetName = 'Run')]
 param(
+    [Parameter(Mandatory, ParameterSetName = 'Inventory')][switch]$Inventory,
     [Parameter(Mandatory, ParameterSetName = 'List')][switch]$List,
     [Parameter(Mandatory, ParameterSetName = 'Core')][switch]$Core,
     [Parameter(Mandatory, ParameterSetName = 'Run')][string[]]$Case,
+    [Parameter(ParameterSetName = 'Run')][string]$OptionsJson,
     [Parameter(ParameterSetName = 'Run')][hashtable]$RunnerOptions = @{}
 )
 
@@ -11,6 +13,7 @@ $ErrorActionPreference = 'Stop'
 
 $cases = [ordered]@{
     'animation' = 'animation_scene_playback'
+    'fixed-panel' = 'fixed_panel'
     'bundle-reader' = 'bundle_reader_on_access'
     'button-input' = 'button_cheat_input'
     'collection' = 'collection_catalog'
@@ -26,6 +29,7 @@ $cases = [ordered]@{
     'runtime-table' = 'runtime_table_behavior'
     'sequence-audio' = 'sequence_audio'
     'startup' = 'game_startup'
+    'event-recovery' = 'game_startup'
     'startup-error-rendering' = 'renderer_startup_error'
     'stat-event-rules' = 'pet_stat_events'
     'storage-sd' = 'pet_storage_sd_instance'
@@ -44,10 +48,15 @@ foreach ($name in $integrationModes.Keys) {
     $cases[$name] = 'collection_catalog'
 }
 $coreCases = @(
-    'pet-behavior', 'pet-persistence', 'stat-event-rules', 'startup', 'runtime-contract',
+    'pet-behavior', 'pet-persistence', 'stat-event-rules', 'startup', 'event-recovery', 'runtime-contract',
     'transactions', 'random', 'button-input', 'rtc-clock', 'rtc-power', 'storage-sd',
-    'bundle-reader', 'startup-error-rendering'
+    'bundle-reader', 'startup-error-rendering', 'fixed-panel'
 )
+
+if ($Inventory) {
+    @{ core = $coreCases; cases = $cases } | ConvertTo-Json -Compress
+    return
+}
 
 if ($List) {
     foreach ($name in $cases.Keys) {
@@ -64,6 +73,7 @@ if ($List) {
 }
 
 if ($Core) { $Case = $coreCases }
+if ($OptionsJson) { $RunnerOptions = ConvertFrom-Json -AsHashtable -InputObject $OptionsJson }
 foreach ($name in $Case) {
     if (-not $cases.Contains($name)) {
         throw "Unknown host case '$name'. Run test/run_host_tests.ps1 -List."
@@ -80,6 +90,10 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $collectionFixture = Join-Path $repoRoot '../../web/tests/fixtures/collection_catalog_v10/valid'
 function Get-CaseOptions($name) {
     $options = $RunnerOptions.Clone()
+    if ($name -eq 'event-recovery') {
+        $options.EventLinks = $true
+        $options.EnableAppearanceSelection = $true
+    }
     foreach ($flag in $integrationModes[$name]) {
         if ($options.ContainsKey($flag)) {
             throw "Case '$name' already selects -$flag."

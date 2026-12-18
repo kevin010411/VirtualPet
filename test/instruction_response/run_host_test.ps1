@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$FixtureRoot, [string]$UnusedFixtureRoot, [ValidateSet('valid', 'minimum', 'weighted', 'effects', 'hard', 'nogo', 'maximum', 'mixed', 'training-modes')][string]$FixtureKind = 'valid')
+param([string]$FixtureRoot, [string]$UnusedFixtureRoot, [ValidateSet('valid', 'standalone', 'minimum', 'weighted', 'effects', 'hard', 'nogo', 'maximum', 'mixed', 'training-modes')][string]$FixtureKind = 'valid')
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '../device_fixtures.ps1')
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
