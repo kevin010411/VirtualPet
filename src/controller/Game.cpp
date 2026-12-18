@@ -28,17 +28,25 @@ Game::Game(Pet &petRef, PetStorage &petStorageRef, Renderer &rendererRef, AssetR
                , renderer.debugDisplay()
 #endif
       ),
-      animations(std::make_unique<AnimationController>(renderer, resources)),
-      petBehaviorRuntime(std::make_unique<PetBehaviorRuntime>(runtime.behavior, pet, *animations, resources
+      animations(renderer, resources),
+      petBehaviorRuntime(runtime.behavior, pet, animations, resources
 #if ENABLE_COLLECTION_GAME_EVENTS
-                                                            , runtime.table
+                         , runtime.table
 #endif
-                                                            )),
+                         ),
       petSession(pet, petSaves, petStorageRef, resources, appearanceLoader, *this),
-      commands(std::make_unique<CommandController>()),
-      layout(std::make_unique<LayoutRenderer>(renderer, resources, *commands))
+      layout(renderer, resources, commands)
 #if ENABLE_PROJECT_MENUS
       , projectMenu(renderer, resources, runtime.table.assetManifest)
+#endif
+#if ENABLE_COLLECTION_CATALOG
+      , collectionCatalog(pet, renderer, resources, runtime.table)
+#endif
+#if ENABLE_APPEARANCE_SELECTION
+      , appearanceSelection(renderer, appearanceLoader, layout)
+#endif
+#if ENABLE_GUESS_GAME || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
+      , games()
 #endif
 #if ENABLE_SHOP
       , shop(pet, petSaves, petSession, renderer, resources, runtime.behavior
@@ -47,21 +55,8 @@ Game::Game(Pet &petRef, PetStorage &petStorageRef, Renderer &rendererRef, AssetR
 #endif
              )
 #endif
-#if ENABLE_COLLECTION_CATALOG
-      , collectionCatalog(std::make_unique<CollectionCatalog>(pet, renderer, resources, runtime.table))
-#endif
-#if ENABLE_APPEARANCE_SELECTION
-      ,
-      appearanceSelection(std::make_unique<AppearanceSelectionController>(renderer, appearanceLoader, *layout))
-#endif
-#if ENABLE_GUESS_GAME || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
-      , games(std::make_unique<Minigames>())
-#endif
 {
 }
-
-Game::~Game()
-    = default;
 
 void Game::loop_game(bool confirmPending)
 {
@@ -89,35 +84,33 @@ void Game::loop_game(bool confirmPending)
     if (updateExclusiveForeground()) return;
 #if ENABLE_EVENT_LINKS
     if (runtime.statEvents.linkCount && flow.is(AppStage::Command) && !isRoundComplete()
-        && !animations->hasFinitePlayback() && !playingCommittedEvolution)
+        && !animations.hasFinitePlayback() && !playingCommittedEvolution)
     {
         if (pet.progress().options)
         {
             if (!showOption()) enterRuntimeFatal();
             return;
         }
-        if (startupSequenceActive && !pet.progress().dayDue)
+        if (pet.startupActionStarted() && pet.startupCursor() < runtime.statEvents.startupFollowing &&
+            !pet.progress().dayDue)
         {
             uint8_t action;
             if (!readStartupAction(resources.sdCard(), runtime.statEvents, pet.startupCursor(), action))
                 enterRuntimeFatal();
             else
-            {
-                pet.advanceStartupCursor();
-                runStartupStep(action);
-            }
+                runStartupStep(action, false);
             return;
         }
         if (pet.progress().dayDue || !pet.progress().entered)
         {
-            if (!(pet.progress().dayDue ? petBehaviorRuntime->advancePetDay() :
-                  settleStatMutation(pet.statSnapshot(), kEnterPhase, false))) enterRuntimeFatal();
+            if (!(pet.progress().dayDue ? petBehaviorRuntime.advancePetDay() :
+                  settleStatMutation({pet.statSnapshot(), kEnterPhase, false}))) enterRuntimeFatal();
             return;
         }
     }
 #endif
 
-    if (cheatEvolutionPending && !animations->isBusy() && flow.is(AppStage::Command))
+    if (cheatEvolutionPending && !animations.isBusy() && flow.is(AppStage::Command))
     {
         cheatEvolutionPending = false;
         handleEvolution();
@@ -126,7 +119,7 @@ void Game::loop_game(bool confirmPending)
     }
 
     const unsigned long now = millis();
-    if (flow.is(AppStage::Startup) && !animations->isBusy())
+    if (flow.is(AppStage::Startup) && !animations.isBusy())
     {
         finishStartup();
         if (!initialized) return;
@@ -141,17 +134,17 @@ void Game::loop_game(bool confirmPending)
         if (flow.is(AppStage::Guess))
         {
             updateGuess();
-            active = games->guess.phase != GuessPhase::Finished;
+            active = games.guess.phase != GuessPhase::Finished;
         }
 #endif
 #if ENABLE_COMMAND_PREDICT
-        if (flow.is(AppStage::Predict)) active = animations->isBusy();
+        if (flow.is(AppStage::Predict)) active = animations.isBusy();
 #endif
 #if ENABLE_CAPTURE_GAME
-        if (flow.is(AppStage::Capture)) games->capture.update(confirmPending);
+        if (flow.is(AppStage::Capture)) games.capture.update(confirmPending);
 #endif
 #if ENABLE_INSTRUCTION_RESPONSE
-        if (flow.is(AppStage::Instruction)) games->instruction.updateScreen(renderer, resources, runtime);
+        if (flow.is(AppStage::Instruction)) games.instruction.updateScreen(renderer, resources, runtime);
 #endif
         cheatEvolutionPending |= pet.stageDays() != previousDays;
 #if ENABLE_CAPTURE_GAME
@@ -160,11 +153,11 @@ void Game::loop_game(bool confirmPending)
 #if ENABLE_INSTRUCTION_RESPONSE
         uint32_t instructionMask = 0;
         uint8_t instructionCount = 0;
-        if (flow.is(AppStage::Instruction) && games->instruction.consumeCompletion(instructionMask, instructionCount))
+        if (flow.is(AppStage::Instruction) && games.instruction.consumeCompletion(instructionMask, instructionCount))
         {
             const uint32_t previousDays = pet.stageDays();
             // Consume before commit/save: a failed disk write must never replay arithmetic.
-            if (!petBehaviorRuntime->applyInstructionResults(runtime.instruction, instructionMask, instructionCount, games->instruction.trainingMode()))
+            if (!petBehaviorRuntime.applyInstructionResults(runtime.instruction, instructionMask, instructionCount, games.instruction.trainingMode()))
                 renderer.showResourceError("pet state");
             else
             {
@@ -184,8 +177,8 @@ void Game::loop_game(bool confirmPending)
             if (!petSession.refreshUnlockState(false))
                 renderer.showResourceError();
             enterCommand();
-            layout->begin();
-            animations->requestFullRedraw();
+            layout.begin();
+            animations.requestFullRedraw();
             dirtySelect = true;
             synchronizePlaybackClock();
         }
@@ -201,7 +194,7 @@ bool Game::continuePendingAction()
         return false;
 
     uint8_t species = 0, outfit = 0;
-    const auto progress = petBehaviorRuntime->continuePendingAction(species, outfit);
+    const auto progress = petBehaviorRuntime.continuePendingAction(species, outfit);
     if (progress == PendingActionProgress::Playing)
     {
         if (tickPlayback(millis()).result == PlaybackResult::PlaybackFailed)
@@ -220,7 +213,7 @@ bool Game::continuePendingAction()
         {
             const uint8_t pendingOutcome = pet.pendingActionOutcome();
             pet.setPendingActionOutcome(UINT8_MAX);
-            if (petSaves.saveCollectionProgress(true, true) != PetSaveResult::Persisted)
+            if (!petSaves.saveNow())
             {
                 pet.setPendingActionOutcome(pendingOutcome);
                 enterRuntimeFatal();
@@ -248,7 +241,7 @@ bool Game::continuePendingAction()
             return true;
         }
         cheatEvolutionPending = false;
-        commands->resetSelection();
+        commands.resetSelection();
         refreshBaseAnimation();
     }
     requestFullRedraw();
@@ -280,24 +273,24 @@ bool Game::activateLoadedAppearance()
     if (!shop.configure(runtime.shopEnabled, runtime.table.assetManifest.bundleId)) return false;
 #endif
     appearanceLoader.configureRuntimeContract(runtime.table.assetManifest, runtime.behavior);
-    animations->configureRuntimeContract(runtime.playback);
+    animations.configureRuntimeContract(runtime.playback);
     petSaves.configureRuntimeContract(runtime.table);
-    petBehaviorRuntime->setPersistence([](void *context, bool settleActionEffects) {
+    petBehaviorRuntime.setPersistence([](void *context, bool settleActionEffects) {
         return static_cast<Game *>(context)->persistPetMutation(settleActionEffects);
     }, this);
 #if ENABLE_STAT_EVENTS
     if (statEventsActive())
     {
-        petBehaviorRuntime->setStatEventSettlement([](void *context, const PetStatSnapshot &after, uint8_t actionSlot, bool daily) {
-            return static_cast<Game *>(context)->settleStatMutation(after, actionSlot, daily);
+        petBehaviorRuntime.setStatEventSettlement([](void *context, const StatMutation &mutation) {
+            return static_cast<Game *>(context)->settleStatMutation(mutation);
         });
     }
     else
-        petBehaviorRuntime->setStatEventSettlement(nullptr);
+        petBehaviorRuntime.setStatEventSettlement(nullptr);
 #endif
-    commands->configure(runtime.buttons, runtime.layout);
+    commands.configure(runtime.buttons, runtime.layout);
     activeIdleButtonsOffset = 0;
-    layout->configureRuntimeContract(runtime.layout, runtime.behavior, runtime.table.assetManifest.bundleId);
+    layout.configureRuntimeContract(runtime.layout, runtime.behavior, runtime.table.assetManifest.bundleId);
     return true;
 }
 
@@ -319,24 +312,13 @@ AppearanceChangeResult Game::enterSpecies(uint8_t species, uint8_t outfit)
 
 bool Game::saveNow()
 {
-    return initialized && petSaves.requestSave() != PetSaveResult::Failed;
-}
-
-bool Game::startStartupAnimation()
-{
-    if (isRoundComplete()) return false;
-    if (pet.isDead()) return false;
-    if (!initialized)
-        return false;
-    if (flow.is(AppStage::Battery) || flow.is(AppStage::FatalError)) return false;
-    cancelForeground();
-    return beginStartupAnimation();
+    return initialized && petSaves.saveNow();
 }
 
 bool Game::audioActive() const
 {
 #if ENABLE_SEQUENCE_AUDIO
-    return animations->audioActive();
+    return animations.audioActive();
 #else
     return false;
 #endif
@@ -354,7 +336,7 @@ bool Game::isCollectionCatalogActive() const
 bool Game::persistPetMutation(bool resolveUnlocks)
 {
     if (resolveUnlocks && !pet.isDead() && !petSession.resolveOutfitUnlocks(false)) return false;
-    if (petSaves.saveCollectionProgress(true, true) != PetSaveResult::Persisted) return false;
+    if (!petSaves.saveNow()) return false;
 #if ENABLE_COLLECTION_CATALOG
     collectionSavePending = false;
 #endif
@@ -383,7 +365,7 @@ bool Game::finishCollectionSave(PetSaveResult result)
 
 void Game::refreshBaseAnimation(bool preparingStartup)
 {
-    animations->setBaseAnimation(petBehaviorRuntime->baseAnimation());
+    animations.setBaseAnimation(petBehaviorRuntime.baseAnimation());
     if (petSession.state() != PetSession::State::Ready || flow.is(AppStage::FatalError) || pet.isDead())
         return;
     const uint8_t state = runtime.behavior.stateFor(pet.statSnapshot());
@@ -398,9 +380,9 @@ void Game::refreshBaseAnimation(bool preparingStartup)
         else enterRuntimeFatal();
         return;
     }
-    commands->configure(offset ? idleButtons : runtime.buttons, runtime.layout);
-    if (!commands->isSlotVisible(commands->selectedSlot()))
-        commands->resetSelection();
+    commands.configure(offset ? idleButtons : runtime.buttons, runtime.layout);
+    if (!commands.isSlotVisible(commands.selectedSlot()))
+        commands.resetSelection();
     activeIdleButtonsOffset = offset;
     requestFullRedraw();
 }
@@ -433,10 +415,10 @@ bool Game::setStageDaysForCheat(uint32_t value)
 
 PlaybackTickResult Game::tickPlayback(unsigned long now, void (*clearPanel)())
 {
-    layout->setCommandsVisible(!pet.isDead());
-    const bool repaintLayout = animations->takeFullRedrawRequest();
-    if (repaintLayout) layout->begin();
-    animations->preparePlayback(now);
+    layout.setCommandsVisible(!pet.isDead());
+    const bool repaintLayout = animations.takeFullRedrawRequest();
+    if (repaintLayout) layout.begin();
+    animations.preparePlayback(now);
     if (clearPanel)
     {
         uint8_t layoutId = 0;
@@ -448,12 +430,12 @@ PlaybackTickResult Game::tickPlayback(unsigned long now, void (*clearPanel)())
             clearPanel = nullptr;
         }
     }
-    if (!layout->syncPlayback(pet.statSnapshot()))
+    if (!layout.syncPlayback(pet.statSnapshot()))
     {
         if (clearPanel) clearPanel(); // A partial SD read can leave stale pixels.
-        return {PlaybackResult::PlaybackFailed, animations->currentPlaybackRole()};
+        return {PlaybackResult::PlaybackFailed, animations.currentPlaybackRole()};
     }
-    return animations->tick(now);
+    return animations.tick(now);
 }
 
 bool Game::completePlaybackTick(const PlaybackTickResult &playbackResult)
@@ -469,7 +451,7 @@ bool Game::completePlaybackTick(const PlaybackTickResult &playbackResult)
 #if ENABLE_STAT_EVENTS
     if (playingCommittedEvolution)
     {
-        if (!animations->hasFinitePlayback())
+        if (!animations.hasFinitePlayback())
         {
             playingCommittedEvolution = false;
             flow.resume(AppOverlay::Evolution);
@@ -520,12 +502,11 @@ void Game::synchronizeTime(uint32_t rtcSeconds)
     latestRtcSeconds = rtcSeconds;
     if (!initialized) return;
     if (enterDeathIfNeeded()) return;
-    if (pet.pendingActionOutcome() != UINT8_MAX)
+    if (pet.pendingActionOutcome() != UINT8_MAX || isRoundComplete() || hasQueuedStatEvents())
     {
         petClock.pause(rtcSeconds);
         return;
     }
-    if (isRoundComplete() || hasQueuedStatEvents()) return;
     if (resources.firstAssetDataError() != AssetData::BundleError::None)
     {
         enterRuntimeFatal();
@@ -539,24 +520,18 @@ void Game::synchronizeTime(uint32_t rtcSeconds)
     if (runtime.behavior.manualDays)
     {
         petClock.reset(rtcSeconds);
-        catchUpPrimed = false;
         return;
     }
     if (!flow.allowsPetTime()
 #if ENABLE_APPEARANCE_SELECTION
-        || appearanceSelection->selectingStartupSpecies()
+        || appearanceSelection.selectingStartupSpecies()
 #endif
     )
     {
-        clockStarted = false;
+        petClock.stop();
         return;
     }
-    if (!clockStarted)
-    {
-        petClock.reset(rtcSeconds);
-        clockStarted = true;
-        catchUpPrimed = false;
-    }
+    petClock.startIfNeeded(rtcSeconds);
     synchronizePlaybackClock();
     petClock.observe(rtcSeconds);
     if (petClock.due() > 1) petSaves.beginBatch();
@@ -565,16 +540,13 @@ void Game::synchronizeTime(uint32_t rtcSeconds)
         // One event boundary per loop keeps playback and voltage sampling live.
         const uint32_t consumedDays = settlePetDays(petClock.due());
         if (pet.isDead()) return;
-        if (consumedDays != 0) petClock.consume(consumedDays);
-        catchUpPrimed = consumedDays != 0;
+        petClock.consume(consumedDays);
         if (hasQueuedStatEvents() || isRoundComplete())
             petClock.pause(rtcSeconds);
     }
     // Time spent draining the snapshot must precede new input too.
-    if (initialized && !petClock.pending()) petClock.observe(rtcSeconds);
-    if (initialized && !petClock.pending())
+    if (initialized && petClock.caughtUp(rtcSeconds))
     {
-        catchUpPrimed = false;
         // Periodic write failures retain their existing retry cadence.
         (void)petSaves.endBatch();
     }
@@ -585,21 +557,21 @@ uint32_t Game::settlePetDays(uint32_t dueDays)
     if (enterDeathIfNeeded()) return 0;
     const EvolutionResult progress = updateEvolution(PlaybackResult::Accepted);
     handleEvolutionResult(progress);
-    if (progress != EvolutionResult::NoChange || animations->isBusy()) return 0;
+    if (progress != EvolutionResult::NoChange || animations.isBusy()) return 0;
 
     uint32_t days = 1;
     // Settle already-matching unlock/acquisition predicates on the first
     // day before skipping a stable interval (which may end in death).
-    if (!runtime.behavior.manualDays && runtime.behavior.dayResetCount == 0 && catchUpPrimed && dueDays > 1 &&
+    if (!runtime.behavior.manualDays && runtime.behavior.dayResetCount == 0 && petClock.canSkipDays() && dueDays > 1 &&
 #if ENABLE_STAT_EVENTS
         !statEventsActive() &&
 #endif
-        !petBehaviorRuntime->catchUpDays(appearanceLoader, dueDays, days))
+        !petBehaviorRuntime.catchUpDays(appearanceLoader, dueDays, days))
     {
         enterRuntimeFatal();
         return 0;
     }
-    if (!petBehaviorRuntime->advancePetDay(days))
+    if (!petBehaviorRuntime.advancePetDay(days))
     {
         renderer.showResourceError("pet state");
         if (statEventsActive()) return 0;
@@ -631,7 +603,7 @@ void Game::handleEvolutionResult(EvolutionResult result)
     if (result != EvolutionResult::NoChange && flow.is(AppStage::Appearance))
     {
         // Both animated and immediate Evolution invalidate the old-species options.
-        appearanceSelection->exit();
+        appearanceSelection.exit();
         enterCommand();
     }
 #endif
@@ -659,121 +631,6 @@ void Game::enterRuntimeFatal()
     renderer.showResourceError();
 }
 
-bool Game::beginStartupAnimation()
-{
-#if ENABLE_STARTUP_ANIMATION
-    const bool hasIntro = animations->hasAnimation(FirmwarePlaybackRole::StartIntro);
-    const bool hasSpeciesStart = animations->hasAnimation(FirmwarePlaybackRole::Start)
-#if ENABLE_APPEARANCE_SELECTION
-        && (!runtime.startupSpeciesCount || pet.isFirstLaunchComplete())
-#endif
-        ;
-    const bool needsFirstStart = ENABLE_FIRST_START_ANIMATION && !pet.isFirstStartCompleted();
-    const bool hasFirstStart = animations->hasAnimation(FirmwarePlaybackRole::FirstStart);
-    if (needsFirstStart && !hasFirstStart)
-    {
-        enterRuntimeFatal();
-        return false;
-    }
-    if (!hasIntro && !hasSpeciesStart && !needsFirstStart)
-    {
-        return finishStartup();
-    }
-
-    flow.enter(AppStage::Startup);
-    pendingFirstStartCompletion = needsFirstStart;
-    Animation sequence[3];
-    uint8_t sequenceCount = 0;
-    const FirmwarePlaybackRole roles[] = {FirmwarePlaybackRole::StartIntro, FirmwarePlaybackRole::FirstStart,
-                                          FirmwarePlaybackRole::Start};
-    const bool included[] = {hasIntro, needsFirstStart, hasSpeciesStart};
-    for (uint8_t i = 0; i < 3; ++i)
-    {
-        if (!included[i]) continue;
-        const auto role = roles[i];
-        const unsigned long duration = animations->playbackDuration(role);
-        sequence[sequenceCount++] = Animation(role, max(startupSegmentMs, duration), true);
-    }
-
-    if (animations->replace(AnimationSequence(sequence, sequenceCount)) !=
-        PlaybackResult::Accepted)
-    {
-        enterRuntimeFatal();
-        return false;
-    }
-    return true;
-#else
-    return finishStartup();
-#endif
-}
-
-bool Game::finishStartup()
-{
-#if ENABLE_APPEARANCE_SELECTION
-    if (runtime.startupSpeciesCount && !pet.isFirstLaunchComplete())
-    {
-        if (!appearanceSelection->startSpecies(runtime.startupSpecies, runtime.startupSpeciesCount))
-        {
-            enterRuntimeFatal();
-            return false;
-        }
-        layout->setCommandsVisible(false);
-        petClock.reset(latestRtcSeconds);
-        clockStarted = false;
-        flow.enter(AppStage::Appearance);
-        dirtySelect = false;
-        return true;
-    }
-#endif
-    enterCommand();
-#if ENABLE_EVENT_LINKS
-    const uint16_t startup = runtime.statEvents.startupActionPlusOne;
-    if (startup && pet.consumeStartupAction())
-    {
-        runStartupStep(static_cast<uint8_t>(startup - 1));
-        return true;
-    }
-    startupSequenceActive = startup && pet.startupCursor() < runtime.statEvents.startupFollowing;
-#endif
-    return false;
-}
-
-#if ENABLE_EVENT_LINKS
-void Game::runStartupStep(uint8_t action)
-{
-    startupSequenceActive = pet.startupCursor() < runtime.statEvents.startupFollowing;
-    executeCommand({CommandResultKind::UserAction, action});
-    if (initialized && !saveNow()) renderer.showResourceError("pet state");
-}
-#endif
-
-void Game::completeFirstStartIfReady(const PlaybackTickResult &playbackResult)
-{
-#if ENABLE_FIRST_START_ANIMATION
-    if (!pendingFirstStartCompletion)
-        return;
-
-    if (playbackResult.result == PlaybackResult::PlaybackFailed &&
-        playbackResult.playbackRole == FirmwarePlaybackRole::FirstStart)
-    {
-        enterRuntimeFatal();
-        return;
-    }
-
-    if (animations->hasAnimationPending(FirmwarePlaybackRole::FirstStart))
-        return;
-
-    pendingFirstStartCompletion = false;
-
-    pet.markFirstStartCompleted();
-    if (petSaves.requestSave() == PetSaveResult::Failed)
-        pet.resetFirstStartCompleted();
-#endif
-#if !ENABLE_FIRST_START_ANIMATION
-    (void)playbackResult;
-#endif
-}
-
 void Game::handlePlaybackResult(PlaybackResult playbackResult)
 {
     if (playbackResult != PlaybackResult::PlaybackFailed)
@@ -799,7 +656,7 @@ void Game::handlePlaybackResult(PlaybackResult playbackResult)
         if (flow.is(AppStage::Guess)) recoverGuessPlayback();
 #endif
 #if ENABLE_COMMAND_PREDICT
-        if (flow.is(AppStage::Predict)) animations->cancelAll();
+        if (flow.is(AppStage::Predict)) animations.cancelAll();
 #endif
         return;
     }
@@ -807,7 +664,7 @@ void Game::handlePlaybackResult(PlaybackResult playbackResult)
 
     if (flow.is(AppStage::Command))
     {
-        animations->cancelAll();
+        animations.cancelAll();
         renderer.showResourceError();
     }
 }
@@ -830,9 +687,9 @@ bool Game::enterDeathIfNeeded(bool persisted)
 #if ENABLE_COLLECTION_CATALOG
     collectionSavePending = false;
 #endif
-    commands->resetSelection();
+    commands.resetSelection();
     petClock.reset(latestRtcSeconds);
-    clockStarted = false;
+    petClock.stop();
     petSaves.resetTransientState();
     deathSavePending = !persisted && petSaves.saveLifeState() != PetSaveResult::Persisted;
     deathSaveRetryAt = millis();
@@ -842,7 +699,7 @@ bool Game::enterDeathIfNeeded(bool persisted)
         enterRuntimeFatal();
 #endif
     refreshBaseAnimation();
-    animations->requestFullRedraw();
+    animations.requestFullRedraw();
     dirtySelect = false;
     if (deathSavePending) renderer.showResourceError("pet state");
     return true;
@@ -854,6 +711,6 @@ void Game::retryDeathSave()
     deathSaveRetryAt = millis();
     deathSavePending = petSaves.saveLifeState() != PetSaveResult::Persisted;
     if (deathSavePending) renderer.showResourceError("pet state");
-    else animations->requestFullRedraw();
+    else animations.requestFullRedraw();
 }
 #endif

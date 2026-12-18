@@ -24,8 +24,16 @@ public:
     );
     // Requests participate in an active batch; only Persisted confirms a write.
     PetSaveResult requestSave();
+    bool saveNow() { return saveCollectionProgress(true, true) == PetSaveResult::Persisted; }
+    void saveForLowBattery() { retryOnRecovery = !saveNow(); }
+    bool recoverBatterySave()
+    {
+        if (!retryOnRecovery) return true;
+        retryOnRecovery = false;
+        return saveNow();
+    }
     PetSaveResult saveLifeState() { return saveSnapshot(true); }
-    void resetTransientState() { saveCounter = 0; batching = batchDirty = false; }
+    void resetTransientState() { saveCounter = 0; batching = batchDirty = retryOnRecovery = false; }
     // Immediate event commits bypass a periodic RTC catch-up save batch.
     PetSaveResult saveCollectionProgress(bool forceSave, bool immediate = false);
     PetSaveResult saveDailyProgress(bool forceSave = false);
@@ -48,6 +56,7 @@ private:
     PetSaveResult saveSnapshot(bool immediate = false);
     bool batching = false;
     bool batchDirty = false;
+    bool retryOnRecovery = false;
 };
 
 #endif

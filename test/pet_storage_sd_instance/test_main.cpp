@@ -5,6 +5,26 @@
 int main()
 {
     Pet pet;
+    for (int slots = 1; slots <= 2; ++slots)
+    {
+        SdFat sd;
+        PetStorage storage(&sd);
+        Pet saved, restored;
+        saved.setStageDays(36);
+        assert(storage.save(saved));
+        if (slots == 2) { saved.setStageDays(37); assert(storage.save(saved)); }
+        const auto schema = saved.persistentState().schemaFingerprint;
+        const char *latest = slots == 2 ? "/state_b.bin" : "/state_a.bin";
+        sd.failReads(latest, 2);
+        assert(storage.restore(restored, schema) == PetStorage::LoadResult::Failed);
+        assert(sd.exists("/state_a.bin") && sd.exists(latest));
+        sd.failReads(latest, 1);
+        assert(storage.load(restored, schema) && restored.stageDays() == saved.stageDays());
+        sd.corrupt(latest);
+        if (slots == 2) assert(storage.load(restored, schema) && restored.stageDays() == 36);
+        else assert(storage.restore(restored, schema) == PetStorage::LoadResult::Failed);
+        assert(sd.exists(latest));
+    }
     {
         SdFat sd;
         PetStorage storage(&sd);
@@ -51,6 +71,7 @@ int main()
         pet.acquireCollection(0);
         sd.failSync(0x55, 0x66);
         assert(!storage.save(pet));
+        sd.clearCardError(); // Reopening the card after reboot clears the latched I/O error.
         Pet restored;
         PetStorage reboot(&sd);
         assert(reboot.load(restored, pet.persistentState().schemaFingerprint));

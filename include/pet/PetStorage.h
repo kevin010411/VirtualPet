@@ -10,8 +10,12 @@ public:
     explicit PetStorage(SdFat *ref_sd);
 
     bool save(const Pet &pet);
-    bool load(Pet &pet, uint32_t schemaFingerprint);
-    void discard();
+    enum class LoadResult : uint8_t { Restored, Missing, Incompatible, Failed };
+    LoadResult restore(Pet &pet, uint32_t schemaFingerprint);
+    bool load(Pet &pet, uint32_t schemaFingerprint)
+    {
+        return restore(pet, schemaFingerprint) == LoadResult::Restored;
+    }
     char lastSaveSlot() const;
     uint32_t lastSaveSequence() const;
 

@@ -128,7 +128,11 @@ struct Scenario
     int initialLoads = 0;
     int reloads = 0;
     int saves = 0;
-    int discards = 0;
+    int failSaveAt = 0;
+    bool readFailed = false;
+#if ENABLE_EVENT_LINKS
+    StatEventSettings events = {};
+#endif
     int unlocks = 0;
     int evolutionLookups = 0;
     bool lastUnlockInitialize = false;
@@ -288,8 +292,8 @@ private:
 void testPetSession()
 {
     // Exercise the data-flow interface without Game, layout or input setup.
-    // Fresh, same/different restore, schema rejection, preview rejection and
-    // changed unlock mask all finish with a coherent state, then reset to initial.
+    // Preview failure must stop before reset. Other cases finish with a
+    // coherent fresh/restored state, then reset to initial.
     for (int mode = 0; mode < 6; ++mode)
     {
         Scenario data;
@@ -318,6 +322,13 @@ void testPetSession()
         assert(session.state() == PetSession::State::NotPrepared &&
                session.reset(config, runtime) == AppearanceChangeResult::PetStateRejected);
         assert(data.initialLoads == 0 && data.saves == 0);
+        if (mode == 4)
+        {
+            assert(!session.prepare(config, runtime));
+            assert(session.state() == PetSession::State::RestoredAppearanceFailed);
+            assert(data.hasSave && !data.saves && data.savedPet.stageDays() == 9);
+            continue;
+        }
         assert(session.prepare(config, runtime) && session.state() == PetSession::State::Ready);
         const bool restored = mode == 1 || mode == 2 || mode == 5;
         assert(pet.stageDays() == (restored ? 9u : 0u));
@@ -325,7 +336,6 @@ void testPetSession()
         assert(data.lastUnlockInitialize == !restored);
         assert(data.reloads == (mode == 2 ? 1 : 0));
         assert(data.saves == (!restored || mode == 5 ? 1 : 0));
-        assert(data.discards == (mode == 4 ? 1 : 0));
         const int reloads = data.reloads;
         const int saveCount = data.saves;
         assert(session.reset(config, runtime) == AppearanceChangeResult::Applied);
@@ -629,10 +639,14 @@ void testStartupSpeciesSelection()
     {
         Pet pet;
         Game game(pet, storage, renderer, resources, appearance);
-        assert(game.setup_game() && game.startStartupAnimation());
+        assert(game.setup_game());
+        game.enterLowBattery();
+        assert(!game.startStartupAnimation());
+        game.endBatteryAnimation();
         hostMillis = 3000;
         rtcLoop(game);
         rtcLoop(game);
+        assert(pet.stageDays() == 0);
         const int saves = data.saves;
         game.OnLeftKey();
         assert(!game.canReturnHome());
@@ -718,7 +732,7 @@ void testRestoredAppearance(bool different)
     assert(pet.speciesSlot() == 1 && pet.outfitSlot() == 1);
 }
 
-void testInvalidSaveFallsBackToFresh()
+void testUnreadableAppearancePreservesSave()
 {
     Scenario data;
     scenario = &data;
@@ -735,11 +749,45 @@ void testInvalidSaveFallsBackToFresh()
     FakeAppearanceLoader appearance;
     Game game(pet, storage, renderer, resources, appearance);
 
-    assert(game.prepare_game());
-    assert(data.discards == 1 && data.reloads == 0);
-    assert(data.saves == 1);
-    assert(pet.speciesSlot() == 1);
-    assert(game.finish_setup_game());
+    data.savedPet.setStageDays(37);
+    assert(!game.prepare_game() && !game.finish_setup_game());
+    assert(data.hasSave && !data.saves && data.savedPet.stageDays() == 37);
+    data.previewSucceeds = true;
+    Pet restored;
+    Game reboot(restored, storage, renderer, resources, appearance);
+    assert(reboot.setup_game() && restored.stageDays() == 37);
+    data.readFailed = true;
+    Game unavailable(pet, storage, renderer, resources, appearance);
+    assert(!unavailable.setup_game() && data.saves == 0);
+}
+
+void testBatteryAndResetRecovery()
+{
+    Scenario data;
+    scenario = &data;
+    SdFat sd;
+    Pet pet;
+    PetStorage storage(&sd);
+    AssetResources resources(&sd);
+    Renderer renderer(nullptr, resources);
+    FakeAppearanceLoader appearance;
+    Game game(pet, storage, renderer, resources, appearance);
+    assert(game.setup_game());
+    game.synchronizeTime(0);
+    game.synchronizeTime(1000);
+    assert(game.hasPendingTime() && pet.stageDays() == 1);
+    int before = data.saves;
+    assert(game.saveNow() && data.saves == before + 1 && data.savedPet.stageDays() == 1);
+    data.saveSucceeds = false;
+    game.enterLowBattery();
+    assert(data.saves == before + 2);
+    data.saveSucceeds = true;
+    game.endBatteryAnimation();
+    assert(data.saves == before + 3 && data.savedPet.stageDays() == 1);
+    data.saveSucceeds = false;
+    assert(!game.resetPet() && game.isReady() && pet.stageDays() == 1);
+    data.saveSucceeds = true;
+    assert(game.resetPet() && game.isReady() && pet.stageDays() == 0);
 }
 
 void testFingerprintMismatchStartsFresh()
@@ -2499,6 +2547,9 @@ bool loadInitialRuntimeContract(SdFat *, AppearanceSelection &selection,
     selection.outfitSlot = scenario->initialOutfit;
     config = {};
     config.schemaFingerprint = 123;
+#if ENABLE_EVENT_LINKS
+    config.statEvents = scenario->events;
+#endif
     config.activeSpeciesSlot = selection.speciesSlot;
     config.activeOutfitSlot = selection.outfitSlot;
 #if ENABLE_APPEARANCE_SELECTION
@@ -2719,24 +2770,24 @@ bool loadRuntimeIdleButtons(SdFat *, uint32_t, ButtonBindings &)
 }
 
 PetStorage::PetStorage(SdFat *) {}
-bool PetStorage::load(Pet &pet, uint32_t fingerprint)
+PetStorage::LoadResult PetStorage::restore(Pet &pet, uint32_t fingerprint)
 {
-    if (!scenario->hasSave) return false;
-    if (scenario->savedPet.persistentState().schemaFingerprint != fingerprint) return false;
+    if (scenario->readFailed) return LoadResult::Failed;
+    if (!scenario->hasSave) return LoadResult::Missing;
+    if (scenario->savedPet.persistentState().schemaFingerprint != fingerprint) return LoadResult::Incompatible;
     pet = scenario->savedPet;
-    return true;
+    return LoadResult::Restored;
 }
 bool PetStorage::save(const Pet &pet)
 {
     ++scenario->saves;
     scenario->appearanceEvents += 'S';
     scenario->saveInput = pet.statSnapshot();
-    if (!scenario->saveSucceeds) return false;
+    if (!scenario->saveSucceeds || scenario->saves == scenario->failSaveAt) return false;
     scenario->savedPet = pet;
     scenario->hasSave = true;
     return true;
 }
-void PetStorage::discard() { ++scenario->discards; scenario->hasSave = false; }
 char PetStorage::lastSaveSlot() const { return 'A'; }
 uint32_t PetStorage::lastSaveSequence() const { return 1; }
 
@@ -3637,8 +3688,24 @@ void testInstructionLifecycle()
 }
 #endif
 
+#if ENABLE_EVENT_LINKS
+void Renderer::showRoundComplete() {}
+
+namespace
+{
+#include "event_recovery.inc"
+}
+#endif
+
 int main(int argc, char **argv)
 {
+#if ENABLE_EVENT_LINKS
+    testPendingChoiceDuringCatchUp();
+    testStartupWriteFailure(false);
+    testStartupWriteFailure(true);
+    testActionBeforeDayReset();
+    puts("[PASS] Pending choice across RTC catch-up, first/following startup retry, branch before day reset");
+#endif
 #if ENABLE_INSTRUCTION_RESPONSE
     if (argc == 2 && strcmp(argv[1], "--instruction") == 0)
     {
@@ -3737,7 +3804,8 @@ int main(int argc, char **argv)
     testWakeBackgroundFailure();
     testRestoredAppearance(false);
     testRestoredAppearance(true);
-    testInvalidSaveFallsBackToFresh();
+    testUnreadableAppearancePreservesSave();
+    testBatteryAndResetRecovery();
     testFingerprintMismatchStartsFresh();
     testFreshSaveFailure();
     testInvalidInitialState();

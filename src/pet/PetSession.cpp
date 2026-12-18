@@ -44,8 +44,9 @@ bool PetSession::prepare(RuntimeContract &config, PetBehaviorRuntime &runtime)
     if (!host.activateLoadedAppearance())
         return false;
 
-    const bool restored = restoreSavedState(config.schemaFingerprint);
-    if (!restored && !startNewLife(config, runtime))
+    const auto load = storage.restore(pet, config.schemaFingerprint);
+    const bool restored = load == PetStorage::LoadResult::Restored;
+    if (load == PetStorage::LoadResult::Failed || (!restored && !startNewLife(config, runtime)))
     {
         preparationState = State::PetStateFailed;
         return false;
@@ -54,6 +55,12 @@ bool PetSession::prepare(RuntimeContract &config, PetBehaviorRuntime &runtime)
     // Saved appearance is authoritative; do not evaluate evolution at startup.
     // Reuse the activated startup contract unless a compatible save differs.
     preparationState = State::RestoredAppearanceFailed;
+    if (restored)
+    {
+        OutfitPreview preview = {};
+        if (!loader.findOutfitPreview(pet.speciesSlot(), pet.outfitSlot(), false, preview))
+            return false;
+    }
     if (restored &&
         (pet.speciesSlot() != config.activeSpeciesSlot ||
          pet.outfitSlot() != config.activeOutfitSlot) &&
@@ -140,17 +147,6 @@ AppearanceChangeResult PetSession::resetLife(const RuntimeContract &config, PetB
     if (!host.prepareShopProgress(changed)) return AppearanceChangeResult::ConfigurationFailed;
 #endif
     return storage.save(pet) ? AppearanceChangeResult::Applied : AppearanceChangeResult::SaveFailed;
-}
-
-bool PetSession::restoreSavedState(uint32_t fingerprint)
-{
-    if (!storage.load(pet, fingerprint)) return false;
-    OutfitPreview preview = {};
-    if (pet.speciesSlot() && pet.outfitSlot() &&
-        loader.findOutfitPreview(pet.speciesSlot(), pet.outfitSlot(), false, preview))
-        return true;
-    storage.discard();
-    return false;
 }
 
 bool PetSession::startNewLife(const RuntimeContract &config, PetBehaviorRuntime &runtime)

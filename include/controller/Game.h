@@ -2,10 +2,17 @@
 #define GAME_H
 
 #include <Arduino.h>
-#include <memory>
 #include "controller/AppFlowController.h"
-#include "animation/Animation.h"
-#include "appearance/AppearanceLoader.h"
+#include "animation/AnimationController.h"
+#include "controller/CommandController.h"
+#include "display/LayoutRenderer.h"
+#include "pet/PetBehaviorRuntime.h"
+#if ENABLE_COLLECTION_CATALOG
+#include "collection/CollectionCatalog.h"
+#endif
+#if ENABLE_APPEARANCE_SELECTION
+#include "appearance/AppearanceSelectionController.h"
+#endif
 #include "appearance/AppearanceLoader.h"
 #include "pet/PetSaveController.h"
 #include "resources/RuntimeContractLoader.h"
@@ -24,17 +31,11 @@
 #include "shop/ShopSession.h"
 #endif
 
-class AnimationController;
-class CommandController;
-class LayoutRenderer;
-class AppearanceSelectionController;
 class Pet;
-class PetBehaviorRuntime;
 enum class PetBehaviorGuessOutcome : uint8_t;
 class PetStorage;
 class Renderer;
 class AssetResources;
-class CollectionCatalog;
 
 class Game : private PetSessionHost
 #if ENABLE_CAPTURE_GAME
@@ -43,7 +44,6 @@ class Game : private PetSessionHost
 {
 public:
     Game(Pet &pet, PetStorage &petStorage, Renderer &renderer, AssetResources &resources, AppearanceLoader &appearanceLoader);
-    ~Game();
 
     Game(const Game &) = delete;
     Game &operator=(const Game &) = delete;
@@ -72,6 +72,7 @@ public:
     void stopPlaybackForSleep();
     bool audioActive() const;
     bool isCollectionCatalogActive() const;
+    void enterLowBattery();
     void startBatteryAnimation();
     void endBatteryAnimation();
     void updateBatteryAnimation(unsigned long now);
@@ -114,10 +115,15 @@ private:
     AssetResources &resources;
     AppearanceLoader &appearanceLoader;
     AppFlowController flow;
-    RuntimeContract runtime = {};
+    PetClock petClock;
+    uint32_t latestRtcSeconds = 0;
+    bool dirtySelect = true;
+    bool cheatEvolutionPending = false;
+    bool pendingFirstStartCompletion = false;
+    bool initialized = false;
     uint32_t activeIdleButtonsOffset = 0;
     PetSaveController petSaves;
-    std::unique_ptr<AnimationController> animations;
+    AnimationController animations;
     enum class EvolutionResult : uint8_t { NoChange, InProgress, Completed, Failed, FatalFailure };
     enum class EvolutionPhase : uint8_t { Idle, Source, Target };
     EvolutionPhase evolutionPhase = EvolutionPhase::Idle;
@@ -129,24 +135,25 @@ private:
     EvolutionResult finishEvolution();
     EvolutionResult evolutionPlaybackFailure() const;
     bool playEvolution(AssetData::AnimationRef ref, uint8_t count);
-    std::unique_ptr<PetBehaviorRuntime> petBehaviorRuntime;
+    RuntimeContract runtime = {};
+    PetBehaviorRuntime petBehaviorRuntime;
     PetSession petSession;
     uint8_t nextStatusSetIndex = 0;
-    std::unique_ptr<CommandController> commands;
-    std::unique_ptr<LayoutRenderer> layout;
+    CommandController commands;
+    LayoutRenderer layout;
 #if ENABLE_PROJECT_MENUS
     ProjectMenuSession projectMenu;
     void confirmProjectMenu();
 #endif
 #if ENABLE_COLLECTION_CATALOG
-    std::unique_ptr<CollectionCatalog> collectionCatalog;
+    CollectionCatalog collectionCatalog;
     bool collectionSavePending = false;
 #endif
 #if ENABLE_APPEARANCE_SELECTION
-    std::unique_ptr<AppearanceSelectionController> appearanceSelection;
+    AppearanceSelectionController appearanceSelection;
 #endif
 #if ENABLE_GUESS_GAME || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
-    std::unique_ptr<Minigames> games;
+    Minigames games;
 #endif
 #if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
     void resetMinigames();
@@ -158,15 +165,6 @@ private:
     bool prepareShopProgress(bool &changed) override { return shop.arrive(changed); }
     void finishShopPlayback(bool restoreDisplay = false);
 #endif
-    PetClock petClock;
-    uint32_t latestRtcSeconds = 0;
-    bool clockStarted = false;
-    // Settle one event boundary before skipping a stable catch-up interval.
-    bool catchUpPrimed = false;
-    bool dirtySelect = true;
-    bool cheatEvolutionPending = false;
-    bool pendingFirstStartCompletion = false;
-    bool initialized = false;
 #if ENABLE_STAT_EVENTS
     uint16_t statEventPages[kMaxStatEventPages] = {};
     AppearanceSelection committedEvolution = {};
@@ -183,7 +181,7 @@ private:
 #endif
     bool hasQueuedStatEvents() const {
 #if ENABLE_EVENT_LINKS
-        if (showingOptions) return true;
+        if (showingOptions || pet.progress().options) return true;
 #endif
         return statEventPageCount || committedEvolution.speciesSlot;
     }
@@ -192,7 +190,7 @@ private:
         || runtime.statEvents.linkCount
 #endif
         ; }
-    bool settleStatMutation(const PetStatSnapshot &after, uint8_t actionSlot, bool daily);
+    bool settleStatMutation(const StatMutation &mutation);
     bool presentStatEvents(unsigned long now);
     bool redrawStatEvents();
     void clearStatEventPresentation();
@@ -233,7 +231,7 @@ private:
     bool startForegroundPlayback(AssetData::AnimationRef reference, uint8_t version = 0);
 #endif
     void handleKey(ForegroundKey key);
-    void executeCommand(CommandBinding command);
+    PetBehaviorActionResult executeCommand(CommandBinding command);
     bool queueStatusAnimation();
 #if ENABLE_COMMAND_PREDICT
     bool canPredict() const;
@@ -255,8 +253,7 @@ private:
     void enterCommand();
     bool finishStartup();
 #if ENABLE_EVENT_LINKS
-    bool startupSequenceActive = false;
-    void runStartupStep(uint8_t action);
+    void runStartupStep(uint8_t action, bool first);
 #endif
 #if ENABLE_APPEARANCE_SELECTION
     void confirmStartupSpecies();

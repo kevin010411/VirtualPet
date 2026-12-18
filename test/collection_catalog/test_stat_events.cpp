@@ -184,7 +184,7 @@ void verifyEventLinks(const std::filesystem::path &root)
         }
         if (config.statEvents.startupActionPlusOne)
         {
-            assert(!pet.consumeStartupAction());
+            assert(pet.startupActionStarted());
             assert(pet.startupCursor() == config.statEvents.startupFollowing);
             if (resume) assert(!game.startStartupAnimation());
         }

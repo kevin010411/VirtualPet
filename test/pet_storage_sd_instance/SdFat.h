@@ -19,6 +19,7 @@ struct HostFileEntry
 {
     std::vector<uint8_t> bytes;
     bool readOnly = false;
+    int failedReads = 0;
 };
 
 class File
@@ -36,6 +37,11 @@ public:
     {
         if (entry_ == nullptr || position_ + count > entry_->bytes.size())
             return -1;
+        if (entry_->failedReads)
+        {
+            --entry_->failedReads;
+            return -1;
+        }
         uint8_t *output = static_cast<uint8_t *>(destination);
         for (size_t index = 0; index < count; ++index)
             output[index] = entry_->bytes[position_ + index];
@@ -137,6 +143,8 @@ public:
     }
     uint8_t sdErrorCode() const { return errorCode_; }
     uint8_t sdErrorData() const { return errorData_; }
+    void failReads(const char *path, int count) { files_.at(path)->failedReads = count; }
+    void corrupt(const char *path) { files_.at(path)->bytes.at(24) ^= 1; }
     void failOpen(uint8_t code, uint8_t data)
     {
         failOpen_ = true;
@@ -149,6 +157,7 @@ public:
         errorCode_ = code;
         errorData_ = data;
     }
+    void clearCardError() { errorCode_ = errorData_ = 0; }
     void failSync(uint8_t code, uint8_t data)
     {
         syncOk_ = false;

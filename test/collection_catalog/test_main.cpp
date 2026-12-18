@@ -182,9 +182,10 @@ static void verifyTransactions()
     Pet recovered; PetStorage recovery(&sd); assert(recovery.load(recovered, 123));
     assert(memcmp(&committed, &recovered.persistentState(), sizeof(committed)) == 0);
     sd.corrupt("/state_a.bin", 40);
-    Pet rejected; PetStorage noValidSlot(&sd); assert(!noValidSlot.load(rejected, 123));
-    assert(!sd.exists("/state_a.bin") && !sd.exists("/state_b.bin"));
-    printf("[PASS] Production A/B writer: all %zu truncation boundaries, failed sync, CRC fallback and both-corrupt discard recover whole snapshots\n", sizeof(PersistedPetState) + 1);
+    Pet rejected; PetStorage noValidSlot(&sd);
+    assert(noValidSlot.restore(rejected, 123) == PetStorage::LoadResult::Failed);
+    assert(sd.exists("/state_a.bin") && sd.exists("/state_b.bin"));
+    printf("[PASS] Production A/B writer: all %zu truncation boundaries, failed sync, CRC fallback and preservation of both corrupt files\n", sizeof(PersistedPetState) + 1);
 }
 
 static void verifySceneReadFailures(SdFat &sd, Renderer &renderer, AssetResources &resources, const Pet &pet)

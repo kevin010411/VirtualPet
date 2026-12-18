@@ -24,12 +24,14 @@
 ## 主要路徑
 
 - `GameStartup → PetSession → RuntimeContractLoader` 負責啟動，載入 `/runtime.bin` 標頭、初始外觀及執行契約。
-  存檔相容時恢復遊戲，否則建立新局。Game 啟用顯示、命令與播放。
+  存檔相容時恢復遊戲，缺檔或不相容時建立新局，讀取故障依[保存政策](pet_storage.md)處理。
+  `AppFlowController` 在低電量啟動時記住尚待執行的流程。遊戲執行中由 `Game::isReady()` 決定能否操作。
 - 命令：`CommandController → CommandExecutor → PetBehaviorRuntime` 或 System Command。
   Action 先原子提交數值與暫停，再提交完整播放序列。
-- 換日：RTC／SessionClock／PetClock 提供日邊界，Game 執行一次日交易；
-  預設啟用的每日後處理協調解鎖、保存與 Evolution。
-- 外觀：`AppearanceChangeController` 負責套用與保存；`EvolutionController`
+- 換日：RTC 和 SessionClock 提供時間，PetClock 管理暫停、累計與補算邊界。
+  等待玩家選擇時即使畫面還沒出現也暫停。PetBehaviorRuntime 依序套用動作、完成分支、換日與數值事件。
+  Game 協調保存與前景播放。預設啟用的每日後處理負責解鎖、保存與進化。
+- 外觀：`PetSession` 負責套用與保存，`GameEvolution.cpp`
   負責進化播放與轉換時機，手動選單由 `AppearanceSelectionController` 處理。
 - 畫面：`LayoutRenderer` 同步版面，`AnimationController` 選影格，
   `BundleReader` 定位 payload，`FrameDecoder` 串流送 TFT。

@@ -20,6 +20,7 @@ enum class AppStage : uint8_t
     Predict,
     Instruction,
     Capture,
+    StartupPending,
 };
 
 enum class AppOverlay : uint8_t { Battery, Evolution };
@@ -37,6 +38,12 @@ public:
     bool allowsPetTime() const;
     bool holdsPetClock() const;
     bool allowsMenuNavigation() const;
+    bool deferStartupForBattery()
+    {
+        if (!is(AppStage::Battery)) return false;
+        stageBeforeBattery = AppStage::StartupPending;
+        return true;
+    }
     void suspend(AppOverlay overlay);
     void resume(AppOverlay overlay);
 

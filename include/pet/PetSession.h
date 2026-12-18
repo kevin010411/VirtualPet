@@ -63,7 +63,6 @@ private:
     uint8_t initialSpeciesSlot = 0;
     uint8_t initialOutfitSlot = 0;
 
-    bool restoreSavedState(uint32_t fingerprint);
     bool startNewLife(const RuntimeContract &config, PetBehaviorRuntime &runtime);
     AppearanceChangeResult resetLife(const RuntimeContract &config, PetBehaviorRuntime &runtime,
                                      const PersistedPetState &previous);

@@ -8,59 +8,25 @@
 #include "pet/PetBehaviorRuntime.h"
 #include "resources/AssetResources.h"
 
-namespace
-{
-bool wouldDie(const PetBehaviorConfig &config, const PetStatSnapshot &values)
-{
-#if ENABLE_DEATH
-    if (config.deathEnabled)
-        for (uint8_t slot = 0; slot < kPetCustomStatCount; ++slot)
-            if ((config.deathStatMask & (1U << slot)) && values.customStats[slot] == 0) return true;
-#else
-    (void)config;
-    (void)values;
-#endif
-    return false;
-}
-}
-
 bool Game::isRoundComplete() const
 {
     return statEventsActive() && pet.isRoundComplete();
 }
 
-bool Game::settleStatMutation(const PetStatSnapshot &after, uint8_t actionSlot, bool daily)
+bool Game::settleStatMutation(const StatMutation &mutation)
 {
     const PersistedPetState previous = pet.persistentState();
     const PetStatSnapshot before = pet.statSnapshot();
     if (pet.isRoundComplete()) return false;
     PetStatEventResult events = {};
-    // User Actions already give their immediate death condition precedence in Web.
-    events.values = after;
+    const bool daily = mutation.daily;
 #if ENABLE_EVENT_LINKS
-    if (runtime.statEvents.linkCount && actionSlot < kDeniedAction && !wouldDie(runtime.behavior, after)
-        && !applyActionBranch(resources.sdCard(), runtime.statEvents, runtime.behavior, actionSlot, events))
-        return false;
-    const auto settled = events.values;
-    const bool skip = events.branchTerminal || (actionSlot >= kDeniedAction && actionSlot != UINT8_MAX);
+    const uint8_t choice = optionIndex;
 #else
-    const auto &settled = after;
-    constexpr bool skip = false;
+    constexpr uint8_t choice = 0;
 #endif
-    if (!skip && !(actionSlot != UINT8_MAX && wouldDie(runtime.behavior, settled)) &&
-        !settleStatEvents(resources.sdCard(), runtime.statEvents, runtime.behavior, before, settled, events))
-    {
-        resources.recordAssetDataErrorResource("runtime.bin");
-        return false;
-    }
-#if ENABLE_EVENT_LINKS
-    if (runtime.statEvents.linkCount && !events.terminal && !wouldDie(runtime.behavior, events.values))
-    {
-        if (!settleEventLinks(resources.sdCard(), runtime.statEvents, runtime.behavior, before, events,
-                              actionSlot, daily, optionIndex)) return false;
-        if (actionSlot >= kDeniedAction) actionSlot = UINT8_MAX;
-    }
-#endif
+    if (!petBehaviorRuntime.resolveEvents(runtime.statEvents, before, mutation, choice, events)) return false;
+    const uint8_t actionSlot = mutation.actionSlot;
     if (events.pageCount > sizeof(events.pages) / sizeof(events.pages[0]) - statEventPageCount)
         return false;
 
@@ -175,7 +141,7 @@ bool Game::presentStatEvents(unsigned long now)
     }
 #endif
     const bool presenting = hasQueuedStatEvents() || isRoundComplete();
-    if (presenting && animations->hasFinitePlayback())
+    if (presenting && animations.hasFinitePlayback())
     {
         handlePlaybackResult(tickPlayback(now).result);
         return true;
@@ -195,7 +161,7 @@ bool Game::presentStatEvents(unsigned long now)
             if (runtime.behavior.deathAnimation.valid())
             {
                 Animation step = Animation::complete(runtime.behavior.deathAnimation);
-                if (animations->replace(AnimationSequence(&step, 1)) != PlaybackResult::Accepted)
+                if (animations.replace(AnimationSequence(&step, 1)) != PlaybackResult::Accepted)
                     enterRuntimeFatal();
             }
             return true;
@@ -218,7 +184,7 @@ bool Game::presentStatEvents(unsigned long now)
     if (statEventPageCount)
     {
         statEventPageCount = statEventPage = 0;
-        animations->requestFullRedraw();
+        animations.requestFullRedraw();
         dirtySelect = true;
     }
     if (isRoundComplete())
@@ -242,14 +208,14 @@ bool Game::presentStatEvents(unsigned long now)
             sequence[count++] = Animation::complete(target.targetEvolutionAnimation, target.targetEvolutionPlaybackCount);
         if (count)
         {
-            if (animations->replace(AnimationSequence(sequence, count)) == PlaybackResult::Accepted)
+            if (animations.replace(AnimationSequence(sequence, count)) == PlaybackResult::Accepted)
             {
                 playingCommittedEvolution = true;
                 flow.suspend(AppOverlay::Evolution);
             }
             else renderer.showResourceError();
         }
-        animations->requestFullRedraw();
+        animations.requestFullRedraw();
     }
     if (presenting) synchronizePlaybackClock();
     return false;

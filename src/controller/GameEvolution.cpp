@@ -24,7 +24,7 @@ Game::EvolutionResult Game::beginEvolution(bool pendingAction)
 
     evolutionFromAction = pendingAction;
     if (evolutionTarget.evolutionMode == EvolutionAnimationMode::Disabled) return commitEvolution();
-    if (animations->hasAnimation(evolutionTarget.sourceEvolutionAnimation))
+    if (animations.hasAnimation(evolutionTarget.sourceEvolutionAnimation))
     {
         evolutionPhase = EvolutionPhase::Source;
         if (playEvolution(evolutionTarget.sourceEvolutionAnimation, evolutionTarget.sourceEvolutionPlaybackCount))
@@ -37,7 +37,7 @@ Game::EvolutionResult Game::beginEvolution(bool pendingAction)
 bool Game::playEvolution(AssetData::AnimationRef reference, uint8_t count)
 {
     const Animation segment = Animation::complete(reference, count, FirmwarePlaybackRole::Evolution);
-    return animations->replace(AnimationSequence(&segment, 1)) == PlaybackResult::Accepted;
+    return animations.replace(AnimationSequence(&segment, 1)) == PlaybackResult::Accepted;
 }
 
 Game::EvolutionResult Game::commitEvolution(bool playTarget)
@@ -70,14 +70,14 @@ Game::EvolutionResult Game::updateEvolution(PlaybackResult result)
     if (evolutionPhase == EvolutionPhase::Idle) return EvolutionResult::NoChange;
     if (result == PlaybackResult::PlaybackFailed)
     {
-        animations->cancelAll();
+        animations.cancelAll();
         const auto failure = evolutionPlaybackFailure();
         // The target is already saved. A transient frame failure returns to its idle.
         if (evolutionPhase == EvolutionPhase::Target && failure == EvolutionResult::Failed) return finishEvolution();
         evolutionPhase = EvolutionPhase::Idle;
         return failure;
     }
-    if (result != PlaybackResult::Accepted || animations->isBusy()) return EvolutionResult::InProgress;
+    if (result != PlaybackResult::Accepted || animations.isBusy()) return EvolutionResult::InProgress;
     return evolutionPhase == EvolutionPhase::Source ? commitEvolution() : finishEvolution();
 }
 

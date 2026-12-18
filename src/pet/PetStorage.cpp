@@ -53,10 +53,13 @@ bool isSequenceNewer(uint32_t candidate, uint32_t current)
     return static_cast<int32_t>(candidate - current) > 0;
 }
 
-bool readStateSlot(SdFat *sd, const char *path, PersistedPetState &state)
+enum class Slot : uint8_t { Missing, Incompatible, Corrupt, IoError, Valid };
+
+Slot readSlot(SdFat *sd, const char *path, PersistedPetState &state)
 {
     SdBaseFile file;
-    if (!file.open(sd, path, FILE_READ)) return false;
+    if (!file.open(sd, path, FILE_READ))
+        return sd->exists(path) || sd->sdErrorCode() ? Slot::IoError : Slot::Missing;
     const size_t size = file.fileSize();
     for (const auto &format : readableFormats)
     {
@@ -64,12 +67,13 @@ bool readStateSlot(SdFat *sd, const char *path, PersistedPetState &state)
         state = {};
         const int count = file.read(&state, size);
         file.close();
-        if (count != static_cast<int>(size) || state.magic != Pet::kPetStateMagic ||
-            state.version != format.version) return false;
+        if (count != static_cast<int>(size)) return Slot::IoError;
+        if (state.magic != Pet::kPetStateMagic) return Slot::Corrupt;
+        if (state.version != format.version) return Slot::Incompatible;
         auto *bytes = reinterpret_cast<uint8_t *>(&state);
         uint32_t storedCrc;
         memcpy(&storedCrc, bytes + format.crcOffset, sizeof(storedCrc));
-        if (Integrity::crc32(bytes, format.crcOffset) != storedCrc) return false;
+        if (Integrity::crc32(bytes, format.crcOffset) != storedCrc) return Slot::Corrupt;
         if (format.version != Pet::kPetStateVersion)
         {
             state.version = Pet::kPetStateVersion;
@@ -80,10 +84,16 @@ bool readStateSlot(SdFat *sd, const char *path, PersistedPetState &state)
                 memset(state.collectionProgress, 0, sizeof(state.collectionProgress));
 #endif
         }
-        return true;
+        return Slot::Valid;
     }
     file.close();
-    return false;
+    return Slot::Incompatible;
+}
+
+Slot readStateSlot(SdFat *sd, const char *path, PersistedPetState &state)
+{
+    const Slot result = readSlot(sd, path, state);
+    return result == Slot::IoError ? readSlot(sd, path, state) : result;
 }
 
 #if ENABLE_READ_ONLY_SAVE_RECOVERY
@@ -108,17 +118,6 @@ bool removeStateSlot(SdFat *sd, const char *path)
     return madeWritable && sd->remove(path);
 }
 #endif
-
-void discardSave(SdFat *sd)
-{
-#if ENABLE_READ_ONLY_SAVE_RECOVERY
-    removeStateSlot(sd, kStateSlotAPath);
-    removeStateSlot(sd, kStateSlotBPath);
-#else
-    sd->remove(kStateSlotAPath);
-    sd->remove(kStateSlotBPath);
-#endif
-}
 
 bool writeStateSlot(SdFat *sd, const char *path, const PersistedPetState &state)
 {
@@ -188,44 +187,27 @@ uint32_t PetStorage::lastSaveSequence() const
     return attemptedSaveSequence;
 }
 
-bool PetStorage::load(Pet &pet, uint32_t schemaFingerprint)
+PetStorage::LoadResult PetStorage::restore(Pet &pet, uint32_t schemaFingerprint)
 {
-    if (sd == nullptr)
-        return false;
-
-    PersistedPetState stateA = {};
-    PersistedPetState stateB = {};
-    const bool hasA = readStateSlot(sd, kStateSlotAPath, stateA);
-    const bool hasB = readStateSlot(sd, kStateSlotBPath, stateB);
-
-    if (!hasA && !hasB)
+    if (!sd) return LoadResult::Failed;
+    PersistedPetState stateA = {}, stateB = {};
+    const Slot a = readStateSlot(sd, kStateSlotAPath, stateA);
+    const Slot b = readStateSlot(sd, kStateSlotBPath, stateB);
+    // An unreadable slot might be the newest. Never roll back and overwrite it.
+    if (a == Slot::IoError || b == Slot::IoError) return LoadResult::Failed;
+    if (a != Slot::Valid && b != Slot::Valid)
     {
-        if (sd->exists(kStateSlotAPath) || sd->exists(kStateSlotBPath))
-            discardSave(sd);
-        return false;
+        if (a == Slot::Corrupt || b == Slot::Corrupt) return LoadResult::Failed;
+        nextSequence = 1;
+        writeSlotA = a == Slot::Missing || b != Slot::Missing;
+        return a == Slot::Missing && b == Slot::Missing ? LoadResult::Missing : LoadResult::Incompatible;
     }
 
-    const PersistedPetState &selected = (!hasB || (hasA && isSequenceNewer(stateA.sequence, stateB.sequence)))
-                                           ? stateA
-                                           : stateB;
-    if (selected.schemaFingerprint != schemaFingerprint)
-    {
-        discard();
-        return false;
-    }
-    const bool selectedSlotA = (&selected == &stateA);
-    if (!pet.restoreState(selected))
-        return false;
-
+    const bool useA = b != Slot::Valid || (a == Slot::Valid && isSequenceNewer(stateA.sequence, stateB.sequence));
+    const auto &selected = useA ? stateA : stateB;
+    // Even a new project writes the inactive slot first. Loading never deletes files.
     nextSequence = selected.sequence + 1;
-    writeSlotA = !selectedSlotA;
-    return true;
-}
-
-void PetStorage::discard()
-{
-    if (sd != nullptr)
-        discardSave(sd);
-    nextSequence = 1;
-    writeSlotA = true;
+    writeSlotA = !useA;
+    if (selected.schemaFingerprint != schemaFingerprint) return LoadResult::Incompatible;
+    return pet.restoreState(selected) ? LoadResult::Restored : LoadResult::Failed;
 }

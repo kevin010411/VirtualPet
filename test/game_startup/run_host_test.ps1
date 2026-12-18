@@ -1,11 +1,12 @@
 [CmdletBinding()]
-param([switch]$EnableInstructionResponse, [switch]$EnableFirstStartAnimation, [switch]$EnableAppearanceSelection, [switch]$EnableCollectionCatalog, [switch]$EnableSequenceAudio, [switch]$IdleAudioOnly, [switch]$DisableDailyPostProcessing, [switch]$SequenceInterruptionOnly, [switch]$StatusOnly, [switch]$EvolutionOnly, [switch]$DeathOnly, [switch]$EnablePredict, [switch]$EnableGuessGame, [switch]$EnableGuessSingleRound, [switch]$EnableGuessPlayerChoiceResult, [switch]$PredictOnly, [ValidateSet(0, 1)][int]$DeathEnabled = 0)
+param([switch]$EventLinks, [switch]$EnableInstructionResponse, [switch]$EnableFirstStartAnimation, [switch]$EnableAppearanceSelection, [switch]$EnableCollectionCatalog, [switch]$EnableSequenceAudio, [switch]$IdleAudioOnly, [switch]$DisableDailyPostProcessing, [switch]$SequenceInterruptionOnly, [switch]$StatusOnly, [switch]$EvolutionOnly, [switch]$DeathOnly, [switch]$EnablePredict, [switch]$EnableGuessGame, [switch]$EnableGuessSingleRound, [switch]$EnableGuessPlayerChoiceResult, [switch]$PredictOnly, [ValidateSet(0, 1)][int]$DeathEnabled = 0)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($PredictOnly -and -not $EnablePredict) { throw 'PredictOnly requires EnablePredict.' }
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $outputName = if ($EnableFirstStartAnimation) { 'game_startup_first_start_host.exe' } else { 'game_startup_host.exe' }
+if ($EventLinks) { $outputName = 'event_recovery_host.exe' }
 if ($EnableAppearanceSelection) { $outputName = $outputName.Replace('_host', '_appearance_host') }
 if ($EnableCollectionCatalog) { $outputName = $outputName.Replace('_host', '_collection_host') }
 if ($EnableSequenceAudio) { $outputName = $outputName.Replace('_host', '_audio_host') }
@@ -40,6 +41,7 @@ $sources = @(
     'src/pet/RuntimeValueResolver.cpp',
     'src/common/FirmwareRandom.cpp'
 )
+if ($EventLinks) { $sources += 'src/controller/GameStatEvents.cpp', 'src/pet/PetStatEvents.cpp' }
 if ($EnableAppearanceSelection) { $sources += 'src/appearance/AppearanceSelectionController.cpp' }
 if ($EnableSequenceAudio) { $sources += @('src/audio/SequenceAudio.cpp', 'src/animation/SequencePlayback.cpp') }
 if ($EnableInstructionResponse) { $sources += @('src/game/InstructionResponse.cpp', 'src/game/InstructionScreen.cpp', 'src/game/TrainingCourse.cpp') }
@@ -50,6 +52,7 @@ try {
     New-Item -ItemType Directory -Force $outputDir | Out-Null
     & g++ -std=c++17 -O1 -ffunction-sections -fdata-sections '-Wl,--gc-sections' `
         "-DENABLE_SEQUENCE_AUDIO=$([int]$EnableSequenceAudio.IsPresent)" `
+        "-DENABLE_STAT_EVENTS=$([int]$EventLinks.IsPresent)" "-DENABLE_EVENT_LINKS=$([int]$EventLinks.IsPresent)" `
         "-DENABLE_DEATH=$DeathEnabled" `
         "-DENABLE_DAILY_POST_PROCESSING=$([int](-not $DisableDailyPostProcessing.IsPresent))" `
         "-DENABLE_INSTRUCTION_RESPONSE=$([int]$EnableInstructionResponse.IsPresent)" "-DENABLE_GUESS_GAME=$([int]$EnableGuessGame.IsPresent)" "-DENABLE_COLLECTION_CATALOG=$([int]$EnableCollectionCatalog.IsPresent)" "-DENABLE_COMMAND_OUTFIT=$appearanceEnabled" `

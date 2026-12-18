@@ -14,11 +14,12 @@ bool Game::queueStatusAnimation()
     const auto values = makeRuntimeValueContext(stats.customStats, activePetBehaviorStatMask(runtime.behavior), stats.stage_days);
     Animation animation = Animation::complete(set->animation, 1, FirmwarePlaybackRole::Status);
     if (!statusVersion(*set, values, runtime.behavior.stateFor(stats), animation.versionIndex)) return false;
-    return animations->replace(AnimationSequence(&animation, 1)) == PlaybackResult::Accepted;
+    return animations.replace(AnimationSequence(&animation, 1)) == PlaybackResult::Accepted;
 }
 
-void Game::executeCommand(CommandBinding command)
+PetBehaviorActionResult Game::executeCommand(CommandBinding command)
 {
+    auto action = PetBehaviorActionResult::Rejected;
 #if ENABLE_PROJECT_MENUS
     const bool menu = flow.is(AppStage::Menu);
 #endif
@@ -28,7 +29,7 @@ void Game::executeCommand(CommandBinding command)
     case CommandResultKind::UserAction:
     {
         const uint32_t previousDays = pet.stageDays();
-        const auto action = petBehaviorRuntime->executeAction(command.parameter);
+        action = petBehaviorRuntime.executeAction(command.parameter);
         if (action == PetBehaviorActionResult::AwaitingCompletion) command.kind = CommandResultKind::Playback;
         else if (action == PetBehaviorActionResult::Rejected || action == PetBehaviorActionResult::ResourceReadFailed)
             command.kind = CommandResultKind::None;
@@ -78,8 +79,9 @@ void Game::executeCommand(CommandBinding command)
             enterCommandForeground(command);
     }
 #if ENABLE_PROJECT_MENUS
-    if (keepMenu) return;
+    if (keepMenu) return action;
     if (menu) requestFullRedraw();
 #endif
     synchronizePlaybackClock();
+    return action;
 }

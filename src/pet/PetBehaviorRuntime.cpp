@@ -161,7 +161,7 @@ PetBehaviorActionResult PetBehaviorRuntime::executeAction(uint8_t actionSlot)
             {
 #if ENABLE_EVENT_LINKS
                 file.close();
-                if (usesStatEvents() && !settleStatMutation(saveContext, state, actionSlot + 128, false))
+                if (usesStatEvents() && !settleStatMutation(saveContext, {state, static_cast<uint8_t>(actionSlot + 128), false}))
                     return PetBehaviorActionResult::ResourceReadFailed;
 #endif
                 return PetBehaviorActionResult::Rejected;
@@ -205,19 +205,25 @@ PetBehaviorActionResult PetBehaviorRuntime::executeAction(uint8_t actionSlot)
 }
 
 PetBehaviorActionResult PetBehaviorRuntime::commitValues(
-    const PetStatSnapshot &state, uint8_t actionSlot, const PersistedPetState &before, bool advanceDay)
+    PetStatSnapshot &state, uint8_t actionSlot, const PersistedPetState &before, bool advanceDay,
+    PetBehaviorDailyChangePauses *pendingDay)
 {
     const bool isAction = actionSlot != UINT8_MAX;
 #if ENABLE_STAT_EVENTS
     if (usesStatEvents())
     {
-        if (settleStatMutation(saveContext, state, actionSlot, advanceDay)) return PetBehaviorActionResult::Applied;
+        if (settleStatMutation(saveContext, {state, actionSlot, advanceDay, pendingDay})) return PetBehaviorActionResult::Applied;
         if (isAction) pet.restoreState(before);
         return PetBehaviorActionResult::ResourceReadFailed;
     }
 #else
     (void)advanceDay;
 #endif
+    if (pendingDay && !applyDayChanges(state, *pendingDay, 1))
+    {
+        pet.restoreState(before);
+        return PetBehaviorActionResult::ResourceReadFailed;
+    }
     if (!pet.commitStatSnapshot(state, kPetBehaviorSlotCount))
     {
         if (isAction) pet.restoreState(before);
@@ -306,11 +312,9 @@ PendingActionProgress PetBehaviorRuntime::continuePendingAction(uint8_t &species
                 return PendingActionProgress::Failed;
             if (!pendingPlaybackStarted) return startPendingPlayback(action, selected);
             const bool advanceDay = action.advanceDayAfterPlayback;
-            if (advanceDay && !applyDayChanges(state, nextPauses, 1))
-                return PendingActionProgress::Failed;
             pendingPlaybackStarted = false;
             pet.setPendingActionOutcome(UINT8_MAX);
-            if (commitValues(state, slot, before, advanceDay) != PetBehaviorActionResult::Applied)
+            if (commitValues(state, slot, before, advanceDay, advanceDay ? &nextPauses : nullptr) != PetBehaviorActionResult::Applied)
                 return PendingActionProgress::Failed;
             dailyChangePauses = nextPauses;
             return advanceDay ? PendingActionProgress::DayAdvanced : PendingActionProgress::Settled;
@@ -334,7 +338,7 @@ bool PetBehaviorRuntime::applyGuessOutcome(PetBehaviorGuessOutcome outcome)
     if (!applyPetBehaviorGuessOutcome(config, outcome, state))
         return false;
 #if ENABLE_STAT_EVENTS
-    if (usesStatEvents()) return settleStatMutation(saveContext, state, UINT8_MAX, false);
+    if (usesStatEvents()) return settleStatMutation(saveContext, {state, UINT8_MAX, false});
 #endif
     return pet.commitStatSnapshot(state, kPetBehaviorSlotCount);
 }
@@ -359,8 +363,56 @@ bool PetBehaviorRuntime::applyInstructionResults(const InstructionRuntimeSetting
     PetStatSnapshot state = pet.statSnapshot();
     if (!applyPetBehaviorInstructionResults(config, settings, correctMask, count, trainingMode, state)) return false;
 #if ENABLE_STAT_EVENTS
-    if (usesStatEvents()) return settleStatMutation(saveContext, state, UINT8_MAX, false);
+    if (usesStatEvents()) return settleStatMutation(saveContext, {state, UINT8_MAX, false});
 #endif
     return pet.commitStatSnapshot(state, kPetBehaviorSlotCount);
+}
+#endif
+
+#if ENABLE_STAT_EVENTS
+namespace
+{
+bool wouldDie(const PetBehaviorConfig &config, const PetStatSnapshot &values)
+{
+#if ENABLE_DEATH
+    if (config.deathEnabled)
+        for (uint8_t slot = 0; slot < kPetCustomStatCount; ++slot)
+            if ((config.deathStatMask & (1U << slot)) && values.customStats[slot] == 0) return true;
+#else
+    (void)config;
+    (void)values;
+#endif
+    return false;
+}
+}
+
+
+bool PetBehaviorRuntime::resolveEvents(const StatEventSettings &settings, const PetStatSnapshot &before,
+                                       const StatMutation &mutation, uint8_t option, PetStatEventResult &events) const
+{
+    const uint8_t action = mutation.actionSlot;
+    events.values = mutation.values;
+#if ENABLE_EVENT_LINKS
+    // Match the editor: action effects, completion branch, daily changes and reset, triggers.
+    if (settings.linkCount && action < kDeniedAction && !wouldDie(config, events.values) &&
+        !applyActionBranch(resources.sdCard(), settings, config, action, events)) return false;
+    const bool skip = events.branchTerminal || (action >= kDeniedAction && action != UINT8_MAX);
+#else
+    (void)option;
+    constexpr bool skip = false;
+#endif
+    if (mutation.pendingDay && !applyDayChanges(events.values, *mutation.pendingDay, 1)) return false;
+    const auto settled = events.values;
+    if (!skip && !(action != UINT8_MAX && wouldDie(config, settled)) &&
+        !settleStatEvents(resources.sdCard(), settings, config, before, settled, events))
+    {
+        resources.recordAssetDataErrorResource("runtime.bin");
+        return false;
+    }
+#if ENABLE_EVENT_LINKS
+    if (settings.linkCount && !events.terminal && !wouldDie(config, events.values))
+        return settleEventLinks(resources.sdCard(), settings, config, before, events, action, mutation.daily, option);
+#endif
+    return true;
 }
 #endif

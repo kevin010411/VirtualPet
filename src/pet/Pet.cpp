@@ -326,18 +326,6 @@ void Pet::markFirstLaunchComplete()
     st.flowFlags |= kFirstLaunchCompleteFlag;
 }
 
-#if ENABLE_EVENT_LINKS
-bool Pet::consumeStartupAction()
-{
-    // Bits 13..20 hold the deferred action outcome. Species selection saves separately.
-    constexpr uint32_t started = 1UL << 21;
-    if (st.flowFlags & started) return false;
-    st.startupCursor = 0;
-    st.flowFlags |= started;
-    return true;
-}
-#endif
-
 bool Pet::isFirstStartCompleted() const
 {
     return (st.flowFlags & kFirstStartCompletedFlag) != 0;

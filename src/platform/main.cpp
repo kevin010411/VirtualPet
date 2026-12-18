@@ -47,7 +47,8 @@ ButtonInput buttons(
 // Low battery / PVD 設定
 // =========================
 static bool g_sdReady = false;
-static bool g_gameReady = false;
+// Renode's boot probe reads this symbol once. Runtime input and sleep use Game::isReady().
+static volatile bool g_gameReady = false;
 static bool g_rtcReady = false;
 static SessionClock sessionClock;
 static PowerController powerController;
@@ -331,7 +332,7 @@ static uint8_t desiredBacklight(unsigned long now)
 static void updateBacklightAfterRender(unsigned long now)
 {
   if (g_restoreBacklightAfterRender &&
-      (!g_gameReady || !game.isReady() || !game.hasPendingTime() || game.hasTransientAnimation()))
+      (!game.isReady() || !game.hasPendingTime() || game.hasTransientAnimation()))
   {
     g_restoreBacklightAfterRender = false;
   }
@@ -447,7 +448,7 @@ void enterSleep()
 
   tft.beginWake();
   RtcClock::requestSynchronization();
-  if (g_gameReady)
+  if (game.isReady())
     synchronizeGameTime(true);
   if (deadBeforeSleep && !voltageMonitor.isCritical() && game.isDead() && game.isReady())
   {
@@ -457,20 +458,18 @@ void enterSleep()
 
   // ST7735 GRAM is not guaranteed to remain intact while sleeping, especially
   // near the low-voltage threshold. Rebuild all pixels before display-on.
-  if (!g_gameReady || !game.isReady()) clearPanelPixels();
+  if (!game.isReady()) clearPanelPixels();
   if (!g_sdReady)
     showSdInitError();
-  else if (!g_gameReady)
-    game.finish_setup_game(); // Repaint the original Session/startup diagnostic.
   else if (!game.isReady())
-    renderer.showResourceError();
+    game.finish_setup_game(); // Repaint the original fatal or startup diagnostic.
   else
     game.redrawAllNow(clearPanelPixels);
   setBacklightImmediate(0);
   tft.waitUntilWritable(); // DISPON bypasses startWrite() on paths without a redraw.
   tft.enableDisplay(true);
 #if ENABLE_BOOT_WAKE_TIMING
-  if (g_sdReady && g_gameReady && game.isReady())
+  if (g_sdReady && game.isReady())
   {
     g_wakeTiming.detectedAt = buttonDetectedAt;
     g_wakeTiming.displayOnMs = millis() - buttonDetectedAt;
@@ -542,10 +541,16 @@ static void restartTftFromCheatMode()
   delay(200);
   digitalWrite(BoardConfig::TftRstPin, HIGH);
   delay(200);
+#if defined(C8_FIXED_PANEL) || defined(PLATFORM_MCU_GD32F103CBT6)
+  tft.beginStartup(millis());
+  while (!tft.advanceStartup(millis())) __WFI();
+  tft.setDisplayOffset(BoardConfig::TftColOffset, BoardConfig::TftRowOffset);
+#else
   tft.initR(BoardConfig::TftInitTab);
   tft.setSPISpeed(BoardConfig::TftSpiHz);
   tft.setDisplayOffset(BoardConfig::TftColOffset, BoardConfig::TftRowOffset);
   tft.setRotation(0);
+#endif
   clearTft();
   game.redrawAllNow();
   synchronizeGameTime();
@@ -556,7 +561,7 @@ static void resetPetFromCheatMode()
 {
   noteInteraction();
   setBacklightImmediate(0);
-  g_gameReady = game.resetPet();
+  game.resetPet();
   delay(1000);
   synchronizeGameTime();
   setBacklightTarget(desiredBacklight(millis()));
@@ -566,11 +571,7 @@ static void enterLowBatteryMode()
 {
   buttons.clearFlags();
   setBacklightTarget(kBacklightCritical);
-  if (g_gameReady && game.isReady())
-  {
-    game.saveNow();
-    game.startBatteryAnimation();
-  }
+  if (game.isReady()) game.enterLowBattery();
 }
 
 static void leaveLowBatteryMode(unsigned long now)
@@ -636,7 +637,7 @@ void setup()
   g_startupTiming.powerSettleMs = millis() - powerSettleStartedAt;
 #endif
 
-  FirmwareRandom::seed(analogRead(0));
+  FirmwareRandom::seed(BootSeed::read());
 
   SPI.begin();   // SPI1
   SPI_2.begin(); // SPI2
@@ -772,8 +773,7 @@ void setup()
   else
     setBacklightTarget(kBacklightNormal);
 
-  if (!voltageMonitor.isCritical())
-    game.startStartupAnimation();
+  game.startStartupAnimation();
   buttons.clearFlags();
   noteInteraction();
 #if ENABLE_BOOT_WAKE_TIMING
@@ -793,7 +793,7 @@ void loop()
   const unsigned long now = millis();
   updateButtonBeep(now);
   updateVoltageState(now);
-  const bool ready = g_sdReady && g_gameReady && game.isReady();
+  const bool ready = g_sdReady && game.isReady();
   if (voltageMonitor.isCritical())
   {
     if (ready) synchronizeGameTime();
@@ -804,7 +804,7 @@ void loop()
   const bool deadBeforeTime = game.isDead();
   if (ready) synchronizeGameTime();
   if (!deadBeforeTime && game.isDead()) buttons.clearFlags();
-  if (ready && g_gameReady && game.isReady())
+  if (ready && game.isReady())
   {
     if (game.isDead())
     {
@@ -877,12 +877,12 @@ void loop()
 
   // Complete elapsed progress before input; this second observation includes
   // time consumed by input handling without giving expired care a late rescue.
-  if (g_sdReady && g_gameReady && game.isReady()) synchronizeGameTime();
+  if (g_sdReady && game.isReady()) synchronizeGameTime();
 
   const unsigned long sleepCheckNow = millis();
   const bool busy = !g_rtcReady || buttons.isHeld() ||
       (g_sdReady && SD.card()->isBusy()) ||
-      (g_gameReady && game.isReady() && (game.preventsIdleSleep() || game.hasPendingTime()));
+      (game.isReady() && (game.preventsIdleSleep() || game.hasPendingTime()));
   if (powerController.shouldSleep(sleepCheckNow, busy))
   {
     enterSleep();
@@ -890,7 +890,7 @@ void loop()
   }
 
   const bool deadBeforeLoop = game.isDead();
-  if (g_gameReady && game.isReady())
+  if (game.isReady())
   {
 #if ENABLE_CAPTURE_GAME
     game.loop_game(buttons.confirmHoldPending());

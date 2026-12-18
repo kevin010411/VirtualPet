@@ -138,7 +138,14 @@ public:
     bool isFirstLaunchComplete() const;
     void markFirstLaunchComplete();
 #if ENABLE_EVENT_LINKS
-    bool consumeStartupAction();
+    bool startupActionStarted() const { return (st.flowFlags & kStartupStarted) != 0; }
+    void markStartupActionStarted() { st.flowFlags |= kStartupStarted; st.startupCursor = 0; }
+    void undoStartupStep(bool first)
+    {
+        if (first) st.flowFlags &= ~kStartupStarted;
+        else --st.startupCursor;
+    }
+    static constexpr uint32_t kStartupStarted = 1UL << 21;
     uint16_t startupCursor() const { return st.startupCursor; }
     void advanceStartupCursor() { ++st.startupCursor; }
 #endif
