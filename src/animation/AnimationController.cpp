@@ -223,9 +223,20 @@ FirmwarePlaybackRole AnimationController::currentPlaybackRole() const
     return hasActiveAnimation ? activeAnimation.playbackRole : showPlaybackRole;
 }
 
-void AnimationController::requestFullRedraw()
+void AnimationController::requestFullRedraw(bool preservePlayback)
 {
     fullRedrawRequested = true;
+    if (preservePlayback)
+    {
+        // Repaint the current visual without consuming a repeat or finishing a timed action.
+        if (!dirtyAnimation && showAnimation.valid())
+            preparedFrame = hasActiveAnimation && activeAnimation.isFixedFrame()
+                ? PreparedFrame::FirstFrame : PreparedFrame::Advance;
+#if ENABLE_SEQUENCE_AUDIO
+        if (synchronizedMode != SynchronizedMode::None) preparedFrame = PreparedFrame::Advance;
+#endif
+        return;
+    }
     dirtyAnimation = true;
     showPlaybackRole = FirmwarePlaybackRole::None;
     showAnimation = {};

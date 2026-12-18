@@ -37,7 +37,7 @@ bool showDataFrame(BundleReader &bundleReader,
                    uint16_t expectedWidth = 0,
                    uint16_t expectedHeight = 0,
                    SPIClass *pixelSpi = nullptr, const DisplayRect *crop = nullptr,
-                   AssetData::SectorTail *tail = nullptr);
+                   AssetData::SectorTail *tail = nullptr, bool *transferFailed = nullptr);
 } // namespace FrameDecoder
 
 #endif

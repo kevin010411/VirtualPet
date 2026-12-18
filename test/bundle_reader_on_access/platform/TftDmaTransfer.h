@@ -17,7 +17,7 @@ public:
     bool send(const uint16_t *pixels, size_t count)
     {
         assert(pixels != pending);
-        finish();
+        if (!finish()) return false;
         pending = pixels;
         snapshot.assign(pixels, pixels + count);
         return true;
@@ -27,6 +27,11 @@ public:
         if (pending == nullptr)
             return true;
         assert(std::equal(snapshot.begin(), snapshot.end(), pending));
+        if (++spi->batches == spi->failBatch)
+        {
+            pending = nullptr;
+            return false;
+        }
         std::vector<uint8_t> wireBytes;
         for (const uint16_t pixel : snapshot)
         {

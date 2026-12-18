@@ -38,6 +38,9 @@ public:
     bool willRestartAnimationLoop() const;
     bool advanceAnimationFrame();
     bool animationFrameFailed() const;
+#if defined(STM32F103xB)
+    bool takeDisplayRedraw();
+#endif
 #if ENABLE_PROJECT_MENUS
     void clearMenuBelow(uint8_t y);
 #endif

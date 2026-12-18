@@ -135,14 +135,14 @@ void Game::redrawForeground(RedrawMode mode)
 #if ENABLE_COLLECTION_CATALOG
     if (flow.is(AppStage::Collection))
     {
-        if (foregroundPlayback) animations.requestFullRedraw();
+        if (foregroundPlayback) animations.requestFullRedraw(mode == RedrawMode::Recovery);
         else if (!collectionCatalog.redraw()) enterRuntimeFatal();
         return;
     }
 #endif
-    if (mode == RedrawMode::Deferred)
+    if (mode != RedrawMode::Wake)
     {
-        animations.requestFullRedraw();
+        animations.requestFullRedraw(mode == RedrawMode::Recovery);
 #if ENABLE_APPEARANCE_SELECTION
         if (flow.is(AppStage::Appearance)) appearanceSelection.requestFullRedraw();
 #endif

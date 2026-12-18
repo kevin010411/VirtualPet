@@ -34,7 +34,7 @@ public:
 #endif
     bool hasAnimationPending(FirmwarePlaybackRole id) const;
     FirmwarePlaybackRole currentPlaybackRole() const;
-    void requestFullRedraw();
+    void requestFullRedraw(bool preservePlayback = false);
     bool takeFullRedrawRequest();
     void preparePlayback(unsigned long now);
     PlaybackTickResult tick(unsigned long now);

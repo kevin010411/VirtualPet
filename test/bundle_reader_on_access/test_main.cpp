@@ -1,5 +1,6 @@
 #include "resources/AssetResources.h"
 #include "display/FrameDecoder.h"
+#include "../../src/display/DisplayRecovery.h"
 #include "SPI.h"
 
 #include <assert.h>
@@ -70,7 +71,7 @@ bool decodePayload(const AssetData::BundleId &bundleId,
                    uint8_t codec,
                    const std::vector<uint8_t> &payload,
                    SPIClass *pixelSpi = nullptr,
-                   uint16_t width = 32, uint16_t height = 32)
+                   uint16_t width = 32, uint16_t height = 32, bool *failed = nullptr)
 {
     const std::vector<uint8_t> bytes = packForPayload(bundleId, codec, payload, width, height);
     SdFat sd(bytes.data(), bytes.size());
@@ -89,7 +90,7 @@ bool decodePayload(const AssetData::BundleId &bundleId,
 #endif
     const bool decoded = FrameDecoder::showDataFrame(
         reader, address, &display, readBuffer, sizeof(readBuffer),
-        lineBuffer, width * size_t{12}, 0, 0, 12, width, height, pixelSpi);
+        lineBuffer, width * size_t{12}, 0, 0, 12, width, height, pixelSpi, nullptr, nullptr, failed);
     assert(!sd.isDedicatedSpi());
     return decoded;
 }
@@ -404,6 +405,38 @@ int main(int argc, char **argv)
     testAssetDirectoryReuse(bundleId, validPayload);
 #if defined(STM32F103xB)
     testAdjacentFrames(bundleId);
+    // A failed middle batch or final drain must replay from pixel zero.
+    for (unsigned batch : {3u, 6u})
+    {
+        SPIClass spi;
+        spi.failBatch = batch;
+        DisplayRecovery recovery;
+        unsigned attempts = 0;
+        assert(recovery.draw([&](bool &failed) {
+            ++attempts;
+            spi.bytes.clear();
+            return decodePayload(bundleId, AssetData::kCodecRgb565RunLiteral,
+                                 validPayload, &spi, 32, 32, &failed);
+        }));
+        assert(attempts == 2 && spi.bytes.size() == 2048);
+        assert(!recovery.beginTick());
+    }
+    DisplayRecovery recovery;
+    unsigned calls = 0;
+    auto broken = [&](bool &failed) { ++calls; failed = true; return false; };
+    assert(!recovery.draw(broken) && calls == 2); // no foreground at boot
+    assert(!recovery.beginTick());
+    assert(recovery.draw(broken) && calls == 4);
+    assert(recovery.draw([](bool &) { assert(false); return false; })); // skip the next highlight
+    assert(recovery.beginTick());
+    assert(!recovery.draw(broken) && calls == 6); // no recursive redraw
+    assert(!recovery.beginTick());
+    assert(!recovery.draw([&](bool &failed) {
+        ++calls;
+        return decodePayload(bundleId, AssetData::kCodecRgb565RunLiteral,
+                             {0xff, 1, 0}, nullptr, 32, 32, &failed);
+    }));
+    assert(calls == 7 && !recovery.beginTick());
 #endif
     testPixelVolume(bundleId, validPayload);
 #if defined(STM32F103xB)

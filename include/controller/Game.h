@@ -106,7 +106,7 @@ private:
 #endif
 
     enum class ForegroundKey : uint8_t { Previous, Next, Confirm };
-    enum class RedrawMode : uint8_t { Deferred, Wake };
+    enum class RedrawMode : uint8_t { Deferred, Wake, Recovery };
 
     static constexpr unsigned long startupSegmentMs = 2000;
 

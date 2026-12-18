@@ -362,6 +362,11 @@ void testPreparedFrameLifecycle()
     animations.tick(1002); // A held fixed frame is not transferred every interval.
     assert(events.empty());
 
+    animations.requestFullRedraw(true);
+    events.clear();
+    animations.tick(1003);
+    assert(events.size() == 2 && events.back().animationId == 4 && events.back().frame == 1);
+
     animations.startBatteryAnimation();
     events.clear();
     animations.tick(1002);
@@ -397,6 +402,13 @@ void testCompleteStatusWaitsForFrames()
     assert(animations.replace({&status, 1}) == PlaybackResult::Accepted);
     animations.tick(10000);
     assert(animations.hasFinitePlayback());
+    // The renderer rewinds one deferred frame. Repaint without ending a timed action.
+    --selectedFrame;
+    animations.requestFullRedraw(true);
+    events.clear();
+    animations.tick(10001);
+    assert(animations.hasFinitePlayback());
+    assert(events.size() == 2 && events.back().animationId == statusAnimationId && events.back().frame == 1);
     animations.tick(10200);
     assert(!animations.hasFinitePlayback());
     assert(events.back().animationId == idle.animationId);

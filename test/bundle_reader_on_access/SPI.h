@@ -15,6 +15,8 @@ public:
         transferSizes.push_back(count);
     }
 
+    unsigned failBatch = 0;
+    unsigned batches = 0;
     std::vector<uint8_t> bytes;
     std::vector<size_t> transferSizes;
 };

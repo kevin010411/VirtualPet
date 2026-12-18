@@ -76,6 +76,9 @@ void Game::loop_game(bool confirmPending)
         enterRuntimeFatal();
         return;
     }
+#if defined(STM32F103xB)
+    if (renderer.takeDisplayRedraw()) redrawForeground(RedrawMode::Recovery);
+#endif
     if (enterDeathIfNeeded())
     {
         retryDeathSave();

@@ -1,4 +1,5 @@
 #include "display/Renderer.h"
+#include "DisplayRecovery.h"
 
 #include <Arduino.h>
 #include "platform/Panel.h"
@@ -19,6 +20,7 @@ struct Renderer::AnimationState
     uint16_t maxFrame = 0;
     uint8_t layoutId = 0;
     bool fullScreen = false;
+    DisplayRecovery recovery;
 #if defined(STM32F103xB)
     SdBaseFile stream;
     uint32_t streamDirectory = 0;
@@ -57,6 +59,16 @@ void Renderer::setAnimationArea(uint8_t x, uint8_t y, uint8_t width, uint8_t hei
     state->animationHeight = height;
 }
 
+#if defined(STM32F103xB)
+bool Renderer::takeDisplayRedraw()
+{
+    if (!state->recovery.beginTick()) return false;
+    // advanceAnimationFrame accepted the deferred draw. Replay its index once.
+    if (state->nextFrame) --state->nextFrame;
+    return true;
+}
+#endif
+
 bool Renderer::ShowDataFrame(const AssetData::AssetFrameAddress &address,
                              int xmin,
                              int ymin,
@@ -65,11 +77,16 @@ bool Renderer::ShowDataFrame(const AssetData::AssetFrameAddress &address,
 {
     auto &buffer = resources.frameReadBuffer();
     buffer.discardStreamBytes();
-    const bool ok = FrameDecoder::showDataFrame(
-        resources.frameReader(), address, tft, buffer.bytes, sizeof(buffer.bytes),
-        state->lineBuffer, FrameDecoder::kLineBufferPixels,
-        xmin < 0 ? state->animationX : xmin,
-        ymin < 0 ? state->animationY : ymin, batch_lines, expectedWidth, expectedHeight, pixelSpi, crop, &buffer.tail);
+    const bool ok = state->recovery.draw([&](bool &failed) {
+        const bool drawn = FrameDecoder::showDataFrame(
+            resources.frameReader(), address, tft, buffer.bytes, sizeof(buffer.bytes),
+            state->lineBuffer, FrameDecoder::kLineBufferPixels,
+            xmin < 0 ? state->animationX : xmin,
+            ymin < 0 ? state->animationY : ymin, batch_lines, expectedWidth, expectedHeight,
+            pixelSpi, crop, &buffer.tail, &failed);
+        if (failed) buffer.tail.size = 0;
+        return drawn;
+    });
     if (!ok)
     {
         FrameDecoder::showAssetDataError(tft, resources.frameReader().firstErrorResource());
@@ -353,24 +370,31 @@ uint16_t *Renderer::pixelWorkspace() { return state->lineBuffer; }
 bool Renderer::writePixelBand(uint8_t top, uint8_t width, uint8_t rows)
 {
     uint16_t *pixels = pixelWorkspace();
-    tft->startWrite();
-    tft->setAddrWindow(0, top, width, rows);
-    bool sent = panelTransferOk(*tft);
+    bool wireOrder = false;
+    return state->recovery.draw([&](bool &failed) {
+        tft->startWrite();
+        tft->setAddrWindow(0, top, width, rows);
+        bool sent = panelTransferOk(*tft);
 #if defined(STM32F103xB)
-    if (sent)
-    {
-        TftDmaTransfer dma(pixelSpi);
-        if (dma.active())
+        if (sent)
         {
-            sent = dma.send(pixels, width * rows);
-            sent = dma.finish() && sent;
+            TftDmaTransfer dma(pixelSpi);
+            if (dma.active())
+            {
+                sent = dma.send(pixels, width * rows, wireOrder);
+                // C8 swaps the reusable workspace in place on the first send.
+                wireOrder = true;
+                sent = dma.finish() && sent;
+            }
+            else
+                tft->writePixels(pixels, width * rows);
         }
-        else
-            tft->writePixels(pixels, width * rows);
-    }
 #else
-    tft->writePixels(pixels, width * rows);
+        (void)wireOrder;
+        tft->writePixels(pixels, width * rows);
 #endif
-    tft->endWrite();
-    return sent && panelTransferOk(*tft);
+        tft->endWrite();
+        failed = !sent || !panelTransferOk(*tft);
+        return !failed;
+    });
 }

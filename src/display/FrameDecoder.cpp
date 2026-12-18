@@ -278,8 +278,14 @@ bool showDataFrame(BundleReader &bundleReader,
                    int xmin,
                    int ymin,
                    int batchLines, uint16_t expectedWidth, uint16_t expectedHeight, SPIClass *pixelSpi,
-                   const DisplayRect *crop, AssetData::SectorTail *tail)
+                   const DisplayRect *crop, AssetData::SectorTail *tail, bool *transferFailed)
 {
+    if (transferFailed) *transferFailed = false;
+    // Only panel and DMA errors are replayable. Never retry an asset or SD failure.
+    const auto failTransfer = [&]() {
+        if (transferFailed) *transferFailed = true;
+        return false;
+    };
 #if TFT_FRAME_TIMING_ENABLED
     const uint32_t frameStarted = micros();
 #endif
@@ -368,7 +374,7 @@ bool showDataFrame(BundleReader &bundleReader,
     if (frameFullyVisible && !panelTransferOk(*tft))
     {
         frame.file.close();
-        return false;
+        return failTransfer();
     }
     int rowsPerBatch = safeBatchLines;
     uint16_t *batchBuffer = lineBuffer;
@@ -459,7 +465,7 @@ bool showDataFrame(BundleReader &bundleReader,
             if (!panelTransferOk(*tft))
             {
                 frame.file.close();
-                return false;
+                return failTransfer();
             }
             continue;
         }
@@ -473,7 +479,7 @@ bool showDataFrame(BundleReader &bundleReader,
 #endif
         {
             frame.file.close();
-            return false;
+            return failTransfer();
         }
         batchBuffer = batchBuffer == lineBuffer ? lineBuffer + dmaBufferPixels : lineBuffer;
 #else
@@ -492,7 +498,7 @@ bool showDataFrame(BundleReader &bundleReader,
     frame.file.close();
 #if defined(STM32F103xB)
     if (!dma.finish())
-        return false;
+        return failTransfer();
 #endif
     writeSession.finish();
 #if TFT_FRAME_TIMING_ENABLED
