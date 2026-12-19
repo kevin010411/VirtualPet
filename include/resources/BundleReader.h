@@ -1,12 +1,10 @@
-#ifndef BUNDLE_READER_H
-#define BUNDLE_READER_H
+#pragma once
 
 #include <Arduino.h>
 #include <SdFat.h>
 #include "common/AppProfile.h"
 
-namespace AssetData
-{
+namespace AssetData {
 constexpr uint8_t kCodecPal8RunLiteral = 1;
 constexpr uint8_t kCodecRgb565RunLiteral = 2;
 constexpr uint16_t kFrameVolumeHeaderSize = 40;
@@ -22,20 +20,17 @@ constexpr uint16_t kMaxHeight = 160;
 constexpr uint32_t kMaxPackBytes = 20UL * 1024UL * 1024UL;
 constexpr size_t kDataReadBufferBytes = 1024;
 
-constexpr bool validFrameDimensions(uint16_t width, uint16_t height)
-{
+constexpr bool validFrameDimensions(uint16_t width, uint16_t height) {
     return (width == 12 && height == 12) ||
            (width >= 16 && width <= kMaxWidth && height >= 16 && height <= kMaxHeight &&
             height % 16 == 0);
 }
 
-struct BundleId
-{
+struct BundleId {
     uint8_t bytes[16] = {};
 };
 
-struct AssetFrameAddress
-{
+struct AssetFrameAddress {
     uint8_t speciesSlot = 0;
     uint8_t outfitSlot = 0;
     uint16_t animationId = 0;
@@ -43,8 +38,7 @@ struct AssetFrameAddress
     uint16_t frameIndex = 0;
 };
 
-constexpr bool isValidFrameAddress(const AssetFrameAddress &address)
-{
+constexpr bool isValidFrameAddress(const AssetFrameAddress &address) {
     return ((address.speciesSlot == 0 && address.outfitSlot == 0) ||
             (address.speciesSlot > 0 && address.outfitSlot > 0 &&
              address.outfitSlot <= kMaxOutfitsPerSpecies)) &&
@@ -53,8 +47,7 @@ constexpr bool isValidFrameAddress(const AssetFrameAddress &address)
            address.versionIndex < kMaxVersions;
 }
 
-struct AnimationRecord
-{
+struct AnimationRecord {
     uint32_t frameDirectoryOffset = 0;
     uint16_t frameCount = 0;
     uint16_t frameMs = 0;
@@ -63,8 +56,7 @@ struct AnimationRecord
     bool hasStream = false;
 };
 
-struct FrameDescriptor
-{
+struct FrameDescriptor {
     uint8_t codec = 0;
     uint16_t width = 0;
     uint16_t height = 0;
@@ -72,16 +64,14 @@ struct FrameDescriptor
     uint32_t encodedSize = 0;
 };
 
-struct OpenFrame
-{
+struct OpenFrame {
     SdBaseFile file;
     FrameDescriptor descriptor;
     uint32_t volumeCrc = 0;
     uint16_t volumeIndex = 0;
 };
 
-struct SectorTail
-{
+struct SectorTail {
     uint32_t offset = 0;
     uint32_t volumeCrc = 0;
     uint16_t volume = 0;
@@ -95,8 +85,7 @@ struct SectorTail
 #else
 #define VP_INDEXED_ONLY_CENTER 0
 #endif
-struct FrameReadBuffer
-{
+struct FrameReadBuffer {
     alignas(uint16_t) uint8_t bytes[kDataReadBufferBytes] = {};
     SectorTail tail;
 #if VP_INDEXED_ONLY_CENTER
@@ -124,8 +113,7 @@ struct FrameReadBuffer
     void discardStreamBytes() { releaseStreamBytes(); setHoldReady(false); }
 };
 
-enum class BundleError : uint8_t
-{
+enum class BundleError : uint8_t {
     None,
     NotConfigured,
     InvalidAddress,
@@ -137,8 +125,7 @@ enum class BundleError : uint8_t
 };
 } // namespace AssetData
 
-class BundleReader
-{
+class BundleReader {
 public:
     explicit BundleReader(SdFat *sd) : sd_(sd) {}
 #if defined(SD_FAT_VERSION)
@@ -146,18 +133,14 @@ public:
 #endif
 
     bool configureBundle(const AssetData::BundleId &bundleId);
-    bool resolveAnimation(const AssetData::AssetFrameAddress &address,
-                          AssetData::AnimationRecord &animation);
-    bool tryResolveAnimation(const AssetData::AssetFrameAddress &address,
-                             AssetData::AnimationRecord &animation);
+    bool resolveAnimation(const AssetData::AssetFrameAddress &address, AssetData::AnimationRecord &animation);
+    bool tryResolveAnimation(const AssetData::AssetFrameAddress &address, AssetData::AnimationRecord &animation);
     uint16_t animationVersionCount(AssetData::AssetFrameAddress address);
-    bool openFrame(const AssetData::AssetFrameAddress &address,
-                   AssetData::OpenFrame &frame);
+    bool openFrame(const AssetData::AssetFrameAddress &address, AssetData::OpenFrame &frame);
     SdFat *storage() const { return sd_; }
     const AssetData::BundleId &bundleId() const { return bundleId_; }
     bool openAssetFile(const char *path, SdBaseFile &file);
     void rejectDecodedFrame(const AssetData::AssetFrameAddress &address, uint16_t volume = 0);
-    void rejectInvalidLayout(uint8_t layoutId);
 
     AssetData::BundleError firstError() const;
     const char *firstErrorResource() const;
@@ -199,5 +182,3 @@ private:
     AssetData::AssetFrameAddress debugFirstErrorAddress_ = {};
 #endif
 };
-
-#endif

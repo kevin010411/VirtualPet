@@ -5,15 +5,13 @@
 
 class AssetResources;
 
-class ShopData
-{
+class ShopData {
 public:
     static constexpr uint8_t itemSize = 129;
     static constexpr uint8_t productSize = 70;
     static constexpr uint8_t bandCount = 9;
 
-    class File : public SdBaseFile
-    {
+    class File : public SdBaseFile {
     public:
         ~File() { close(); }
     };
@@ -30,7 +28,7 @@ public:
     bool browseBands(uint16_t page, uint8_t first, uint8_t count, uint8_t *frameIds) const;
     uint32_t confirmationAddress() const { return confirmationOffset; }
     SdFat *sdCard() const;
-    void recordError() const;
+    bool recordError() const;
 
     uint32_t fingerprint = 0;
     uint16_t art = 0;

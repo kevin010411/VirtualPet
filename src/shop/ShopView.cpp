@@ -12,16 +12,14 @@
 
 using RuntimeTableInternal::readU16;
 
-namespace
-{
+namespace {
 constexpr uint8_t firstEntryFrame = 16;
 constexpr uint8_t bandHeight = 16;
 constexpr uint8_t receiptCount = 8;
 constexpr uint16_t selectedRow = 0x8000;
 constexpr DisplayRect screen{0, 0, 128, 160};
 
-DisplayRect combine(DisplayRect a, DisplayRect b)
-{
+DisplayRect combine(DisplayRect a, DisplayRect b) {
     if (!a.w) return b;
     if (!b.w) return a;
     const uint8_t x = a.x < b.x ? a.x : b.x;
@@ -31,8 +29,7 @@ DisplayRect combine(DisplayRect a, DisplayRect b)
     return {x, y, static_cast<uint8_t>(right - x), static_cast<uint8_t>(bottom - y)};
 }
 
-void drawNumber(Renderer &renderer, DisplayRect rect, uint32_t value)
-{
+void drawNumber(Renderer &renderer, DisplayRect rect, uint32_t value) {
     const auto [x, y, width, height] = rect;
     auto &display = renderer.pixelDisplay();
     if (!width) return;
@@ -43,8 +40,7 @@ void drawNumber(Renderer &renderer, DisplayRect rect, uint32_t value)
         value /= 10;
     } while (value);
     int16_t left = width - count * 6;
-    if (count * 6 > width)
-    {
+    if (count * 6 > width) {
         digits[0] = 10;
         count = 1;
         left = 0;
@@ -53,15 +49,12 @@ void drawNumber(Renderer &renderer, DisplayRect rect, uint32_t value)
     uint16_t *line = renderer.pixelWorkspace();
     display.startWrite();
     display.setAddrWindow(x, y, width, height);
-    for (uint8_t row = 0; row < height; ++row)
-    {
+    for (uint8_t row = 0; row < height; ++row) {
         for (uint8_t col = 0; col < width; ++col) line[col] = 0x1126;
         const int16_t glyphRow = row - top;
-        if (glyphRow >= 0 && glyphRow < 8)
-        {
+        if (glyphRow >= 0 && glyphRow < 8) {
             int16_t pen = left;
-            for (uint8_t digit = count; digit > 0; --digit, pen += 6)
-            {
+            for (uint8_t digit = count; digit > 0; --digit, pen += 6) {
                 const uint8_t bits = NumberGlyphs::digits[digits[digit - 1]][glyphRow];
                 for (uint8_t col = 0; col < 5 && pen + col < width; ++col)
                     if (bits & (0x80 >> col)) line[pen + col] = 0xffff;
@@ -74,20 +67,17 @@ void drawNumber(Renderer &renderer, DisplayRect rect, uint32_t value)
 
 }
 
-bool ShopView::show(uint16_t frame, Rect rect, const Rect *crop)
-{
+bool ShopView::show(uint16_t frame, Rect rect, const Rect *crop) {
     return renderer.ShowDataFrame({0, 0, data.art, 0, frame}, rect.x, rect.y, 12, rect.w, rect.h, crop);
 }
 
-bool ShopView::restoreBrowse(uint16_t frame, Rect dirty)
-{
+bool ShopView::restoreBrowse(uint16_t frame, Rect dirty) {
     const uint16_t page = frame ? 1 + (frame - firstEntryFrame) / 2 : 0;
     const uint8_t first = dirty.y / bandHeight;
     const uint8_t end = (dirty.bottom() + bandHeight - 1) / bandHeight;
     uint8_t addresses[2 * ShopData::bandCount];
     if (!data.browseBands(page, first, end - first, addresses)) return false;
-    for (uint8_t band = first; band < end; ++band)
-    {
+    for (uint8_t band = first; band < end; ++band) {
         const uint8_t y = band * bandHeight;
         const int top = dirty.y > y ? dirty.y : y;
         const int bottom = dirty.bottom() < y + bandHeight ? dirty.bottom() : y + bandHeight;
@@ -97,30 +87,25 @@ bool ShopView::restoreBrowse(uint16_t frame, Rect dirty)
     return true;
 }
 
-uint16_t ShopView::frameFor(uint8_t entry) const
-{
+uint16_t ShopView::frameFor(uint8_t entry) const {
     const uint16_t slot = entry >= ShopSelection::navigation
         ? data.itemCount + data.productCount + (entry == ShopSelection::exitEntry ? 2 : selection.inventory ? 1 : 0)
         : (selection.inventory ? entry : data.itemCount + entry);
     return firstEntryFrame + 2 * slot;
 }
 
-uint16_t ShopView::confirmationFrame() const
-{
+uint16_t ShopView::confirmationFrame() const {
     return firstEntryFrame + 2 * (data.itemCount + data.productCount + 3);
 }
 
-bool ShopView::paint(bool full)
-{
+bool ShopView::paint(bool full) {
     const uint8_t selected = selection.selected();
-    if (selection.view == View::Confirm)
-    {
+    if (selection.view == View::Confirm) {
         if (!paintConfirmation()) return false;
         cache.paintedView = View::Confirm;
         return true;
     }
-    if (selection.view == View::Receipt)
-    {
+    if (selection.view == View::Receipt) {
         if (!show(confirmationFrame() + 1 + static_cast<uint8_t>(selection.receipt), screen)) return false;
         cache.paintedView = View::Receipt;
         return true;
@@ -131,8 +116,7 @@ bool ShopView::paint(bool full)
     const bool pageChanged = full || current != cache.paintedFrame;
     const bool hasQuantity = !data.rowHeight && data.quantityRect.w && selected < ShopSelection::navigation;
     Rect dirty{};
-    if (!data.rowHeight && pageChanged)
-    {
+    if (!data.rowHeight && pageChanged) {
         Rect nextBounds;
         if (!data.pageBounds((current - firstEntryFrame) / 2, nextBounds)) return false;
         dirty = combine(cache.paintedBounds, nextBounds);
@@ -144,37 +128,31 @@ bool ShopView::paint(bool full)
 
     const uint32_t balance = data.walletRect.w ? pet.customStat(data.wallet) : 0;
     bool walletDirty = full || balance != cache.paintedWallet || dirty.overlaps(data.walletRect);
-    if (data.rowHeight)
-    {
+    if (data.rowHeight) {
         const uint8_t rows = data.listRect.h / data.rowHeight;
         const uint8_t cursorRow = selection.cursor / data.listColumns;
         const uint8_t first = cursorRow < rows ? 0 : (cursorRow - rows + 1) * data.listColumns;
         const uint8_t width = data.listRect.w / data.listColumns;
-        for (uint8_t cell = 0; cell < rows * data.listColumns; ++cell)
-        {
+        for (uint8_t cell = 0; cell < rows * data.listColumns; ++cell) {
             const uint8_t index = first + cell;
             const uint16_t frame = index < selection.count ? frameFor(selection.entries[index]) : 0;
             const uint16_t key = frame | (index == selection.cursor ? selectedRow : 0);
             const Rect rect{static_cast<uint8_t>(data.listRect.x + (cell % data.listColumns) * width),
                             static_cast<uint8_t>(data.listRect.y + (cell / data.listColumns) * data.rowHeight), width, data.rowHeight};
             if (!full && key == cache.paintedRows[cell] && (!frame || !dirty.overlaps(rect))) continue;
-            if (frame)
-            {
+            if (frame) {
                 const bool selectedCell = index == selection.cursor;
                 const uint16_t rowFrame = confirmationFrame() + 1 + receiptCount + frame - firstEntryFrame + selectedCell;
                 if (!show(rowFrame, rect)) return false;
-            }
-            else if (!full && !restoreBrowse(0, rect)) return false;
+            } else if (!full && !restoreBrowse(0, rect)) return false;
             cache.paintedRows[cell] = key;
             walletDirty |= rect.overlaps(data.walletRect);
         }
     }
     if (walletDirty) drawNumber(renderer, data.walletRect, balance);
-    if (hasQuantity)
-    {
+    if (hasQuantity) {
         uint8_t slot = selected;
-        if (!selection.inventory)
-        {
+        if (!selection.inventory) {
             ShopData::File file;
             uint8_t row[ShopData::productSize];
             if (!data.open(file) || !data.product(file, selected, row)) return false;
@@ -192,8 +170,7 @@ bool ShopView::paint(bool full)
     return !full || show(1, {0, 144, 128, 16});
 }
 
-bool ShopView::paintConfirmation(bool buttonsOnly)
-{
+bool ShopView::paintConfirmation(bool buttonsOnly) {
     const uint8_t selected = selection.selected();
     const uint16_t background = confirmationFrame();
     ShopData::File file;
@@ -208,8 +185,7 @@ bool ShopView::paintConfirmation(bool buttonsOnly)
     const uint16_t entry = selection.inventory ? selected : data.itemCount + selected;
     if (drawShopConfirmation(file, data.confirmationAddress(), entry, selection.cancel, purchase.owned, purchase.notice, renderer,
                              {0, 0, data.art, 0, background}, buttonsOnly)) return true;
-    data.recordError();
-    return false;
+    return data.recordError();
 }
 
 #endif

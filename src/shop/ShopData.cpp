@@ -10,51 +10,34 @@
 using RuntimeTableInternal::readU16;
 using RuntimeTableInternal::readU32;
 
-namespace
-{
+namespace {
 constexpr char path[] = "/shop.data";
 constexpr uint8_t headerSize = 39;
 }
 
-void ShopData::recordError() const
-{
+bool ShopData::recordError() const {
     resources.recordAssetDataErrorResource(path);
-}
-
-bool ShopData::open(File &file) const
-{
-    if (file.open(path, FILE_READ)) return true;
-    recordError();
     return false;
 }
 
-bool ShopData::read(SdBaseFile &file, uint32_t offset, uint8_t *row, size_t length) const
-{
-    if (readSdAt(file, offset, row, length))
-        return true;
-    recordError();
-    return false;
+bool ShopData::open(File &file) const { return file.open(path, FILE_READ) || recordError(); }
+
+bool ShopData::read(SdBaseFile &file, uint32_t offset, uint8_t *row, size_t length) const {
+    return readSdAt(file, offset, row, length) || recordError();
 }
 
-bool ShopData::configure(bool enabled, const AssetData::BundleId &expectedBundle)
-{
-    if (!enabled)
-    {
+bool ShopData::configure(bool enabled, const AssetData::BundleId &expectedBundle) {
+    if (!enabled) {
         art = 0;
         return true;
     }
-    if (art && AssetData::sameBundleId(bundle, expectedBundle))
-        return true;
+    if (art && AssetData::sameBundleId(bundle, expectedBundle)) return true;
     art = 0;
     File file;
     uint8_t row[headerSize];
     if (!open(file) || !read(file, 0, row, sizeof(row))) return false;
     memcpy(bundle.bytes, row, sizeof(bundle.bytes));
-    if (!AssetData::sameBundleId(bundle, expectedBundle))
-    {
-        recordError();
-        return false;
-    }
+    if (!AssetData::sameBundleId(bundle, expectedBundle)) return recordError();
     fingerprint = readU32(row + 16);
     const uint16_t newArt = readU16(row + 20);
     wallet = row[22];
@@ -73,64 +56,49 @@ bool ShopData::configure(bool enabled, const AssetData::BundleId &expectedBundle
     if (size < confirmationOffset + 2 * sizeof(signature) + 1 + bandBytes ||
         !read(file, confirmationOffset, signature, sizeof(signature)) || memcmp(signature, "SCF2", 4) ||
         !read(file, size - 4, signature, sizeof(signature)) || memcmp(signature, "SBD2", 4))
-    {
-        recordError();
-        return false;
-    }
+        return recordError();
     bandsOffset = size - sizeof(signature) - bandBytes;
     if (!read(file, bandsOffset - 1, &listColumns, 1)) return false;
-    if (listColumns == 0 || listColumns > 4 || (rowHeight && rowHeight != 16))
-    {
-        recordError();
-        return false;
-    }
+    if (listColumns == 0 || listColumns > 4 || (rowHeight && rowHeight != 16)) return recordError();
     art = newArt;
     return true;
 }
 
-uint32_t ShopData::itemOffset(uint8_t slot) const
-{
+uint32_t ShopData::itemOffset(uint8_t slot) const {
     return headerSize + static_cast<uint32_t>(itemSize + 2 * speciesCount) * slot;
 }
 
-bool ShopData::item(SdBaseFile &file, uint8_t slot, uint8_t *row) const
-{
+bool ShopData::item(SdBaseFile &file, uint8_t slot, uint8_t *row) const {
     return read(file, itemOffset(slot), row, itemSize);
 }
 
-bool ShopData::product(SdBaseFile &file, uint8_t slot, uint8_t *row) const
-{
+bool ShopData::product(SdBaseFile &file, uint8_t slot, uint8_t *row) const {
     return read(file, itemOffset(itemCount) + static_cast<uint32_t>(productSize) * slot, row, productSize);
 }
 
-bool ShopData::arrival(SdBaseFile &file, uint8_t slot, uint8_t (&row)[9]) const
-{
+bool ShopData::arrival(SdBaseFile &file, uint8_t slot, uint8_t (&row)[9]) const {
     return read(file, itemOffset(slot), row, sizeof(row));
 }
 
-bool ShopData::useAnimation(SdBaseFile &file, uint8_t slot, uint8_t species, uint16_t &animationId) const
-{
+bool ShopData::useAnimation(SdBaseFile &file, uint8_t slot, uint8_t species, uint16_t &animationId) const {
     uint8_t binding[2];
     if (!read(file, itemOffset(slot) + itemSize + 2 * (species - 1U), binding, sizeof(binding))) return false;
     animationId = readU16(binding);
     return true;
 }
-bool ShopData::pageBounds(uint16_t page, DisplayRect &bounds) const
-{
+bool ShopData::pageBounds(uint16_t page, DisplayRect &bounds) const {
     File file;
     return open(file) &&
            read(file, boundsOffset + sizeof(bounds) * page,
                 reinterpret_cast<uint8_t *>(&bounds), sizeof(bounds));
 }
 
-bool ShopData::browseBands(uint16_t page, uint8_t first, uint8_t count, uint8_t *frameIds) const
-{
+bool ShopData::browseBands(uint16_t page, uint8_t first, uint8_t count, uint8_t *frameIds) const {
     File file;
     return open(file) && read(file, bandsOffset + 2 * (page * bandCount + first), frameIds, 2 * count);
 }
 
-SdFat *ShopData::sdCard() const
-{
+SdFat *ShopData::sdCard() const {
     return resources.sdCard();
 }
 #endif

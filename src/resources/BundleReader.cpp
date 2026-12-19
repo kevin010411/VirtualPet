@@ -6,22 +6,18 @@
 #include <string.h>
 #include <algorithm>
 
-namespace
-{
+namespace {
 using LittleEndian::readU16;
 using LittleEndian::readU32;
 constexpr uint16_t kHeader = AssetData::kFrameVolumeHeaderSize;
 using AssetData::kFrameDescriptorBytes;
 
-bool readIndex(SdBaseFile &file, uint32_t end, uint32_t base, uint16_t index,
-               uint8_t *buffer, uint16_t size)
-{
+bool readIndex(SdBaseFile &file, uint32_t end, uint32_t base, uint16_t index, uint8_t *buffer, uint16_t size) {
     return base >= kHeader && base <= end && size <= end - base &&
            index <= (end - base - size) / size && readSdAt(file, base + uint32_t(index) * size, buffer, size);
 }
 template<size_t Capacity, size_t PrefixSize>
-void formatVolumeName(char (&target)[Capacity], const char (&prefix)[PrefixSize], uint16_t volume)
-{
+void formatVolumeName(char (&target)[Capacity], const char (&prefix)[PrefixSize], uint16_t volume) {
     static_assert(Capacity >= PrefixSize - 1 + sizeof("65535.data"), "Volume name capacity");
     char *digits = std::copy_n(prefix, PrefixSize - 1, target);
     char *end = digits;
@@ -35,20 +31,17 @@ void formatVolumeName(char (&target)[Capacity], const char (&prefix)[PrefixSize]
 } // namespace
 
 
-bool BundleReader::configureBundle(const AssetData::BundleId &bundleId)
-{
+bool BundleReader::configureBundle(const AssetData::BundleId &bundleId) {
     descriptorBytes_ = 0;
     hasResolvedAnimation_ = false;
 #if defined(SD_FAT_VERSION)
     assetDirectory_.close();
 #endif
-    if (sd_ == nullptr)
-    {
+    if (sd_ == nullptr) {
         return recordError(AssetData::BundleError::NotConfigured, 0);
     }
 
-    if (bundleConfigured_)
-    {
+    if (bundleConfigured_) {
         if (memcmp(bundleId_.bytes, bundleId.bytes, sizeof(bundleId_.bytes)) == 0)
             return firstError_ == AssetData::BundleError::None;
         return recordError(AssetData::BundleError::NotConfigured, 0);
@@ -60,16 +53,13 @@ bool BundleReader::configureBundle(const AssetData::BundleId &bundleId)
 }
 
 bool BundleReader::resolveAnimation(const AssetData::AssetFrameAddress &address,
-                                    AssetData::AnimationRecord &animation)
-{
-    if (tryResolveAnimation(address, animation))
-        return true;
+                                    AssetData::AnimationRecord &animation) {
+    if (tryResolveAnimation(address, animation)) return true;
     return recordError(AssetData::BundleError::MissingAnimation);
 }
 
 bool BundleReader::tryResolveAnimation(const AssetData::AssetFrameAddress &address,
-                                       AssetData::AnimationRecord &animation)
-{
+                                       AssetData::AnimationRecord &animation) {
     animation = {};
     SdBaseFile file;
     Volume volume;
@@ -78,8 +68,7 @@ bool BundleReader::tryResolveAnimation(const AssetData::AssetFrameAddress &addre
     return found;
 }
 
-uint16_t BundleReader::animationVersionCount(AssetData::AssetFrameAddress address)
-{
+uint16_t BundleReader::animationVersionCount(AssetData::AssetFrameAddress address) {
     SdBaseFile file;
     Volume volume;
     uint32_t variants;
@@ -90,23 +79,20 @@ uint16_t BundleReader::animationVersionCount(AssetData::AssetFrameAddress addres
 }
 
 const uint8_t *BundleReader::readDescriptor(SdBaseFile &file, const Volume &volume,
-                                            const AssetData::AnimationRecord &record, uint16_t index)
-{
+                                            const AssetData::AnimationRecord &record, uint16_t index) {
     if (index >= record.frameCount || record.frameDirectoryOffset < kHeader ||
         record.frameDirectoryOffset > volume.pixelsAt ||
         record.frameCount > (volume.pixelsAt - record.frameDirectoryOffset) / kFrameDescriptorBytes)
         return nullptr;
     const uint32_t offset = record.frameDirectoryOffset + uint32_t(index) * kFrameDescriptorBytes;
-    if (!descriptorBytes_ || offset != nextDescriptorOffset_)
-    {
+    if (!descriptorBytes_ || offset != nextDescriptorOffset_) {
         // SdFat fetches a whole sector for one descriptor. Keep the following
         // records from that sector while pixel reads displace its cache.
         const unsigned sectorBytes = 512 - offset % 512;
         const unsigned count = std::min<unsigned>({record.frameCount - unsigned(index),
             sizeof(descriptors_) / kFrameDescriptorBytes, std::max(1U, sectorBytes / kFrameDescriptorBytes)});
         descriptorBytes_ = count * kFrameDescriptorBytes;
-        if (!readSdAt(file, offset, descriptors_ + sizeof(descriptors_) - descriptorBytes_, descriptorBytes_))
-        {
+        if (!readSdAt(file, offset, descriptors_ + sizeof(descriptors_) - descriptorBytes_, descriptorBytes_)) {
             descriptorBytes_ = 0;
             return nullptr;
         }
@@ -117,22 +103,19 @@ const uint8_t *BundleReader::readDescriptor(SdBaseFile &file, const Volume &volu
     return data;
 }
 
-bool BundleReader::openFrame(const AssetData::AssetFrameAddress &address, AssetData::OpenFrame &frame)
-{
+bool BundleReader::openFrame(const AssetData::AssetFrameAddress &address, AssetData::OpenFrame &frame) {
     frame.file.close();
     frame.descriptor = {};
     frame.volumeIndex = 0;
     Volume volume;
     if (!openVolume(address, 0, frame.file, volume)) return false;
     AssetData::AnimationRecord record;
-    if (!findAnimation(frame.file, volume, address, record))
-    {
+    if (!findAnimation(frame.file, volume, address, record)) {
         frame.file.close();
         return recordError(AssetData::BundleError::MissingAnimation);
     }
     const uint8_t *data = readDescriptor(frame.file, volume, record, address.frameIndex);
-    if (data)
-    {
+    if (data) {
         auto &descriptor = frame.descriptor;
         frame.volumeIndex = readU16(data + 4);
         const uint16_t codec = readU16(data + 10);
@@ -141,8 +124,7 @@ bool BundleReader::openFrame(const AssetData::AssetFrameAddress &address, AssetD
         descriptor.encodedSize = readU16(data + 8);
         descriptor.codec = codec;
         descriptor.payloadOffset = readU32(data);
-        if (frame.volumeIndex)
-        {
+        if (frame.volumeIndex) {
             frame.file.close();
             if (!openVolume(address, frame.volumeIndex, frame.file, volume)) return false;
         }
@@ -158,38 +140,22 @@ bool BundleReader::openFrame(const AssetData::AssetFrameAddress &address, AssetD
     return recordError(AssetData::BundleError::InvalidFrame, frame.volumeIndex);
 }
 
-void BundleReader::rejectDecodedFrame(const AssetData::AssetFrameAddress &address, uint16_t volume)
-{
+void BundleReader::rejectDecodedFrame(const AssetData::AssetFrameAddress &address, uint16_t volume) {
 #if ENABLE_ASSET_ERROR_DETAIL
     debugAttemptAddress_ = address;
 #endif
     recordError(AssetData::BundleError::DecodeFailed, volume);
 }
 
-void BundleReader::rejectInvalidLayout(uint8_t layoutId)
-{
-#if ENABLE_ASSET_ERROR_DETAIL
-    debugAttemptAddress_ = {};
-    debugAttemptAddress_.versionIndex = layoutId;
-#endif
-    recordError(AssetData::BundleError::InvalidPack, 0);
-}
+AssetData::BundleError BundleReader::firstError() const { return firstError_; }
 
-AssetData::BundleError BundleReader::firstError() const
-{
-    return firstError_;
-}
-
-const char *BundleReader::firstErrorResource() const
-{
+const char *BundleReader::firstErrorResource() const {
     return firstErrorResource_;
 }
 
 #if ENABLE_ASSET_ERROR_DETAIL
-const char *BundleReader::firstErrorName() const
-{
-    switch (firstError_)
-    {
+const char *BundleReader::firstErrorName() const {
+    switch (firstError_) {
     case AssetData::BundleError::None: return "none";
     case AssetData::BundleError::NotConfigured: return "not configured";
     case AssetData::BundleError::InvalidAddress: return "invalid address";
@@ -202,16 +168,12 @@ const char *BundleReader::firstErrorName() const
     return "unknown asset error";
 }
 
-AssetData::AssetFrameAddress BundleReader::firstErrorAddress() const
-{
-    return debugFirstErrorAddress_;
-}
+AssetData::AssetFrameAddress BundleReader::firstErrorAddress() const { return debugFirstErrorAddress_; }
 #endif
 
 
 bool BundleReader::openVolume(const AssetData::AssetFrameAddress &address, uint16_t shard,
-                              SdBaseFile &file, Volume &volume)
-{
+                              SdBaseFile &file, Volume &volume) {
 #if ENABLE_ASSET_ERROR_DETAIL
     debugAttemptAddress_ = address;
 #endif
@@ -225,8 +187,7 @@ bool BundleReader::openVolume(const AssetData::AssetFrameAddress &address, uint1
     uint8_t header[kHeader];
     if (readSdAt(file, 0, header, sizeof(header)) && memcmp(header, "VPFRAME4", 8) == 0 &&
         memcmp(header + 8, bundleId_.bytes, 16) == 0 && readU32(header + 24) == size &&
-        readU16(header + 28) == shard)
-    {
+        readU16(header + 28) == shard) {
         volume.scopeCount = readU16(header + 30);
         volume.pixelsAt = readU32(header + 32);
         volume.crc = readU32(header + 36);
@@ -235,10 +196,8 @@ bool BundleReader::openVolume(const AssetData::AssetFrameAddress &address, uint1
         if (volume.pixelsAt >= kHeader && volume.pixelsAt <= size &&
             (shard ? !volume.scopeCount && volume.pixelsAt == kHeader
                    : volume.scopeCount > 0 && volume.scopeCount <= 1 + 255 * 8) &&
-            (size <= AssetData::kMaxPackBytes || (!shard && size == volume.pixelsAt && size <= kLargestIndex)))
-        {
-            if (!shard && rootCrc_ != volume.crc)
-            {
+            (size <= AssetData::kMaxPackBytes || (!shard && size == volume.pixelsAt && size <= kLargestIndex))) {
+            if (!shard && rootCrc_ != volume.crc) {
                 rootCrc_ = volume.crc;
                 descriptorBytes_ = 0;
                 hasResolvedAnimation_ = false;
@@ -250,8 +209,7 @@ bool BundleReader::openVolume(const AssetData::AssetFrameAddress &address, uint1
     return recordError(AssetData::BundleError::InvalidPack, shard);
 }
 
-bool BundleReader::openAssetFile(const char *path, SdBaseFile &file)
-{
+bool BundleReader::openAssetFile(const char *path, SdBaseFile &file) {
     bool opened = false;
 #if defined(SD_FAT_VERSION)
     // The read-only directory belongs to the mounted bundle. Each pack
@@ -267,8 +225,7 @@ bool BundleReader::openAssetFile(const char *path, SdBaseFile &file)
 }
 
 bool BundleReader::readVersionRange(SdBaseFile &file, const Volume &volume, const AssetData::AssetFrameAddress &address,
-                         uint32_t &variants, uint16_t &count)
-{
+                         uint32_t &variants, uint16_t &count) {
     const uint16_t scope = address.speciesSlot
         ? (address.speciesSlot - 1) * AssetData::kMaxOutfitsPerSpecies + address.outfitSlot : 0;
     uint8_t data[8];
@@ -283,12 +240,10 @@ bool BundleReader::readVersionRange(SdBaseFile &file, const Volume &volume, cons
 }
 
 bool BundleReader::findAnimation(SdBaseFile &file, const Volume &volume, const AssetData::AssetFrameAddress &address,
-                             AssetData::AnimationRecord &record)
-{
+                             AssetData::AnimationRecord &record) {
     if (hasResolvedAnimation_ && resolvedAddress_.speciesSlot == address.speciesSlot &&
         resolvedAddress_.outfitSlot == address.outfitSlot && resolvedAddress_.animationId == address.animationId &&
-        resolvedAddress_.versionIndex == address.versionIndex)
-    {
+        resolvedAddress_.versionIndex == address.versionIndex) {
         record = resolvedAnimation_;
         return true;
     }
@@ -310,10 +265,8 @@ bool BundleReader::findAnimation(SdBaseFile &file, const Volume &volume, const A
     return true;
 }
 
-bool BundleReader::recordError(AssetData::BundleError error, uint16_t volume)
-{
-    if (firstError_ != AssetData::BundleError::None)
-        return false;
+bool BundleReader::recordError(AssetData::BundleError error, uint16_t volume) {
+    if (firstError_ != AssetData::BundleError::None) return false;
 
 #if defined(SD_FAT_VERSION)
     assetDirectory_.close();
