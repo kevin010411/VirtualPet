@@ -1,11 +1,8 @@
 #include "resources/detail/RuntimeTableDecoders.h"
 
-namespace RuntimeTableInternal
-{
-namespace
-{
-bool compiledFeaturesAccept(const RuntimeTable &table)
-{
+namespace RuntimeTableInternal {
+namespace {
+bool compiledFeaturesAccept(const RuntimeTable &table) {
     const uint32_t flags = table.featureFlags;
     constexpr uint32_t unsupported =
         (ENABLE_SHOP ? 0UL : kShopFeature) |
@@ -24,18 +21,16 @@ bool compiledFeaturesAccept(const RuntimeTable &table)
            (flags & kStartupAnimationFeature) != 0;
 }
 
-struct ScopeRecord
-{
+struct ScopeRecord {
     uint8_t species, outfit;
     uint16_t firstRole, roleCount, configBytes;
     uint32_t configOffset;
 };
-struct ScopeHeader
-{
+struct ScopeHeader {
     uint8_t states, sets, courses, instruction, flags, audioCount;
     uint16_t deathMask;
     AssetData::AnimationRef idle, death;
-    uint8_t buttons[kPetBehaviorButtonCount][2];
+    ButtonBindings buttons;
 };
 static_assert(sizeof(ScopeRecord) == 12 && offsetof(ScopeRecord, configOffset) == 8);
 static_assert(sizeof(ScopeHeader) == 32 && offsetof(ScopeHeader, deathMask) == 6 && offsetof(ScopeHeader, buttons) == 16);
@@ -52,15 +47,12 @@ static_assert(sizeof(ScreenBlockConfig) == 16 && offsetof(ScreenBlockConfig, fir
               offsetof(ScreenBlockConfig, ruleCount) == 8 && offsetof(ScreenBlockConfig, fallbackFrame) == 10 &&
               offsetof(ScreenBlockConfig, numericSettings) == 12, "Screen block wire layout");
 
-struct ScopeReader
-{
+struct ScopeReader {
     const Source &source;
     uint32_t cursor, remaining;
 
-    bool take(void *out, size_t bytes)
-    {
-        if (bytes > remaining || (bytes && !source.read(cursor, static_cast<uint8_t *>(out), bytes)))
-            return false;
+    bool take(void *out, size_t bytes) {
+        if (bytes > remaining || (bytes && !source.read(cursor, static_cast<uint8_t *>(out), bytes))) return false;
         cursor += bytes;
         remaining -= bytes;
         return true;
@@ -69,19 +61,16 @@ struct ScopeReader
     bool rows(T (&out)[N], uint16_t count) { return count <= N && take(out, size_t(count) * sizeof(T)); }
 };
 
-bool loadScope(const RuntimeTable &table, uint8_t species, uint8_t outfit, RuntimeContract &contract)
-{
+bool loadScope(const RuntimeTable &table, uint8_t species, uint8_t outfit, RuntimeContract &contract) {
     const Section *scopes = table.find(DeviceScopes), *roles = table.find(DeviceRoles), *data = table.find(DeviceConfig);
     ScopeRecord selected;
     if (!scopes || !roles || !data || !readRecord(table.source, *scopes, 0, reinterpret_cast<uint8_t *>(&selected)))
         return false;
     if (selected.species || selected.outfit) return false;
-    for (uint16_t index = 1; index < scopes->count; ++index)
-    {
+    for (uint16_t index = 1; index < scopes->count; ++index) {
         ScopeRecord entry;
         if (!readRecord(table.source, *scopes, index, reinterpret_cast<uint8_t *>(&entry))) return false;
-        if (entry.species == species && (entry.outfit == 0 || entry.outfit == outfit))
-        {
+        if (entry.species == species && (entry.outfit == 0 || entry.outfit == outfit)) {
             selected = entry;
             if (entry.outfit == outfit) break;
         }
@@ -133,43 +122,20 @@ bool loadScope(const RuntimeTable &table, uint8_t species, uint8_t outfit, Runti
     if (reader.remaining || header.instruction > 1 || (header.flags & ~3)) return false;
     for (uint8_t i = 0; i < header.sets; ++i)
         if (contract.statusSets.sets[i].conditionCount > kMaxStatusConditions) return false;
-    contract.buttons.buttonCount = kPetBehaviorButtonCount;
-    for (unsigned i = 0; i < kPetBehaviorButtonCount; ++i)
-    {
-        auto &button = contract.buttons.buttons[i];
-        button.active = true;
-        button.kind = static_cast<PetBehaviorButtonKind>(header.buttons[i][0]);
-        const uint8_t target = header.buttons[i][1];
-        if (button.kind == PetBehaviorButtonKind::UserAction)
-        {
-            if (target >= behavior.actionCount) return false;
-            button.actionSlot = target;
-        }
-        else if (button.kind == PetBehaviorButtonKind::SystemCommand)
-        {
-            button.systemCommandId = static_cast<RuntimeSystemCommandId>(target);
-            if (!findCompiledSystemCommand(button.systemCommandId)) return false;
-        }
-        else if (button.kind == PetBehaviorButtonKind::Menu)
-        {
-#if ENABLE_PROJECT_MENUS
-            button.menuSlot = target;
-#else
+    for (const auto &button : header.buttons.buttons) {
+        if (button.kind == PetBehaviorButtonKind::UserAction && button.target >= behavior.actionCount) return false;
+        if (button.kind == PetBehaviorButtonKind::SystemCommand && !findCompiledSystemCommand(button.systemCommandId()))
             return false;
-#endif
-        }
+        if (!ENABLE_PROJECT_MENUS && button.kind == PetBehaviorButtonKind::Menu) return false;
     }
+    contract.buttons = header.buttons;
     return true;
 }
 } // namespace
 
-bool decodeRuntimePresentation(const RuntimeTable &table,
-                               uint8_t speciesSlot,
-                               uint8_t outfitSlot,
-                               RuntimeContract &config)
-{
-    if (speciesSlot == 0 || outfitSlot == 0)
-        return false;
+bool decodeRuntimePresentation(const RuntimeTable &table, uint8_t speciesSlot, uint8_t outfitSlot,
+                               RuntimeContract &config) {
+    if (speciesSlot == 0 || outfitSlot == 0) return false;
 #if ENABLE_SHOP
     config.shopEnabled = (table.featureFlags & kShopFeature) != 0;
 #endif
@@ -178,14 +144,12 @@ bool decodeRuntimePresentation(const RuntimeTable &table,
     if (!compiledFeaturesAccept(table) || !table.find(DeviceScreenBlocks) || !rules || rules->count > kMaxScreenRules ||
         !readBank(table, DeviceScreenBlocks, layout.screenBlocks, layout.screenBlockCount)) return false;
     layout.screenRuleCount = rules->count;
-    for (uint16_t i = 0; i < rules->count; ++i)
-    {
+    for (uint16_t i = 0; i < rules->count; ++i) {
         uint8_t row[20];
         if (!readRecord(table.source, *rules, i, row)) return false;
         layout.screenRules[i] = {readU32(row), readU32(row + 8), readU16(row + 16)};
     }
-    for (uint8_t i = 0; i < layout.screenBlockCount; ++i)
-    {
+    for (uint8_t i = 0; i < layout.screenBlockCount; ++i) {
         const auto &block = layout.screenBlocks[i];
         if (block.ruleCount > kMaxScreenRulesPerBlock ||
             uint32_t(block.firstRule) + block.ruleCount > layout.screenRuleCount) return false;

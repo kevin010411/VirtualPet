@@ -14,8 +14,7 @@
 #include "resources/AssetResources.h"
 #include "platform/TftDmaTransfer.h"
 
-struct Renderer::AnimationState
-{
+struct Renderer::AnimationState {
     AssetData::AnimationRef animation = {};
     uint8_t versionIndex = 0;
     uint16_t nextFrame = 0;
@@ -44,19 +43,17 @@ struct Renderer::AnimationState
 
 Renderer::Renderer(Panel *ref_tft, AssetResources &resourcesRef, SPIClass *pixelSpi)
     : tft(ref_tft), resources(resourcesRef), pixelSpi(pixelSpi), state(new AnimationState)
-#if ENABLE_STARTUP_ERROR_DETAIL || ENABLE_ASSET_ERROR_DETAIL || ENABLE_SAVE_STATUS_DISPLAY
+#if HAS_DEBUG_DISPLAY
       , debug(ref_tft)
 #endif
 {
 }
 
-Renderer::~Renderer()
-{
+Renderer::~Renderer() {
     delete state;
 }
 
-void Renderer::setAnimationArea(uint8_t x, uint8_t y, uint8_t width, uint8_t height)
-{
+void Renderer::setAnimationArea(uint8_t x, uint8_t y, uint8_t width, uint8_t height) {
 #if defined(STM32F103xB)
     if (FrameDecoder::kCenterStreams && (state->animationX != x || state->animationY != y ||
         state->animationWidth != width || state->animationHeight != height))
@@ -69,8 +66,7 @@ void Renderer::setAnimationArea(uint8_t x, uint8_t y, uint8_t width, uint8_t hei
 }
 
 #if defined(STM32F103xB)
-void Renderer::prefetchStream()
-{
+void Renderer::prefetchStream() {
     auto &buffer = resources.frameReadBuffer();
     if (!FrameDecoder::kCenterStreams || !state->streamDirectory || state->fullScreen || buffer.holdStream || state->streamFrame != state->nextFrame ||
         state->nextFrame >= state->maxFrame || buffer.streamOwner != &state->stream ||
@@ -79,8 +75,7 @@ void Renderer::prefetchStream()
     // for these frames, especially during rapid menu navigation.
     // A length split across sectors is unknown. Read it on demand instead
     // of charging two speculative sectors to a potentially small frame.
-    if (buffer.end - buffer.begin < 2 || LittleEndian::readU16(buffer.bytes + buffer.begin) <= 8192)
-        return;
+    if (buffer.end - buffer.begin < 2 || LittleEndian::readU16(buffer.bytes + buffer.begin) <= 8192) return;
     auto &file = state->stream;
     if (file.fileSize() - file.curPosition() < 512) return;
     // One sector per idle tick. Any other use of the workspace drops the
@@ -89,8 +84,7 @@ void Renderer::prefetchStream()
 #if TFT_FRAME_TIMING_ENABLED
     const uint32_t started = micros();
 #endif
-    if (file.read(ahead + state->streamAhead, 512) != 512)
-    {
+    if (file.read(ahead + state->streamAhead, 512) != 512) {
         buffer.discardStreamBytes();
         file.close();
         state->streamDirectory = 0;
@@ -103,8 +97,7 @@ void Renderer::prefetchStream()
     state->streamAhead += 512;
 }
 
-bool Renderer::takeDisplayRedraw()
-{
+bool Renderer::takeDisplayRedraw() {
     if (!state->recovery.beginTick()) return false;
     // advanceAnimationFrame accepted the deferred draw. Replay its index once.
     if (state->nextFrame) --state->nextFrame;
@@ -112,12 +105,9 @@ bool Renderer::takeDisplayRedraw()
 }
 #endif
 
-bool Renderer::ShowDataFrame(const AssetData::AssetFrameAddress &address,
-                             int xmin,
-                             int ymin,
+bool Renderer::ShowDataFrame(const AssetData::AssetFrameAddress &address, int xmin, int ymin,
                              int batch_lines, uint16_t expectedWidth, uint16_t expectedHeight,
-                             const DisplayRect *crop)
-{
+                             const DisplayRect *crop) {
     auto &buffer = resources.frameReadBuffer();
 #if defined(STM32F103xB)
     // A button entirely above/below the animation only borrows the SD buffer.
@@ -137,8 +127,7 @@ bool Renderer::ShowDataFrame(const AssetData::AssetFrameAddress &address,
         if (failed) buffer.tail.size = 0;
         return drawn;
     });
-    if (!ok)
-    {
+    if (!ok) {
         FrameDecoder::showAssetDataError(tft, resources.frameReader().firstErrorResource());
 #if ENABLE_ASSET_ERROR_DETAIL
         showAssetDataDebug();
@@ -151,30 +140,25 @@ bool Renderer::ShowDataFrame(const AssetData::AssetFrameAddress &address,
 }
 
 #if ENABLE_PROJECT_MENUS
-void Renderer::clearMenuBelow(uint8_t y)
-{
+void Renderer::clearMenuBelow(uint8_t y) {
     if (FrameDecoder::kCenterStreams) resources.frameReadBuffer().discardStreamBytes();
     tft->fillRect(0, y, 128, 160 - y, ST77XX_BLACK);
 }
 #endif
 
-bool Renderer::ShowAnimationFrame(const AssetData::AnimationRef &animation,
-                                  uint8_t versionIndex,
+bool Renderer::ShowAnimationFrame(const AssetData::AnimationRef &animation, uint8_t versionIndex,
                                   uint16_t frameIndex,
                                   int xmin,
                                   int ymin,
-                                  int batchLines, uint16_t expectedWidth, uint16_t expectedHeight)
-{
-    if (!animation.valid() || frameIndex == 0)
-    {
+                                  int batchLines, uint16_t expectedWidth, uint16_t expectedHeight) {
+    if (!animation.valid() || frameIndex == 0) {
         FrameDecoder::showAssetDataError(tft, "asset reference");
 #if ENABLE_ASSET_ERROR_DETAIL
         showAssetDataDebug("asset reference", "invalid asset ref");
 #endif
         return false;
     }
-    if (xmin < 0 && ymin < 0)
-    {
+    if (xmin < 0 && ymin < 0) {
         const bool current = versionIndex == state->versionIndex && animation == state->animation;
         const bool full = current && state->fullScreen;
         if (!full && !state->animationWidth) return true;
@@ -189,15 +173,13 @@ bool Renderer::ShowAnimationFrame(const AssetData::AnimationRef &animation,
         if ((full || center) && state->streamDirectory && pixelSpi && tft &&
             tft->width() >= 128 && tft->height() >= ymin + expectedHeight &&
             batchLines == FrameDecoder::kWorkingBatchLines &&
-            (frameIndex == 1 || frameIndex == state->streamFrame + 1) && frameIndex <= state->maxFrame)
-        {
+            (frameIndex == 1 || frameIndex == state->streamFrame + 1) && frameIndex <= state->maxFrame) {
             const auto address = animation.frameAddress(versionIndex, frameIndex - 1);
             const uint16_t prefetched = state->streamAhead;
             if (FrameDecoder::kCenterStreams) state->streamAhead = 0;
             if (FrameDecoder::showStreamFrame(state->stream, resources.frameReader(),
                     state->streamDirectory, state->maxFrame, address, *tft, pixelSpi,
-                    resources.frameReadBuffer(), state->lineBuffer, ymin, full, state->streamResume, prefetched, expectedHeight))
-            {
+                    resources.frameReadBuffer(), state->lineBuffer, ymin, full, state->streamResume, prefetched, expectedHeight)) {
                 state->streamFrame = frameIndex;
 #if ENABLE_BOOT_WAKE_TIMING
                 state->hasRenderedFrame = true;
@@ -214,10 +196,8 @@ bool Renderer::ShowAnimationFrame(const AssetData::AnimationRef &animation,
                          xmin, ymin, batchLines, expectedWidth, expectedHeight);
 }
 
-bool Renderer::setAnimation(const AssetData::AnimationRef &animation,
-                            uint8_t versionIndex,
-                            bool playOnce, unsigned long *intervalMs)
-{
+bool Renderer::setAnimation(const AssetData::AnimationRef &animation, uint8_t versionIndex,
+                            bool playOnce, unsigned long *intervalMs) {
     state->animationFrameFailed = false;
     state->animation = {};
     state->maxFrame = 0;
@@ -230,8 +210,7 @@ bool Renderer::setAnimation(const AssetData::AnimationRef &animation,
     if (FrameDecoder::kCenterStreams) state->streamAhead = 0;
 #endif
     AssetData::AnimationRecord record = {};
-    if (!resources.resolveAnimation(animation, versionIndex, record))
-        return false;
+    if (!resources.resolveAnimation(animation, versionIndex, record)) return false;
     if (intervalMs && record.frameMs) *intervalMs = record.frameMs;
     state->animation = animation;
     state->versionIndex = versionIndex;
@@ -247,32 +226,25 @@ bool Renderer::setAnimation(const AssetData::AnimationRef &animation,
     return record.frameCount > 0;
 }
 
-bool Renderer::currentLayoutId(uint8_t &layoutId, bool *fullScreen) const
-{
-    if (!state->animation.valid() || state->maxFrame == 0)
-        return false;
+bool Renderer::currentLayoutId(uint8_t &layoutId, bool *fullScreen) const {
+    if (!state->animation.valid() || state->maxFrame == 0) return false;
     layoutId = state->layoutId;
     if (fullScreen)
         *fullScreen = state->fullScreen;
     return true;
 }
 
-bool Renderer::willRestartAnimationLoop() const
-{
+bool Renderer::willRestartAnimationLoop() const {
     return state->maxFrame > 0 && state->nextFrame >= state->maxFrame;
 }
 
-bool Renderer::advanceAnimationFrame()
-{
-    if (!state->animation.valid() || state->maxFrame == 0)
-    {
+bool Renderer::advanceAnimationFrame() {
+    if (!state->animation.valid() || state->maxFrame == 0) {
         state->animationFrameFailed = true;
         return true;
     }
-    if (state->nextFrame >= state->maxFrame)
-    {
-        if (state->playOnce)
-            return true;
+    if (state->nextFrame >= state->maxFrame) {
+        if (state->playOnce) return true;
         state->nextFrame = 0;
     }
     const bool ok = ShowAnimationFrame(
@@ -283,14 +255,10 @@ bool Renderer::advanceAnimationFrame()
     return !ok;
 }
 
-bool Renderer::animationFrameFailed() const
-{
-    return state->animationFrameFailed;
-}
+bool Renderer::animationFrameFailed() const { return state->animationFrameFailed; }
 
 #if ENABLE_STAT_EVENTS
-void Renderer::showRoundComplete()
-{
+void Renderer::showRoundComplete() {
     if (FrameDecoder::kCenterStreams) resources.frameReadBuffer().discardStreamBytes();
     tft->fillRect(0, 0, 128, 160, ST77XX_BLACK);
     tft->setTextSize(1);
@@ -302,13 +270,9 @@ void Renderer::showRoundComplete()
 }
 #endif
 
-void Renderer::showResourceError()
-{
-    showResourceError(resources.firstAssetDataErrorResource());
-}
+void Renderer::showResourceError() { showResourceError(resources.firstAssetDataErrorResource()); }
 
-void Renderer::showResourceError(const char *resource)
-{
+void Renderer::showResourceError(const char *resource) {
     if (FrameDecoder::kCenterStreams) resources.frameReadBuffer().discardStreamBytes();
     FrameDecoder::showAssetDataError(tft, resource);
 #if ENABLE_ASSET_ERROR_DETAIL
@@ -317,9 +281,7 @@ void Renderer::showResourceError(const char *resource)
 }
 
 #if ENABLE_STARTUP_ERROR_DETAIL
-void Renderer::showStartupResourceError(const char *fallbackResource,
-                                        const char *debugStage)
-{
+void Renderer::showStartupResourceError(const char *fallbackResource, const char *debugStage) {
     const char *recordedResource = resources.firstAssetDataErrorResource();
     const char *resource = recordedResource != nullptr && recordedResource[0] != '\0'
                                ? recordedResource
@@ -334,12 +296,9 @@ DebugDisplay &Renderer::debugDisplay() { return debug; }
 #endif
 
 #if ENABLE_STARTUP_ERROR_DETAIL || ENABLE_ASSET_ERROR_DETAIL
-void Renderer::showAssetDataDebug(const char *fallbackResource,
-                                  const char *debugStage)
-{
+void Renderer::showAssetDataDebug(const char *fallbackResource, const char *debugStage) {
 #if ENABLE_ASSET_ERROR_DETAIL
-    if (resources.frameReader().firstError() != AssetData::BundleError::None)
-    {
+    if (resources.frameReader().firstError() != AssetData::BundleError::None) {
         const AssetData::AssetFrameAddress address = resources.frameReader().firstErrorAddress();
         char detail[21] = {};
         snprintf(detail, sizeof(detail), "s%u o%u a%u v%u f%u",
@@ -358,9 +317,8 @@ void Renderer::showAssetDataDebug(const char *fallbackResource,
 }
 #endif
 
-#if ENABLE_STARTUP_ERROR_DETAIL || ENABLE_ASSET_ERROR_DETAIL || ENABLE_SAVE_STATUS_DISPLAY
-void Renderer::renderDebugOverlay()
-{
+#if HAS_DEBUG_DISPLAY
+void Renderer::renderDebugOverlay() {
     if (FrameDecoder::kCenterStreams) resources.frameReadBuffer().discardStreamBytes();
     debug.render();
 }
@@ -371,41 +329,33 @@ bool Renderer::hasRenderedFrame() const { return state->hasRenderedFrame; }
 
 #if ENABLE_INSTRUCTION_RESPONSE
 #if ENABLE_LEGACY_INSTRUCTION_RESPONSE
-void Renderer::clearInstructionPromptTop()
-{
+void Renderer::clearInstructionPromptTop() {
     if (FrameDecoder::kCenterStreams) resources.frameReadBuffer().discardStreamBytes();
     tft->fillRect(0, 0, 128, 32, ST77XX_BLACK);
 }
 #endif
-void Renderer::clearInstructionOptions()
-{
+void Renderer::clearInstructionOptions() {
     if (FrameDecoder::kCenterStreams) resources.frameReadBuffer().discardStreamBytes();
     tft->fillRect(0, 128, 128, 32, ST77XX_BLACK);
 }
-void Renderer::showInstructionFeedback(bool correct)
-{
+void Renderer::showInstructionFeedback(bool correct) {
     if (FrameDecoder::kCenterStreams) resources.frameReadBuffer().discardStreamBytes();
     tft->fillRect(0, 32, 128, 96, ST77XX_BLACK);
-    if (correct)
-    {
+    if (correct) {
         tft->drawLine(36, 80, 56, 100, ST77XX_GREEN);
         tft->drawLine(56, 100, 92, 56, ST77XX_GREEN);
-    }
-    else
-    {
+    } else {
         tft->drawLine(40, 56, 88, 104, ST77XX_RED);
         tft->drawLine(88, 56, 40, 104, ST77XX_RED);
     }
 }
 
 #if ENABLE_TRAINING_COURSES
-void Renderer::showTrainingRecall(uint16_t choices, uint8_t count)
-{
+void Renderer::showTrainingRecall(uint16_t choices, uint8_t count) {
     if (FrameDecoder::kCenterStreams) resources.frameReadBuffer().discardStreamBytes();
     constexpr uint16_t colors[] = {0xAAA8, 0xEF18, 0x53F3};
     uint8_t remaining = count > 5 ? 5 : count;
-    while (remaining)
-    {
+    while (remaining) {
         const uint8_t x = 21 + 19 * --remaining;
         tft->fillRect(x, 82, 1, 12, ST77XX_WHITE);
         tft->fillRect(x + 1, 82, 8, 6, colors[choices & 3]);
@@ -413,8 +363,7 @@ void Renderer::showTrainingRecall(uint16_t choices, uint8_t count)
     }
 }
 
-void Renderer::showTrainingResult(uint8_t score, uint8_t total, bool passed)
-{
+void Renderer::showTrainingResult(uint8_t score, uint8_t total, bool passed) {
     if (FrameDecoder::kCenterStreams) resources.frameReadBuffer().discardStreamBytes();
     tft->fillScreen(ST77XX_BLACK);
     showInstructionFeedback(passed);
@@ -425,31 +374,26 @@ void Renderer::showTrainingResult(uint8_t score, uint8_t total, bool passed)
     tft->setCursor(total < 10 ? 46 : 34, 117);
     tft->setTextColor(ST77XX_WHITE);
     tft->setTextSize(2);
-    if (total < 10)
-    {
+    if (total < 10) {
         const char singleDigit[] = {display[1], '/', display[4], '\0'};
         tft->print(singleDigit);
-    }
-    else
+    } else
         tft->print(display);
 }
 #endif
 #endif
 
-Panel &Renderer::pixelDisplay()
-{
+Panel &Renderer::pixelDisplay() {
     if (FrameDecoder::kCenterStreams) resources.frameReadBuffer().discardStreamBytes();
     return *tft;
 }
 
-uint16_t *Renderer::pixelWorkspace()
-{
+uint16_t *Renderer::pixelWorkspace() {
     resources.frameReadBuffer().discardStreamBytes();
     return state->lineBuffer;
 }
 
-bool Renderer::writePixelBand(uint8_t top, uint8_t width, uint8_t rows)
-{
+bool Renderer::writePixelBand(uint8_t top, uint8_t width, uint8_t rows) {
     uint16_t *pixels = pixelWorkspace();
     bool wireOrder = false;
     return state->recovery.draw([&](bool &failed) {
@@ -457,17 +401,14 @@ bool Renderer::writePixelBand(uint8_t top, uint8_t width, uint8_t rows)
         tft->setAddrWindow(0, top, width, rows);
         bool sent = panelTransferOk(*tft);
 #if defined(STM32F103xB)
-        if (sent)
-        {
+        if (sent) {
             TftDmaTransfer dma(pixelSpi);
-            if (dma.active())
-            {
+            if (dma.active()) {
                 sent = dma.send(pixels, width * rows, wireOrder);
                 // C8 swaps the reusable workspace in place on the first send.
                 wireOrder = true;
                 sent = dma.finish() && sent;
-            }
-            else
+            } else
                 tft->writePixels(pixels, width * rows);
         }
 #else

@@ -1,5 +1,4 @@
-#ifndef PET_BEHAVIOR_RUNTIME_H
-#define PET_BEHAVIOR_RUNTIME_H
+#pragma once
 
 #include <stdint.h>
 
@@ -8,8 +7,7 @@
 #if ENABLE_STAT_EVENTS
 #include "pet/PetStatEvents.h"
 
-struct StatMutation
-{
+struct StatMutation {
     const PetStatSnapshot &values;
     uint8_t actionSlot;
     bool daily;
@@ -26,8 +24,7 @@ struct PetStatSnapshot;
 struct PersistedPetState;
 struct RuntimeTableConfig;
 
-enum class PetBehaviorActionResult : uint8_t
-{
+enum class PetBehaviorActionResult : uint8_t {
     Rejected,
     ResourceReadFailed,
     Applied,
@@ -37,26 +34,25 @@ enum class PetBehaviorActionResult : uint8_t
 
 enum class PendingActionProgress : uint8_t { Playing, Evolve, CheckEvolution, Settled, DayAdvanced, Failed };
 
-class PetBehaviorRuntime
-{
+class PetBehaviorRuntime {
 public:
-    PetBehaviorRuntime(const PetBehaviorConfig &config,
-                       Pet &pet,
-                       AnimationController &animations,
+    PetBehaviorRuntime(const PetBehaviorConfig &config, Pet &pet, AnimationController &animations,
                        AssetResources &resources
 #if ENABLE_COLLECTION_GAME_EVENTS
                        , const RuntimeTableConfig &collectionSource
 #endif
                        );
 
+#if ENABLE_COLLECTION_CATALOG
+    void recordTrackedAction(uint8_t slot);
+#endif
     bool hasAction(uint8_t actionSlot) const;
     // Settle derived unlocks only once the selected Action effects are applied.
     void setPersistence(bool (*save)(void *, bool settleActionEffects), void *context) { saveMutation = save; saveContext = context; }
 #if ENABLE_STAT_EVENTS
     bool resolveEvents(const StatEventSettings &settings, const PetStatSnapshot &before,
                        const StatMutation &mutation, uint8_t option, PetStatEventResult &events) const;
-    void setStatEventSettlement(bool (*settle)(void *, const StatMutation &))
-    {
+    void setStatEventSettlement(bool (*settle)(void *, const StatMutation &)) {
         settleStatMutation = settle;
     }
 #endif
@@ -77,6 +73,9 @@ public:
     AssetData::AnimationRef baseAnimation() const;
 
 private:
+#if ENABLE_GUESS_GAME || ENABLE_INSTRUCTION_RESPONSE
+    bool commitGameResult(const PetStatSnapshot &state);
+#endif
     const PetBehaviorConfig &config;
     Pet &pet;
     AnimationController &animations;
@@ -99,5 +98,3 @@ private:
     bool usesStatEvents() const { return settleStatMutation != nullptr; }
 #endif
 };
-
-#endif // PET_BEHAVIOR_RUNTIME_H

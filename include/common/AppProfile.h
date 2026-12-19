@@ -1,5 +1,4 @@
-#ifndef APP_PROFILE_H
-#define APP_PROFILE_H
+#pragma once
 
 // Reserved legacy command number for direct species changes.
 #define APP_COMMAND_CHANGE_SPECIES 10
@@ -176,4 +175,6 @@
 #error "Appearance selection must be enabled when an appearance command is enabled."
 #endif
 
-#endif // APP_PROFILE_H
+#define HAS_DEBUG_DISPLAY (ENABLE_STARTUP_ERROR_DETAIL || ENABLE_ASSET_ERROR_DETAIL || ENABLE_SAVE_STATUS_DISPLAY)
+#define HAS_MINIGAME_STATE (ENABLE_GUESS_GAME || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME)
+#define HAS_MINIGAMES (HAS_MINIGAME_STATE || ENABLE_COMMAND_PREDICT)

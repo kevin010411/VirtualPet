@@ -448,7 +448,7 @@ void testBehaviorFullFixture(const std::vector<uint8_t> &fixture)
     assert(config.statusSets.sets[0].conditions[2].valueId == runtimeValueIdForPetStat(2));
     assert(config.statusSets.sets[0].conditions[0].petStateMask == 0);
     assert(config.buttons.buttons[0].kind == PetBehaviorButtonKind::UserAction);
-    assert(config.buttons.buttons[0].actionSlot == 0);
+    assert(config.buttons.buttons[0].target == 0);
 
     PetStatSnapshot state = {};
     PetBehaviorDailyChangePauses pauses = {};
@@ -795,14 +795,14 @@ int main(int argc, char **argv)
         std::memcpy(manifest.bundleId.bytes, bytes.data() + 28, 16);
         RuntimeContract config = {};
         assert(loadFixtureBytes(bytes, manifest, 1, 1, config));
-        assert(config.buttons.buttons[4].systemCommandId == RuntimeSystemCommandId::AdvanceDay);
+        assert(config.buttons.buttons[4].systemCommandId() == RuntimeSystemCommandId::AdvanceDay);
         assert(!config.idleButtonOffsets[0] && config.idleButtonOffsets[1]);
         SdFat sd(bytes.data(), bytes.size());
         ButtonBindings night = {};
         assert(loadRuntimeIdleButtons(&sd, config.idleButtonOffsets[1], night));
         assert(night.buttons[4].kind == PetBehaviorButtonKind::Empty);
         assert(night.buttons[7].kind == PetBehaviorButtonKind::SystemCommand);
-        assert(night.buttons[7].systemCommandId == RuntimeSystemCommandId::AdvanceDay);
+        assert(night.buttons[7].systemCommandId() == RuntimeSystemCommandId::AdvanceDay);
         puts("[PASS] Exported Runtime Table v40 uses the night commands for the alternate idle state");
         return 0;
     }
@@ -816,7 +816,7 @@ int main(int argc, char **argv)
         assert(config.behavior.manualDays && config.behavior.dayResetCount == 1);
         assert(config.behavior.dayResets[0].statSlot == 2 && config.behavior.dayResets[0].value == 10);
         assert(config.behavior.actionGateCount == 1 && config.behavior.actionGatesOffset > 0);
-        assert(config.buttons.buttons[5].systemCommandId == RuntimeSystemCommandId::AdvanceDay);
+        assert(config.buttons.buttons[5].systemCommandId() == RuntimeSystemCommandId::AdvanceDay);
         return 0;
     }
     AssetData::AssetFrameAddress ninthSpecies = {};
@@ -834,7 +834,7 @@ int main(int argc, char **argv)
     RuntimeContract config = {};
     assert(loadFixtureBytes(bytes, manifest, 1, 1, config));
     assert(config.behavior.actionCount == 16 && config.behavior.actionOutcomeCount == 248);
-    assert(config.buttons.buttons[1].actionSlot == 15);
+    assert(config.buttons.buttons[1].target == 15);
     for (uint8_t slot = 0; slot < 16; ++slot)
     {
         PetStatSnapshot values = {};

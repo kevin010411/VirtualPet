@@ -3,12 +3,10 @@
 #include <SdFat.h>
 #include "resources/detail/RuntimeTableReader.h"
 
-namespace RuntimeTableInternal
-{
+namespace RuntimeTableInternal {
 // Owns the file and Source context for a load/query. The copied directory
 // remains valid even if another query opens a different bundle.
-class RuntimeTableFile
-{
+class RuntimeTableFile {
 public:
     RuntimeTableFile() = default;
     ~RuntimeTableFile();
@@ -21,6 +19,7 @@ public:
     const RuntimeTable &table() const { return table_; }
 
 private:
+    bool openFile(SdFat *sd);
     SdBaseFile file_;
     RuntimeTable table_ = {};
 };

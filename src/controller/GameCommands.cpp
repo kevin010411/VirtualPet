@@ -1,13 +1,10 @@
 #include "controller/Game.h"
-#include "animation/AnimationController.h"
 #include "controller/StatusSetContract.h"
 #include "display/Renderer.h"
 #include "pet/Pet.h"
-#include "pet/PetBehaviorRuntime.h"
 #include "pet/PetBehaviorStatSlot.h"
 
-bool Game::queueStatusAnimation()
-{
+bool Game::queueStatusAnimation() {
     const auto *set = runtime.statusSets.select(nextStatusSetIndex);
     if (!set) return false;
     const auto stats = pet.statSnapshot();
@@ -17,15 +14,13 @@ bool Game::queueStatusAnimation()
     return animations.replace(AnimationSequence(&animation, 1)) == PlaybackResult::Accepted;
 }
 
-PetBehaviorActionResult Game::executeCommand(CommandBinding command)
-{
+PetBehaviorActionResult Game::executeCommand(CommandBinding command) {
     auto action = PetBehaviorActionResult::Rejected;
 #if ENABLE_PROJECT_MENUS
     const bool menu = flow.is(AppStage::Menu);
 #endif
     bool resourceError = false;
-    switch (command.kind)
-    {
+    switch (command.kind) {
     case CommandResultKind::UserAction:
     {
         const uint32_t previousDays = pet.stageDays();
@@ -61,22 +56,16 @@ PetBehaviorActionResult Game::executeCommand(CommandBinding command)
 
 #if ENABLE_PROJECT_MENUS
     const bool keepMenu = menu && (command.kind == CommandResultKind::Collection || command.kind == CommandResultKind::None);
-    if (menu && !keepMenu)
-    {
+    if (menu && !keepMenu) {
         projectMenu.close();
         enterCommand();
     }
 #endif
-    if (!enterDeathIfNeeded(command.kind == CommandResultKind::UserAction))
-    {
+    if (!enterDeathIfNeeded(command.kind == CommandResultKind::UserAction)) {
         if (resourceError) renderer.showResourceError();
-        if (command.kind == CommandResultKind::UserAction)
-        {
-            if (!statEventsActive())
-                refreshBaseAnimation();
-        }
-        else if (command.kind != CommandResultKind::None)
-            enterCommandForeground(command);
+        if (command.kind == CommandResultKind::UserAction) {
+            if (!statEventsActive()) refreshBaseAnimation();
+        } else if (command.kind != CommandResultKind::None) enterCommandForeground(command);
     }
 #if ENABLE_PROJECT_MENUS
     if (keepMenu) return action;

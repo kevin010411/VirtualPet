@@ -1,11 +1,10 @@
 #include "display/TftDebugDisplay.h"
 
-#if ENABLE_STARTUP_ERROR_DETAIL || ENABLE_ASSET_ERROR_DETAIL || ENABLE_SAVE_STATUS_DISPLAY
+#if HAS_DEBUG_DISPLAY
 
 #include <string.h>
 
-namespace
-{
+namespace {
 constexpr int16_t kScreenWidth = 128;
 constexpr int16_t kPanelX = 0;
 constexpr int16_t kPanelY = 56;
@@ -15,14 +14,11 @@ constexpr uint8_t kMaxVisibleChars = 20;
 } // namespace
 
 TftDebugDisplay::TftDebugDisplay(Panel *display)
-    : tft(display)
-{
+    : tft(display) {
 }
 
-void TftDebugDisplay::showMessage(const char *title, const char *detail)
-{
-    if (tft == nullptr)
-        return;
+void TftDebugDisplay::showMessage(const char *title, const char *detail) {
+    if (tft == nullptr) return;
 
     strncpy(currentTitle, title == nullptr ? "" : title, sizeof(currentTitle) - 1);
     currentTitle[sizeof(currentTitle) - 1] = '\0';
@@ -32,10 +28,8 @@ void TftDebugDisplay::showMessage(const char *title, const char *detail)
     render();
 }
 
-void TftDebugDisplay::render()
-{
-    if (tft == nullptr || !active)
-        return;
+void TftDebugDisplay::render() {
+    if (tft == nullptr || !active) return;
 
     tft->fillRect(kPanelX, kPanelY, kPanelWidth, kPanelHeight, ST77XX_BLACK);
     tft->drawRect(kPanelX, kPanelY, kPanelWidth, kPanelHeight, ST77XX_RED);
@@ -45,8 +39,7 @@ void TftDebugDisplay::render()
     printCentered(currentDetail, kPanelY + 28, ST77XX_WHITE);
 }
 
-void TftDebugDisplay::printCentered(const char *text, int16_t y, uint16_t color)
-{
+void TftDebugDisplay::printCentered(const char *text, int16_t y, uint16_t color) {
     if (text == nullptr)
         text = "";
 

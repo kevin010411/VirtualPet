@@ -73,8 +73,7 @@ static bool g_sdBenchmarkMode = false;
 #endif
 
 #if ENABLE_BOOT_WAKE_TIMING
-struct StartupTiming
-{
+struct StartupTiming {
   unsigned long startedAt = 0;
   unsigned long powerSettleMs = 0;
   unsigned long sdInitMs = 0;
@@ -88,8 +87,7 @@ struct StartupTiming
 
 static StartupTiming g_startupTiming;
 
-struct WakeTiming
-{
+struct WakeTiming {
   unsigned long detectedAt = 0;
   unsigned long displayOnMs = 0;
   unsigned long firstPwmMs = 0;
@@ -104,15 +102,13 @@ struct WakeTiming
 
 static WakeTiming g_wakeTiming;
 
-static void writeWakeTiming()
-{
+static void writeWakeTiming() {
   g_wakeTiming.active = false;
   File file = SD.open("/wake_timing.csv", O_WRONLY | O_CREAT | O_APPEND);
   if (!file) return;
 
   constexpr char header[] = "display_on_ms,first_pwm_ms,target_pwm_ms,target_pwm,non_button_returns,button_attempts\n";
-  if (file.fileSize() == 0 && file.print(header) != sizeof(header) - 1)
-  {
+  if (file.fileSize() == 0 && file.print(header) != sizeof(header) - 1) {
     file.close();
     return;
   }
@@ -120,8 +116,7 @@ static void writeWakeTiming()
       g_wakeTiming.displayOnMs, g_wakeTiming.firstPwmMs, g_wakeTiming.targetPwmMs,
       g_wakeTiming.target, g_wakeTiming.nonButtonReturns, g_wakeTiming.buttonAttempts};
   const char *separator = "";
-  for (const unsigned long value : values)
-  {
+  for (const unsigned long value : values) {
     file.print(separator);
     file.print(value);
     separator = ",";
@@ -130,15 +125,12 @@ static void writeWakeTiming()
   file.close();
 }
 
-static void writeStartupTiming(unsigned long firstFrameMs)
-{
-  if (g_startupTiming.written)
-    return;
+static void writeStartupTiming(unsigned long firstFrameMs) {
+  if (g_startupTiming.written) return;
 
   g_startupTiming.written = true;
   File file = SD.open("/boot_timing.txt", O_WRONLY | O_CREAT | O_TRUNC);
-  if (!file)
-    return;
+  if (!file) return;
 
   const struct
   {
@@ -154,8 +146,7 @@ static void writeStartupTiming(unsigned long firstFrameMs)
       {"startup_ready_ms=", g_startupTiming.startupReadyMs},
       {"first_frame_ms=", firstFrameMs},
       {"core_clock_hz=", SystemCoreClock}};
-  for (const auto &field : fields)
-  {
+  for (const auto &field : fields) {
     file.print(field.key);
     file.print(field.value);
     file.print('\n');
@@ -164,46 +155,28 @@ static void writeStartupTiming(unsigned long firstFrameMs)
 }
 #endif
 
-static uint8_t brightnessForVoltageState(VoltageState state)
-{
-  switch (state)
-  {
-  case VoltageState::Critical:
-    return kBacklightCritical;
-  case VoltageState::Dimmed:
-    return kBacklightDimmed;
-  case VoltageState::Normal:
-  default:
-    return kBacklightNormal;
-  }
+static uint8_t brightnessForVoltageState(VoltageState state) {
+  if (state == VoltageState::Critical) return kBacklightCritical;
+  return state == VoltageState::Dimmed ? kBacklightDimmed : kBacklightNormal;
 }
 
-static void writeBacklightPwm(uint8_t brightness)
-{
+static void writeBacklightPwm(uint8_t brightness) {
+  if (brightness == 0) {
 #if defined(PLATFORM_MCU_GD32F103CBT6) && PLATFORM_MCU_GD32F103CBT6
-  if (brightness == 0)
-  {
     analogWrite(BoardConfig::TftBacklightPin, 0);
+#else
+    if (RCC->APB2ENR & RCC_APB2ENR_TIM1EN) TIM1->CR1 = 0;
+#endif
     pinMode(BoardConfig::TftBacklightPin, OUTPUT);
     digitalWrite(BoardConfig::TftBacklightPin, LOW);
     return;
   }
-
+#if defined(PLATFORM_MCU_GD32F103CBT6) && PLATFORM_MCU_GD32F103CBT6
   analogWrite(BoardConfig::TftBacklightPin, brightness);
 #else
   static_assert(BoardConfig::TftBacklightPin == PA9, "Backlight PWM uses TIM1 channel 2 on PA9.");
-  if (brightness == 0)
-  {
-    if (RCC->APB2ENR & RCC_APB2ENR_TIM1EN)
-      TIM1->CR1 = 0;
-    pinMode(BoardConfig::TftBacklightPin, OUTPUT);
-    digitalWrite(BoardConfig::TftBacklightPin, LOW);
-    return;
-  }
-
   const uint32_t compare = (1000U * brightness + 127) / 255;
-  if (!(TIM1->CR1 & TIM_CR1_CEN))
-  {
+  if (!(TIM1->CR1 & TIM_CR1_CEN)) {
     __HAL_RCC_TIM1_CLK_ENABLE();
     uint32_t timerHz = HAL_RCC_GetPCLK2Freq();
     if (RCC->CFGR & RCC_CFGR_PPRE2_2) timerHz *= 2;
@@ -222,46 +195,33 @@ static void writeBacklightPwm(uint8_t brightness)
 #endif
 }
 
-static void setBacklightImmediate(uint8_t brightness)
-{
+static void setBacklightImmediate(uint8_t brightness) {
   g_backlightBrightness = brightness;
   g_backlightTarget = brightness;
   writeBacklightPwm(brightness);
 }
 
-static void setBacklightTarget(uint8_t brightness)
-{
-  g_backlightTarget = brightness;
-  if (brightness < g_backlightBrightness)
-  {
-    g_backlightBrightness = brightness;
-    writeBacklightPwm(brightness);
-  }
+static void setBacklightTarget(uint8_t brightness) {
+  if (brightness < g_backlightBrightness) setBacklightImmediate(brightness);
+  else g_backlightTarget = brightness;
 }
 
-static void updateBacklightRamp(unsigned long now)
-{
-  if (g_restoreBacklightAfterRender || g_backlightBrightness >= g_backlightTarget)
-    return;
-
-  if (now - g_lastBacklightRampAt < kBacklightRampIntervalMs)
-    return;
+static void updateBacklightRamp(unsigned long now) {
+  if (g_restoreBacklightAfterRender || g_backlightBrightness >= g_backlightTarget ||
+      now - g_lastBacklightRampAt < kBacklightRampIntervalMs) return;
 
   g_lastBacklightRampAt = now;
   const uint8_t remaining = g_backlightTarget - g_backlightBrightness;
   g_backlightBrightness += remaining > kBacklightRampStep ? kBacklightRampStep : remaining;
   writeBacklightPwm(g_backlightBrightness);
 #if ENABLE_BOOT_WAKE_TIMING
-  if (g_wakeTiming.active && !g_wakeTiming.complete)
-  {
+  if (g_wakeTiming.active && !g_wakeTiming.complete) {
     const unsigned long elapsed = millis() - g_wakeTiming.detectedAt;
-    if (!g_wakeTiming.firstPwmRecorded)
-    {
+    if (!g_wakeTiming.firstPwmRecorded) {
       g_wakeTiming.firstPwmMs = elapsed;
       g_wakeTiming.firstPwmRecorded = true;
     }
-    if (g_backlightBrightness == g_backlightTarget)
-    {
+    if (g_backlightBrightness == g_backlightTarget) {
       g_wakeTiming.targetPwmMs = elapsed;
       g_wakeTiming.target = g_backlightTarget;
       g_wakeTiming.complete = true;
@@ -272,8 +232,7 @@ static void updateBacklightRamp(unsigned long now)
 
 static uint8_t desiredBacklight(unsigned long now);
 
-static void showSdInitError()
-{
+static void showSdInitError() {
   tft.fillScreen(ST77XX_BLACK);
   tft.setTextWrap(true);
   tft.setTextColor(ST77XX_RED);
@@ -292,20 +251,17 @@ static void playCheatStageDaysBeep() {}
 static bool g_buttonBeepActive = false;
 static unsigned long g_buttonBeepStartedAt = 0;
 
-static void updateButtonBeep(unsigned long now)
-{
+static void updateButtonBeep(unsigned long now) {
 #if ENABLE_SEQUENCE_AUDIO
   if (game.audioActive()) { g_buttonBeepActive = false; return; }
 #endif
-  if (g_buttonBeepActive && now - g_buttonBeepStartedAt >= 35)
-  {
+  if (g_buttonBeepActive && now - g_buttonBeepStartedAt >= 35) {
     digitalWrite(BoardConfig::buzzerPin, LOW);
     g_buttonBeepActive = false;
   }
 }
 
-void playButtonBeep()
-{
+void playButtonBeep() {
 #if ENABLE_SEQUENCE_AUDIO
   if (game.audioActive()) return;
 #endif
@@ -314,8 +270,7 @@ void playButtonBeep()
   g_buttonBeepActive = true;
 }
 
-void playCheatStageDaysBeep()
-{
+void playCheatStageDaysBeep() {
   playButtonBeep();
   delay(35);
   updateButtonBeep(millis());
@@ -324,33 +279,25 @@ void playCheatStageDaysBeep()
 }
 #endif
 
-static uint8_t desiredBacklight(unsigned long now)
-{
+static uint8_t desiredBacklight(unsigned long now) {
   return powerController.brightness(now, brightnessForVoltageState(voltageMonitor.state()));
 }
 
-static void updateBacklightAfterRender(unsigned long now)
-{
-  if (g_restoreBacklightAfterRender &&
-      (!game.isReady() || !game.hasPendingTime() || game.hasTransientAnimation()))
-  {
+static void updateBacklightAfterRender(unsigned long now) {
+  if (g_restoreBacklightAfterRender && (!game.hasPendingTime() || game.hasTransientAnimation()))
     g_restoreBacklightAfterRender = false;
-  }
   setBacklightTarget(g_restoreBacklightAfterRender ? 0 : desiredBacklight(now));
   updateBacklightRamp(now);
 }
 
-void noteInteraction(unsigned long now = millis())
-{
+void noteInteraction(unsigned long now = millis()) {
   powerController.interact(now);
 }
 
-static void synchronizeGameTime(bool waking = false)
-{
+static void synchronizeGameTime(bool waking = false) {
   uint32_t rtcSeconds = 0, epoch = 0;
   g_rtcReady = RtcClock::pollSeconds(rtcSeconds, epoch);
-  while (waking && !g_rtcReady && tft.wakeDelayPending())
-  {
+  while (waking && !g_rtcReady && tft.wakeDelayPending()) {
     __WFI();
     g_rtcReady = RtcClock::pollSeconds(rtcSeconds, epoch);
   }
@@ -358,30 +305,22 @@ static void synchronizeGameTime(bool waking = false)
   if (!voltageMonitor.isCritical()) game.synchronizeTime(seconds);
 }
 
-static bool confirmVoltageRecoveredFromCritical()
-{
+static bool confirmVoltageRecoveredFromCritical() {
   const unsigned long recoveredSince = millis();
-  while (millis() - recoveredSince < VoltageMonitor::kRecoveryConfirmMs)
-  {
+  while (millis() - recoveredSince < VoltageMonitor::kRecoveryConfirmMs) {
     delay(VoltageMonitor::kSampleIntervalMs);
-    if (McuPower::sampleVoltage() == VoltageState::Critical)
-      return false;
+    if (McuPower::sampleVoltage() == VoltageState::Critical) return false;
   }
 
   return true;
 }
 
-static void clearPanelPixels()
-{
-  tft.fillScreen(ST77XX_BLACK);
-}
+static void clearPanelPixels() { tft.fillScreen(ST77XX_BLACK); }
 
-void enterSleep()
-{
+void enterSleep() {
   const bool deadBeforeSleep = game.isDead();
   uint32_t lastWake = buttons.wakeGeneration();
-  if (g_isSleeping || !g_rtcReady)
-    return;
+  if (g_isSleeping || !g_rtcReady) return;
 
 #if ENABLE_BOOT_WAKE_TIMING
   g_wakeTiming = {};
@@ -403,16 +342,14 @@ void enterSleep()
   digitalWrite(BoardConfig::TftCsPin, HIGH);
   digitalWrite(BoardConfig::SdCsPin, HIGH);
 
-  while (true)
-  {
+  while (true) {
     McuPower::sleepIfIdle(
         [](uint32_t generation) { return !buttons.isHeld() && buttons.wakeGeneration() == generation; },
         lastWake);
     const uint32_t currentWake = buttons.wakeGeneration();
     const bool buttonWake = currentWake != lastWake || buttons.isHeld();
     lastWake = currentWake;
-    if (!buttonWake)
-    {
+    if (!buttonWake) {
 #if ENABLE_BOOT_WAKE_TIMING
       ++g_wakeTiming.nonButtonReturns;
 #endif
@@ -427,17 +364,14 @@ void enterSleep()
     buttons.clearFlags();
 
     const VoltageMonitor::WakeResult wake = voltageMonitor.observeWake(McuPower::sampleVoltage());
-    if (wake == VoltageMonitor::WakeResult::Retry)
-    {
+    if (wake == VoltageMonitor::WakeResult::Retry) {
       if (buttons.isHeld()) delay(VoltageMonitor::kSampleIntervalMs);
       continue;
     }
 
-    if (wake == VoltageMonitor::WakeResult::ConfirmRecovery)
-    {
+    if (wake == VoltageMonitor::WakeResult::ConfirmRecovery) {
       // Keep the screen dark while checking that voltage has recovered.
-      if (!confirmVoltageRecoveredFromCritical())
-        continue;
+      if (!confirmVoltageRecoveredFromCritical()) continue;
 
       const VoltageState recoveredSample = McuPower::sampleVoltage();
       game.endBatteryAnimation();
@@ -450,8 +384,7 @@ void enterSleep()
   RtcClock::requestSynchronization();
   if (game.isReady())
     synchronizeGameTime(true);
-  if (deadBeforeSleep && !voltageMonitor.isCritical() && game.isDead() && game.isReady())
-  {
+  if (deadBeforeSleep && !voltageMonitor.isCritical() && game.isDead() && game.isReady()) {
     game.OnDeathKey();
     buttons.clearFlags();
   }
@@ -469,8 +402,7 @@ void enterSleep()
   tft.waitUntilWritable(); // DISPON bypasses startWrite() on paths without a redraw.
   tft.enableDisplay(true);
 #if ENABLE_BOOT_WAKE_TIMING
-  if (g_sdReady && game.isReady())
-  {
+  if (g_sdReady && game.isReady()) {
     g_wakeTiming.detectedAt = buttonDetectedAt;
     g_wakeTiming.displayOnMs = millis() - buttonDetectedAt;
     g_wakeTiming.active = true;
@@ -485,32 +417,27 @@ void enterSleep()
   if (g_rtcReady) updateBacklightAfterRender(millis());
 }
 
-void onPreviousButton()
-{
+void onPreviousButton() {
   game.OnRightKey();
   noteInteraction();
 }
 
-void onNextButton()
-{
+void onNextButton() {
   game.OnLeftKey();
   noteInteraction();
 }
 
-void onConfirmButton()
-{
+void onConfirmButton() {
   game.OnConfirmKey();
   noteInteraction();
 }
 
-void onConfirmHold()
-{
+void onConfirmHold() {
   game.OnReturnHome();
   noteInteraction();
 }
 
-static void beginTftReset()
-{
+static void beginTftReset() {
   setBacklightImmediate(0);
   pinMode(BoardConfig::TftRstPin, OUTPUT);
   digitalWrite(BoardConfig::TftRstPin, HIGH);
@@ -518,14 +445,12 @@ static void beginTftReset()
   digitalWrite(BoardConfig::TftRstPin, LOW);
 }
 
-static void clearTft()
-{
+static void clearTft() {
   clearPanelPixels();
   tft.setTextColor(ST77XX_RED);
 }
 
-static void finishTftStartupReset(unsigned long resetLowStartedAt)
-{
+static void finishTftStartupReset(unsigned long resetLowStartedAt) {
   const unsigned long elapsedLow = millis() - resetLowStartedAt;
   if (elapsedLow < kTftStartupResetLowMs)
     delay(kTftStartupResetLowMs - elapsedLow);
@@ -534,8 +459,7 @@ static void finishTftStartupReset(unsigned long resetLowStartedAt)
   delay(kTftStartupResetHighMs);
 }
 
-static void restartTftFromCheatMode()
-{
+static void restartTftFromCheatMode() {
   noteInteraction();
   beginTftReset();
   delay(200);
@@ -557,8 +481,7 @@ static void restartTftFromCheatMode()
   setBacklightTarget(desiredBacklight(millis()));
 }
 
-static void resetPetFromCheatMode()
-{
+static void resetPetFromCheatMode() {
   noteInteraction();
   setBacklightImmediate(0);
   game.resetPet();
@@ -567,15 +490,13 @@ static void resetPetFromCheatMode()
   setBacklightTarget(desiredBacklight(millis()));
 }
 
-static void enterLowBatteryMode()
-{
+static void enterLowBatteryMode() {
   buttons.clearFlags();
   setBacklightTarget(kBacklightCritical);
   if (game.isReady()) game.enterLowBattery();
 }
 
-static void leaveLowBatteryMode(unsigned long now)
-{
+static void leaveLowBatteryMode(unsigned long now) {
   buttons.clearFlags();
   game.endBatteryAnimation();
   noteInteraction(now);
@@ -583,50 +504,37 @@ static void leaveLowBatteryMode(unsigned long now)
     setBacklightTarget(desiredBacklight(now));
 }
 
-static void applyVoltageTransition(VoltageState previousState, unsigned long now)
-{
+static void applyVoltageTransition(VoltageState previousState, unsigned long now) {
   const VoltageState nextState = voltageMonitor.state();
-  if (previousState == nextState)
-    return;
+  if (previousState == nextState) return;
 
   if (!g_restoreBacklightAfterRender)
     setBacklightTarget(desiredBacklight(now));
 
-  if (nextState == VoltageState::Critical)
-  {
-    enterLowBatteryMode();
-    return;
-  }
-
-  if (previousState == VoltageState::Critical)
-    leaveLowBatteryMode(now);
+  if (nextState == VoltageState::Critical) enterLowBatteryMode();
+  else if (previousState == VoltageState::Critical) leaveLowBatteryMode(now);
 }
 
-static void updateVoltageState(unsigned long now)
-{
-  if (voltageMonitor.sampleDue(now))
-  {
+static void updateVoltageState(unsigned long now) {
+  if (voltageMonitor.sampleDue(now)) {
     const VoltageState previousState = voltageMonitor.state();
     voltageMonitor.observe(now, McuPower::sampleVoltage());
     applyVoltageTransition(previousState, now);
   }
 
-  if (!voltageMonitor.isCritical())
-    return;
+  if (!voltageMonitor.isCritical()) return;
 
   game.updateBatteryAnimation(now);
   if (voltageMonitor.shouldStop(now))
     enterSleep();
 }
 
-static void revealStartupBackground()
-{
+static void revealStartupBackground() {
   synchronizeGameTime();
   setBacklightImmediate(kBacklightNormal);
 }
 
-void setup()
-{
+void setup() {
 #if ENABLE_BOOT_WAKE_TIMING
   g_startupTiming = StartupTiming{};
   g_startupTiming.startedAt = millis();
@@ -671,8 +579,7 @@ void setup()
 
   // The controller must finish software reset before Sleep Out. Start the
   // 500 ms Sleep Out window first, then fill it with SD and game preparation.
-  while (!tft.startupWorkWindowOpen())
-  {
+  while (!tft.startupWorkWindowOpen()) {
     tft.advanceStartup(millis());
     delay(1);
   }
@@ -704,22 +611,19 @@ void setup()
 #if ENABLE_BOOT_WAKE_TIMING
   g_startupTiming.gamePrepareMs = millis() - sessionStartedAt;
 #endif
-  while (!tft.advanceStartup(millis()) && !tft.startupDisplayOn())
-  {
+  while (!tft.advanceStartup(millis()) && !tft.startupDisplayOn()) {
     if (!g_rtcReady) synchronizeGameTime();
     __WFI();
   }
   tft.setDisplayOffset(BoardConfig::TftColOffset, BoardConfig::TftRowOffset);
   tft.setTextColor(ST77XX_RED);
-  if (!sdStarted)
-  {
+  if (!sdStarted) {
     showSdInitError();
     noteInteraction();
     return;
   }
 #if ENABLE_SD_BENCHMARK
-  if (g_sdBenchmarkMode)
-  {
+  if (g_sdBenchmarkMode) {
     clearPanelPixels();
     setBacklightImmediate(kBacklightNormal);
     runSdBenchmark(SD, tft, sdBeginUs);
@@ -736,8 +640,7 @@ void setup()
   uint8_t layoutId;
   bool fullScreen;
   const bool opaqueLayout = gamePrepared && renderer.currentLayoutId(layoutId, &fullScreen) && !fullScreen;
-  if (!opaqueLayout)
-  {
+  if (!opaqueLayout) {
     clearPanelPixels();
     synchronizeGameTime();
   }
@@ -748,11 +651,9 @@ void setup()
   g_startupTiming.gameRenderMs = millis() - gameFinishStartedAt;
   g_startupTiming.gameSetupMs += g_startupTiming.gameRenderMs;
 #endif
-  if (!g_gameReady)
-  {
+  if (!g_gameReady) {
     if (!gamePrepared) game.finish_setup_game();
-    else if (opaqueLayout)
-    {
+    else if (opaqueLayout) {
       if (g_backlightBrightness) setBacklightImmediate(0);
       clearPanelPixels();
       renderer.showResourceError();
@@ -781,21 +682,15 @@ void setup()
 #endif
 }
 
-void loop()
-{
+void loop() {
 #if ENABLE_SD_BENCHMARK
-  if (g_sdBenchmarkMode)
-  {
-    delay(25);
-    return;
-  }
+  if (g_sdBenchmarkMode) return delay(25);
 #endif
   const unsigned long now = millis();
   updateButtonBeep(now);
   updateVoltageState(now);
   const bool ready = g_sdReady && game.isReady();
-  if (voltageMonitor.isCritical())
-  {
+  if (voltageMonitor.isCritical()) {
     if (ready) synchronizeGameTime();
     __WFI();
     return;
@@ -803,31 +698,24 @@ void loop()
   CheatButtonEvent buttonEvent = CheatButtonEvent::None;
   const bool deadBeforeTime = game.isDead();
   if (ready) synchronizeGameTime();
-  if (!deadBeforeTime && game.isDead()) buttons.clearFlags();
-  if (ready && game.isReady())
-  {
-    if (game.isDead())
-    {
-      if (buttons.takeDeathPress())
-      {
+  const bool dead = game.isDead();
+  if (!deadBeforeTime && dead) buttons.clearFlags();
+  if (ready && game.isReady()) {
+    if (dead) {
+      if (buttons.takeDeathPress()) {
         noteInteraction();
         playButtonBeep();
         game.OnDeathKey();
         buttons.clearFlags();
       }
-    }
-    else
-    {
+    } else {
 #if ENABLE_INSTRUCTION_RESPONSE
       static bool captured = false;
-      if (game.capturesInstructionInput())
-      {
+      if (game.capturesInstructionInput()) {
         captured = true;
         uint8_t held = 0, pressed = 0; uint32_t timestamp = 0;
-        for (uint8_t edge = 0; edge < 3; ++edge)
-        {
-          if (buttons.instructionSample(held, pressed, timestamp))
-          {
+        for (uint8_t edge = 0; edge < 3; ++edge) {
+          if (buttons.instructionSample(held, pressed, timestamp)) {
             onConfirmHold();
             buttons.clearFlags();
             captured = false;
@@ -837,9 +725,7 @@ void loop()
         }
         game.instructionPending(buttons.instructionPending(), buttons.instructionPendingAt(), buttons.instructionRawMask());
         if (held) noteInteraction();
-      }
-      else
-      {
+      } else {
         if (captured) { buttons.clearFlags(); captured = false; }
 #endif
         const ButtonCallback holdAction = game.canReturnHome() ? onConfirmHold : nullptr;
@@ -849,12 +735,10 @@ void loop()
       }
 #endif
     }
-  }
-  else
+  } else
     buttons.clearFlags(); // Fatal screens discard gestures.
   if (buttons.isDebouncedHeld()) noteInteraction();
-  switch (buttonEvent)
-  {
+  switch (buttonEvent) {
   case CheatButtonEvent::Entered:
     noteInteraction();
     playButtonBeep();
@@ -883,15 +767,13 @@ void loop()
   const bool busy = !g_rtcReady || buttons.isHeld() ||
       (g_sdReady && SD.card()->isBusy()) ||
       (game.isReady() && (game.preventsIdleSleep() || game.hasPendingTime()));
-  if (powerController.shouldSleep(sleepCheckNow, busy))
-  {
+  if (powerController.shouldSleep(sleepCheckNow, busy)) {
     enterSleep();
     return;
   }
 
   const bool deadBeforeLoop = game.isDead();
-  if (game.isReady())
-  {
+  if (game.isReady()) {
 #if ENABLE_CAPTURE_GAME
     game.loop_game(buttons.confirmHoldPending());
 #else

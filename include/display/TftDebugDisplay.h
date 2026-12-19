@@ -1,14 +1,12 @@
-#ifndef TFT_DEBUG_DISPLAY_H
-#define TFT_DEBUG_DISPLAY_H
+#pragma once
 
 #include "common/AppProfile.h"
 
-#if ENABLE_STARTUP_ERROR_DETAIL || ENABLE_ASSET_ERROR_DETAIL || ENABLE_SAVE_STATUS_DISPLAY
+#if HAS_DEBUG_DISPLAY
 #include "platform/Panel.h"
 #include "common/DebugDisplay.h"
 
-class TftDebugDisplay : public DebugDisplay
-{
+class TftDebugDisplay : public DebugDisplay {
 public:
     explicit TftDebugDisplay(Panel *display);
 
@@ -24,5 +22,3 @@ private:
     void printCentered(const char *text, int16_t y, uint16_t color);
 };
 #endif
-
-#endif // TFT_DEBUG_DISPLAY_H

@@ -70,7 +70,7 @@ int main(int argc,char **argv)
         RuntimeContract config ={};
         const bool accepted=loadFixtureContract(original, manifest, 1, 1, config);
         assert(accepted==(card==1));
-        if(accepted) assert(config.buttons.buttons[0].systemCommandId!=RuntimeSystemCommandId::InstructionResponse);
+        if(accepted) assert(config.buttons.buttons[0].systemCommandId()!=RuntimeSystemCommandId::InstructionResponse);
     }
     puts("[PASS] feature-disabled reader accepts the unused export and rejects the enabled maximum package");
     puts("[PASS] legacy Runtime Table v22 through v27 headers rejected");

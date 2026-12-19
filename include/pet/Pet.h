@@ -1,5 +1,4 @@
-#ifndef PET_H
-#define PET_H
+#pragma once
 
 #include <Arduino.h>
 #include "common/AppProfile.h"
@@ -12,8 +11,7 @@ static constexpr size_t kCollectionProgressCount = 64;
 static constexpr uint16_t kNoActiveStatEvent = UINT16_MAX;
 
 #if ENABLE_EVENT_LINKS
-struct EventProgress
-{
+struct EventProgress {
     uint8_t history[32];
     uint8_t phase;
     uint8_t idle;
@@ -26,8 +24,7 @@ struct EventProgress
 };
 #endif
 
-struct PersistedPetState
-{
+struct PersistedPetState {
     uint32_t magic;
     uint16_t version;
 #if ENABLE_EVENT_LINKS
@@ -64,8 +61,7 @@ struct PersistedPetState
     uint32_t crc32;
 };
 
-struct PetStatSnapshot
-{
+struct PetStatSnapshot {
     static constexpr size_t kCustomStatCount = kPetCustomStatCount;
 
     uint32_t stage_days;
@@ -81,8 +77,7 @@ struct PetStatSnapshot
 #endif
 };
 
-class Pet
-{
+class Pet {
 public:
     static constexpr uint32_t kPetStateMagic = 0x50455431;
     static constexpr uint16_t kPetStateBaseVersion = ENABLE_SHOP ? 20 : 19;
@@ -107,6 +102,7 @@ public:
     void retainCollectionFrom(const PersistedPetState &previous);
 #endif
 #if ENABLE_DEATH
+    static bool deathTriggered(uint16_t mask, const uint32_t *stats);
     void configureDeath(bool enabled, uint16_t statMask);
     bool evaluateDeath();
 #else
@@ -119,29 +115,27 @@ public:
 
     uint8_t speciesSlot() const;
     uint8_t outfitSlot() const;
-    uint32_t stageDays() const;
-    void setStageDays(uint32_t value);
+    uint32_t stageDays() const { return st.stage_days; }
+    void setStageDays(uint32_t value) { st.stage_days = value > kStageDaysMax ? kStageDaysMax : value; }
     bool commitStatSnapshot(const PetStatSnapshot &snapshot, size_t count);
     bool commitPetStats(const uint32_t *customStats, size_t customStatCount);
     bool commitPetDay(const uint32_t *customStats, size_t customStatCount, uint32_t days = 1);
     PetStatSnapshot statSnapshot() const;
-    uint32_t customStat(uint8_t index) const;
+    uint32_t customStat(uint8_t index) const { return index < kPetCustomStatCount ? st.customStats[index] : 0; }
     bool setCustomStat(uint8_t index, uint32_t value);
     bool setSpeciesSlot(uint8_t slot);
     bool setOutfitSlot(uint8_t slot);
-    uint8_t outfitUnlockMask() const;
-    bool isOutfitUnlocked(uint8_t slot) const;
+    uint8_t outfitUnlockMask() const { return st.outfitUnlockMask; }
+    bool isOutfitUnlocked(uint8_t slot) const { return slot >= 1 && slot <= 8 && (st.outfitUnlockMask & (1U << (slot - 1U))) != 0; }
     void unlockOutfit(uint8_t slot);
-    void initializeOutfitUnlockMask(uint8_t mask);
-    bool commitConsumableOutfitUnlock(uint8_t outfitSlot,
-                                      const PetStatSnapshot &consumedStats);
+    void initializeOutfitUnlockMask(uint8_t mask) { st.outfitUnlockMask = mask; }
+    bool commitConsumableOutfitUnlock(uint8_t outfitSlot, const PetStatSnapshot &consumedStats);
     bool isFirstLaunchComplete() const;
     void markFirstLaunchComplete();
 #if ENABLE_EVENT_LINKS
     bool startupActionStarted() const { return (st.flowFlags & kStartupStarted) != 0; }
     void markStartupActionStarted() { st.flowFlags |= kStartupStarted; st.startupCursor = 0; }
-    void undoStartupStep(bool first)
-    {
+    void undoStartupStep(bool first) {
         if (first) st.flowFlags &= ~kStartupStarted;
         else --st.startupCursor;
     }
@@ -152,21 +146,21 @@ public:
     bool isFirstStartCompleted() const;
     void markFirstStartCompleted();
     void resetFirstStartCompleted();
-    const PersistedPetState &persistentState() const;
+    const PersistedPetState &persistentState() const { return st; }
     bool restoreState(const PersistedPetState &state);
     bool configureCollection(uint32_t fingerprint);
-    bool isCollectionOwned(uint8_t slot) const;
+    bool isCollectionOwned(uint8_t slot) const { return slot < 64 && (st.collectionMask & (uint64_t(1) << slot)) != 0; }
     void acquireCollection(uint8_t slot);
 #if ENABLE_CAPTURE_GAME
     bool recordFirstCapture(uint32_t fingerprint, uint8_t slot);
 #endif
 #if ENABLE_COLLECTION_GAME_EVENTS
     bool configureCollectionProgress(uint32_t fingerprint);
-    uint32_t collectionProgress(uint8_t slot) const;
+    uint32_t collectionProgress(uint8_t slot) const { return slot < kCollectionProgressCount ? st.collectionProgress[slot] : 0; }
     void setCollectionProgress(uint8_t slot, uint32_t value);
 #endif
     bool configureTrackedActions(uint32_t fingerprint);
-    uint16_t actionCount(uint8_t slot) const;
+    uint16_t actionCount(uint8_t slot) const { return slot < kTrackedActionCount ? st.actionCounts[slot] : 0; }
     void incrementActionCount(uint8_t slot);
     void resetActionCounts();
 
@@ -179,5 +173,3 @@ private:
 #endif
 
 };
-
-#endif

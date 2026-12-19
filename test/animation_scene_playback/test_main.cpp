@@ -227,7 +227,6 @@ void testAppearanceRedraw()
     config.layout.screenRules[1] = {1, 100, 6};
     config.layout.screenRuleCount = 2;
     config.behavior.statCount = 1;
-    config.buttons.buttons[0].active = true;
     config.buttons.buttons[0].kind = PetBehaviorButtonKind::UserAction;
     AssetResources resources(nullptr);
     Renderer renderer(nullptr, resources);

@@ -8,62 +8,41 @@
 #include "common/FirmwareRandom.h"
 #include "appearance/AppearanceLoader.h"
 #include "common/LittleEndian.h"
-#include "common/SdBinaryRead.h"
+#include "resources/detail/RuntimeRecords.h"
 #include "collection/CollectionGameEvent.h"
 
-namespace
-{
-PlaybackResult resolveActionAnimation(const PetBehaviorActionPlayback &playback,
-                                      AssetResources &resources,
-                                      Animation &animation)
-{
-    if (!playback.animation.valid() || playback.playbackCount == 0)
-        return PlaybackResult::PlaybackFailed;
+namespace {
+PlaybackResult resolveActionAnimation(const PetBehaviorActionPlayback &playback, AssetResources &resources,
+                                      Animation &animation) {
+    if (!playback.animation.valid() || playback.playbackCount == 0) return PlaybackResult::PlaybackFailed;
     animation = Animation::complete(playback.animation, playback.playbackCount);
-    if (playback.versionSelection != 0)
-    {
+    if (playback.versionSelection != 0) {
         animation.versionIndex = playback.versionSelection - 1;
         return resources.frameCountFor(playback.animation, animation.versionIndex) != 0
             ? PlaybackResult::Accepted : PlaybackResult::AnimationMissing;
     }
     const uint16_t versionCount = resources.versionCountFor(playback.animation);
-    if (versionCount == 0)
-        return PlaybackResult::AnimationMissing;
+    if (versionCount == 0) return PlaybackResult::AnimationMissing;
     animation.versionIndex = versionCount == 1 ? 0 : static_cast<uint8_t>(FirmwareRandom::below(versionCount));
     return PlaybackResult::Accepted;
 }
-struct ActionEffectFile
-{
-    SdBaseFile file;
-    SdFat *sd = nullptr;
-    uint32_t offset = 0;
+struct ActionEffectFile {
+    SdFat *sd;
+    uint32_t offset;
+    RuntimeRecords records;
     bool opened = false;
     bool failed = false;
-    ActionEffectFile() = default;
-    ActionEffectFile(SdFat *card, uint32_t start) : sd(card), offset(start) {}
-    ~ActionEffectFile() { file.close(); }
 };
 
-bool readActionEffect(void *context, uint16_t row, PetBehaviorActionEffectConfig &effect)
-{
+bool readActionEffect(void *context, uint16_t row, PetBehaviorActionEffectConfig &effect) {
     auto &source = *static_cast<ActionEffectFile *>(context);
-    PetBehaviorActionEffectConfig record;
-    if (!source.opened)
-    {
-        if (source.sd == nullptr || !source.file.open("/runtime.bin", FILE_READ))
-        { source.failed = true; return false; }
-        source.opened = true;
-    }
-    if (!readSdAt(source.file, source.offset + static_cast<uint32_t>(row) * sizeof(record),
-                  reinterpret_cast<uint8_t *>(&record), sizeof(record)))
-    { source.failed = true; return false; }
-    effect = record;
-    return true;
+    if (!source.opened) source.opened = source.records.open(source.sd);
+    source.failed = !source.opened || !source.records.read(source.offset, row, effect);
+    return !source.failed;
 }
 } // namespace
 
-PetBehaviorRuntime::PetBehaviorRuntime(const PetBehaviorConfig &configRef,
-                                       Pet &petRef,
+PetBehaviorRuntime::PetBehaviorRuntime(const PetBehaviorConfig &configRef, Pet &petRef,
                                        AnimationController &animationsRef,
                                        AssetResources &resourcesRef
 #if ENABLE_COLLECTION_GAME_EVENTS
@@ -81,44 +60,41 @@ PetBehaviorRuntime::PetBehaviorRuntime(const PetBehaviorConfig &configRef,
 {
 }
 
-bool PetBehaviorRuntime::hasAction(uint8_t actionSlot) const
-{
+#if ENABLE_COLLECTION_CATALOG
+void PetBehaviorRuntime::recordTrackedAction(uint8_t slot) {
+    for (uint8_t i = 0; i < config.trackedActionCount; ++i)
+        if (config.trackedActions[i] == slot) return pet.incrementActionCount(i);
+}
+#endif
+
+bool PetBehaviorRuntime::hasAction(uint8_t actionSlot) const {
     return actionSlot < kMaxPetBehaviorActions && config.actions[actionSlot].active;
 }
 
-void PetBehaviorRuntime::initializeStats()
-{
+void PetBehaviorRuntime::initializeStats() {
     resetTransientState();
     PetStatSnapshot state = pet.statSnapshot();
     initializePetBehaviorStats(config, state);
     pet.commitStatSnapshot(state, kPetBehaviorSlotCount);
 }
 
-bool PetBehaviorRuntime::catchUpDays(AppearanceLoader &loader, uint32_t limit, uint32_t &days) const
-{
+bool PetBehaviorRuntime::catchUpDays(AppearanceLoader &loader, uint32_t limit, uint32_t &days) const {
     return loader.catchUpDays(config, pet.statSnapshot(), dailyChangePauses, limit, days);
 }
 
 bool PetBehaviorRuntime::applyDayChanges(PetStatSnapshot &state, PetBehaviorDailyChangePauses &pauses,
-                                         uint32_t days) const
-{
+                                         uint32_t days) const {
     applyPetBehaviorDailyChanges(config, state, pauses, days);
     state.stage_days = applyStageDaysEffect(state.stage_days, PetBehaviorEffectOperation::Change, days);
-    for (uint8_t i = 0; i < config.dayResetCount; ++i)
-    {
+    for (uint8_t i = 0; i < config.dayResetCount; ++i) {
         const auto &effect = config.dayResets[i];
-        if (effect.statSlot == kStageDaysEffectSlot)
-            state.stage_days = applyStageDaysEffect(state.stage_days, effect.operation, effect.value);
-        else if (effect.statSlot < config.statCount)
-            state.customStats[effect.statSlot] = static_cast<uint32_t>(
-                effect.value > config.stats[effect.statSlot].maxValue ? config.stats[effect.statSlot].maxValue : effect.value);
-        else return false;
+        if (effect.statSlot != kStageDaysEffectSlot && effect.statSlot >= config.statCount) return false;
+        applyPetBehaviorEffect(config, state, effect);
     }
     return true;
 }
 
-bool PetBehaviorRuntime::advancePetDay(uint32_t days)
-{
+bool PetBehaviorRuntime::advancePetDay(uint32_t days) {
     const PersistedPetState before = pet.persistentState();
     PetStatSnapshot state = pet.statSnapshot();
     PetBehaviorDailyChangePauses nextPauses = dailyChangePauses;
@@ -129,20 +105,17 @@ bool PetBehaviorRuntime::advancePetDay(uint32_t days)
     return true;
 }
 
-PetBehaviorActionResult PetBehaviorRuntime::executeAction(uint8_t actionSlot)
-{
+PetBehaviorActionResult PetBehaviorRuntime::executeAction(uint8_t actionSlot) {
     if (pet.isDead() || pet.pendingActionOutcome() != UINT8_MAX || !hasAction(actionSlot))
         return PetBehaviorActionResult::Rejected;
 
     PetStatSnapshot state = pet.statSnapshot();
-    if (config.actionGateCount)
-    {
-        ActionEffectFile gateSource;
+    if (config.actionGateCount) {
+        RuntimeRecords gateSource;
         SdBaseFile &file = gateSource.file;
         if (!file.open("/runtime.bin", FILE_READ) || !file.seekSet(config.actionGatesOffset))
             return PetBehaviorActionResult::ResourceReadFailed;
-        for (uint16_t i = 0; i < config.actionGateCount; ++i)
-        {
+        for (uint16_t i = 0; i < config.actionGateCount; ++i) {
             uint8_t record[12];
             if (file.read(record, sizeof(record)) != sizeof(record))
                 return PetBehaviorActionResult::ResourceReadFailed;
@@ -157,8 +130,7 @@ PetBehaviorActionResult PetBehaviorRuntime::executeAction(uint8_t actionSlot)
             if (record[3]) right = right == 255 ? state.stage_days : state.customStats[right];
             const bool accepted = record[2] == 0 ? left < right : record[2] == 1 ? left <= right :
                 record[2] == 2 ? left == right : record[2] == 3 ? left >= right : left > right;
-            if (!accepted)
-            {
+            if (!accepted) {
 #if ENABLE_EVENT_LINKS
                 file.close();
                 if (usesStatEvents() && !settleStatMutation(saveContext, {state, static_cast<uint8_t>(actionSlot + 128), false}))
@@ -173,7 +145,7 @@ PetBehaviorActionResult PetBehaviorRuntime::executeAction(uint8_t actionSlot)
     PetBehaviorDailyChangePauses nextPauses = dailyChangePauses;
     PetBehaviorActionPlayback playback = {};
     uint8_t selectedOutcome = UINT8_MAX;
-    ActionEffectFile effectSource(resources.sdCard(), config.actionEffectsOffset);
+    ActionEffectFile effectSource{resources.sdCard(), config.actionEffectsOffset, {}};
     if (!applyPetBehaviorAction(
             config, actionSlot, state, nextPauses, playback, FirmwareRandom::below,
             readActionEffect, &effectSource, &selectedOutcome))
@@ -182,10 +154,8 @@ PetBehaviorActionResult PetBehaviorRuntime::executeAction(uint8_t actionSlot)
     const bool evolvesAfterPlayback = playback.evolutionSpecies || action.evolutionAfterPlayback;
     if (action.effectsAfterPlayback || evolvesAfterPlayback)
         pet.setPendingActionOutcome(selectedOutcome);
-    if (action.effectsAfterPlayback)
-    {
-        if (saveMutation != nullptr && !saveMutation(saveContext, false))
-        {
+    if (action.effectsAfterPlayback) {
+        if (saveMutation != nullptr && !saveMutation(saveContext, false)) {
             pet.restoreState(before);
             return PetBehaviorActionResult::ResourceReadFailed;
         }
@@ -206,12 +176,10 @@ PetBehaviorActionResult PetBehaviorRuntime::executeAction(uint8_t actionSlot)
 
 PetBehaviorActionResult PetBehaviorRuntime::commitValues(
     PetStatSnapshot &state, uint8_t actionSlot, const PersistedPetState &before, bool advanceDay,
-    PetBehaviorDailyChangePauses *pendingDay)
-{
+    PetBehaviorDailyChangePauses *pendingDay) {
     const bool isAction = actionSlot != UINT8_MAX;
 #if ENABLE_STAT_EVENTS
-    if (usesStatEvents())
-    {
+    if (usesStatEvents()) {
         if (settleStatMutation(saveContext, {state, actionSlot, advanceDay, pendingDay})) return PetBehaviorActionResult::Applied;
         if (isAction) pet.restoreState(before);
         return PetBehaviorActionResult::ResourceReadFailed;
@@ -219,20 +187,16 @@ PetBehaviorActionResult PetBehaviorRuntime::commitValues(
 #else
     (void)advanceDay;
 #endif
-    if (pendingDay && !applyDayChanges(state, *pendingDay, 1))
-    {
+    if (pendingDay && !applyDayChanges(state, *pendingDay, 1)) {
         pet.restoreState(before);
         return PetBehaviorActionResult::ResourceReadFailed;
     }
-    if (!pet.commitStatSnapshot(state, kPetBehaviorSlotCount))
-    {
+    if (!pet.commitStatSnapshot(state, kPetBehaviorSlotCount)) {
         if (isAction) pet.restoreState(before);
         return PetBehaviorActionResult::Rejected;
     }
 #if ENABLE_COLLECTION_CATALOG
-    if (isAction)
-        for (uint8_t index = 0; index < config.trackedActionCount; ++index)
-            if (config.trackedActions[index] == actionSlot) { pet.incrementActionCount(index); break; }
+    if (isAction) recordTrackedAction(actionSlot);
 #endif
 #if ENABLE_COLLECTION_GAME_EVENTS
     const bool recorded = recordCollectionGameEvent(resources.sdCard(), collectionSource, pet, before,
@@ -241,73 +205,51 @@ PetBehaviorActionResult PetBehaviorRuntime::commitValues(
     constexpr bool recorded = true;
 #endif
     const bool needsSave = saveMutation && (isAction || config.manualDays);
-    if (recorded && (!needsSave || saveMutation(saveContext, isAction)))
-        return PetBehaviorActionResult::Applied;
+    if (recorded && (!needsSave || saveMutation(saveContext, isAction))) return PetBehaviorActionResult::Applied;
     pet.restoreState(before);
     return PetBehaviorActionResult::ResourceReadFailed;
 }
 
 PlaybackResult PetBehaviorRuntime::playAction(const PetBehaviorActionConfig &action,
-                                             const PetBehaviorActionPlayback &playback)
-{
+                                             const PetBehaviorActionPlayback &playback) {
     Animation sequence[2 + kMaxPetBehaviorFollowingAnimationsPerAction];
     uint8_t count = 0;
     if (action.followingAnimationCount > kMaxPetBehaviorFollowingAnimationsPerAction ||
         static_cast<uint16_t>(action.firstFollowingAnimation) + action.followingAnimationCount >
             kMaxPetBehaviorFollowingAnimations)
         return PlaybackResult::PlaybackFailed;
-    if (action.prelude.animation.valid())
-    {
-        const PlaybackResult result = resolveActionAnimation(action.prelude, resources, sequence[count]);
+    // Prelude and primary animation are optional. Every following entry is required.
+    for (uint8_t i = 0; i < action.followingAnimationCount + 2; ++i) {
+        const auto &segment = i == 0 ? action.prelude : i == 1 ? playback :
+            config.followingAnimations[action.firstFollowingAnimation + i - 2];
+        if (i < 2 && !segment.animation.valid()) continue;
+        const auto result = resolveActionAnimation(segment, resources, sequence[count]);
         if (result != PlaybackResult::Accepted) return result;
         ++count;
     }
-    for (uint8_t index = 0; index <= action.followingAnimationCount; ++index)
-    {
-        const auto &segment = index == 0 ? playback :
-            config.followingAnimations[action.firstFollowingAnimation + index - 1];
-        if (index == 0 && !segment.animation.valid())
-            continue;
-        const PlaybackResult buildResult = resolveActionAnimation(segment, resources, sequence[count]);
-        if (buildResult != PlaybackResult::Accepted)
-            return buildResult;
-        ++count;
-    }
-
-    if (count == 0)
-        return PlaybackResult::Accepted;
-
-    AnimationSequence request(sequence, count);
-    return animations.replace(request);
+    return count ? animations.replace(AnimationSequence(sequence, count)) : PlaybackResult::Accepted;
 }
 
 PendingActionProgress PetBehaviorRuntime::startPendingPlayback(
-    const PetBehaviorActionConfig &action, const PetBehaviorActionPlayback &playback)
-{
+    const PetBehaviorActionConfig &action, const PetBehaviorActionPlayback &playback) {
     pendingPlaybackStarted = playAction(action, playback) == PlaybackResult::Accepted;
     return pendingPlaybackStarted ? PendingActionProgress::Playing : PendingActionProgress::Failed;
 }
 
-PendingActionProgress PetBehaviorRuntime::continuePendingAction(uint8_t &species, uint8_t &outfit)
-{
+PendingActionProgress PetBehaviorRuntime::continuePendingAction(uint8_t &species, uint8_t &outfit) {
     const uint8_t index = pet.pendingActionOutcome();
-    for (uint8_t slot = 0; slot < config.actionCount; ++slot)
-    {
+    for (uint8_t slot = 0; slot < config.actionCount; ++slot) {
         const auto &action = config.actions[slot];
-        if (index < action.firstOutcome || index >= action.firstOutcome + action.outcomeCount)
-            continue;
+        if (index < action.firstOutcome || index >= action.firstOutcome + action.outcomeCount) continue;
         const auto &playback = config.actionOutcomes[index].animationPlayback;
-        if (!playback.evolutionSpecies && !action.effectsAfterPlayback && !action.evolutionAfterPlayback)
-            break;
-        if (pendingPlaybackStarted && animations.hasFinitePlayback())
-            return PendingActionProgress::Playing;
-        if (action.effectsAfterPlayback)
-        {
+        if (!playback.evolutionSpecies && !action.effectsAfterPlayback && !action.evolutionAfterPlayback) break;
+        if (pendingPlaybackStarted && animations.hasFinitePlayback()) return PendingActionProgress::Playing;
+        if (action.effectsAfterPlayback) {
             const PersistedPetState before = pet.persistentState();
             auto state = pet.statSnapshot();
             auto nextPauses = dailyChangePauses;
             PetBehaviorActionPlayback selected = {};
-            ActionEffectFile effectSource(resources.sdCard(), config.actionEffectsOffset);
+            ActionEffectFile effectSource{resources.sdCard(), config.actionEffectsOffset, {}};
             if (!applyPetBehaviorAction(config, slot, state, nextPauses, selected, nullptr, readActionEffect, &effectSource))
                 return PendingActionProgress::Failed;
             if (!pendingPlaybackStarted) return startPendingPlayback(action, selected);
@@ -321,8 +263,7 @@ PendingActionProgress PetBehaviorRuntime::continuePendingAction(uint8_t &species
         }
         if (!pendingPlaybackStarted) return startPendingPlayback(action, playback);
         pendingPlaybackStarted = false;
-        if (action.evolutionAfterPlayback)
-            return PendingActionProgress::CheckEvolution;
+        if (action.evolutionAfterPlayback) return PendingActionProgress::CheckEvolution;
         species = playback.evolutionSpecies;
         outfit = playback.evolutionOutfit;
         return PendingActionProgress::Evolve;
@@ -330,13 +271,8 @@ PendingActionProgress PetBehaviorRuntime::continuePendingAction(uint8_t &species
     return PendingActionProgress::Failed;
 }
 
-#if ENABLE_GUESS_GAME
-bool PetBehaviorRuntime::applyGuessOutcome(PetBehaviorGuessOutcome outcome)
-{
-    if (pet.isDead()) return false;
-    PetStatSnapshot state = pet.statSnapshot();
-    if (!applyPetBehaviorGuessOutcome(config, outcome, state))
-        return false;
+#if ENABLE_GUESS_GAME || ENABLE_INSTRUCTION_RESPONSE
+bool PetBehaviorRuntime::commitGameResult(const PetStatSnapshot &state) {
 #if ENABLE_STAT_EVENTS
     if (usesStatEvents()) return settleStatMutation(saveContext, {state, UINT8_MAX, false});
 #endif
@@ -344,52 +280,44 @@ bool PetBehaviorRuntime::applyGuessOutcome(PetBehaviorGuessOutcome outcome)
 }
 #endif
 
-AssetData::AnimationRef PetBehaviorRuntime::baseAnimation() const
-{
-#if ENABLE_DEATH
-    if (pet.isDead()) return config.deathAnimation.valid() ? config.deathAnimation : config.idleAnimation;
-#else
-    if (pet.isDead()) return config.idleAnimation;
+#if ENABLE_GUESS_GAME
+bool PetBehaviorRuntime::applyGuessOutcome(PetBehaviorGuessOutcome outcome) {
+    if (pet.isDead()) return false;
+    auto state = pet.statSnapshot();
+    return applyPetBehaviorGuessOutcome(config, outcome, state) && commitGameResult(state);
+}
 #endif
+
+AssetData::AnimationRef PetBehaviorRuntime::baseAnimation() const {
+    if (pet.isDead()) return ENABLE_DEATH && config.deathAnimation.valid() ? config.deathAnimation : config.idleAnimation;
     return config.idleForState(config.stateFor(pet.statSnapshot()));
 }
 
 bool PetBehaviorRuntime::isDead() const { return pet.isDead(); }
 
 #if ENABLE_INSTRUCTION_RESPONSE
-bool PetBehaviorRuntime::applyInstructionResults(const InstructionRuntimeSettings &settings, uint32_t correctMask, uint8_t count, TrainingMode trainingMode)
-{
+bool PetBehaviorRuntime::applyInstructionResults(const InstructionRuntimeSettings &settings, uint32_t correctMask, uint8_t count, TrainingMode trainingMode) {
     if (pet.isDead()) return false;
     PetStatSnapshot state = pet.statSnapshot();
-    if (!applyPetBehaviorInstructionResults(config, settings, correctMask, count, trainingMode, state)) return false;
-#if ENABLE_STAT_EVENTS
-    if (usesStatEvents()) return settleStatMutation(saveContext, {state, UINT8_MAX, false});
-#endif
-    return pet.commitStatSnapshot(state, kPetBehaviorSlotCount);
+    return applyPetBehaviorInstructionResults(config, settings, correctMask, count, trainingMode, state) &&
+           commitGameResult(state);
 }
 #endif
 
 #if ENABLE_STAT_EVENTS
-namespace
-{
-bool wouldDie(const PetBehaviorConfig &config, const PetStatSnapshot &values)
-{
+namespace {
+bool wouldDie(const PetBehaviorConfig &config, const PetStatSnapshot &values) {
 #if ENABLE_DEATH
-    if (config.deathEnabled)
-        for (uint8_t slot = 0; slot < kPetCustomStatCount; ++slot)
-            if ((config.deathStatMask & (1U << slot)) && values.customStats[slot] == 0) return true;
+    return config.deathEnabled && Pet::deathTriggered(config.deathStatMask, values.customStats);
 #else
-    (void)config;
-    (void)values;
-#endif
     return false;
+#endif
 }
 }
 
 
 bool PetBehaviorRuntime::resolveEvents(const StatEventSettings &settings, const PetStatSnapshot &before,
-                                       const StatMutation &mutation, uint8_t option, PetStatEventResult &events) const
-{
+                                       const StatMutation &mutation, uint8_t option, PetStatEventResult &events) const {
     const uint8_t action = mutation.actionSlot;
     events.values = mutation.values;
 #if ENABLE_EVENT_LINKS
@@ -404,8 +332,7 @@ bool PetBehaviorRuntime::resolveEvents(const StatEventSettings &settings, const 
     if (mutation.pendingDay && !applyDayChanges(events.values, *mutation.pendingDay, 1)) return false;
     const auto settled = events.values;
     if (!skip && !(action != UINT8_MAX && wouldDie(config, settled)) &&
-        !settleStatEvents(resources.sdCard(), settings, config, before, settled, events))
-    {
+        !settleStatEvents(resources.sdCard(), settings, config, before, settled, events)) {
         resources.recordAssetDataErrorResource("runtime.bin");
         return false;
     }

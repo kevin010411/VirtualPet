@@ -67,7 +67,7 @@ int main(int argc,char **argv)
             RuntimeSystemCommandId::TrainingMatching,
         };
         for (uint8_t slot = 0; slot < sizeof(commands) / sizeof(commands[0]); ++slot)
-            assert(config.buttons.buttons[slot].systemCommandId == commands[slot]);
+            assert(config.buttons.buttons[slot].systemCommandId() == commands[slot]);
         const auto *matching = config.instruction.trainingCourse(TrainingMode::Matching);
         const auto *memory = config.instruction.trainingCourse(TrainingMode::OrderedMemory);
         const auto *timing = config.instruction.trainingCourse(TrainingMode::Timing);
@@ -104,8 +104,8 @@ int main(int argc,char **argv)
         const auto &course = training->settings;
         assert(course.mode == TrainingMode::OrderedMemory && course.rounds == 5);
         assert(training->frames.valid());
-        assert(config.buttons.buttons[0].systemCommandId == RuntimeSystemCommandId::InstructionResponse);
-        assert(config.buttons.buttons[1].systemCommandId == RuntimeSystemCommandId::InstructionResponseGame);
+        assert(config.buttons.buttons[0].systemCommandId() == RuntimeSystemCommandId::InstructionResponse);
+        assert(config.buttons.buttons[1].systemCommandId() == RuntimeSystemCommandId::InstructionResponseGame);
         assert(config.instruction.instructionSettings.roundCount == 10 && config.instruction.instructionEffectCount == 2);
         const auto effectSlot = config.instruction.instructionEffects[0].statSlot;
         PetStatSnapshot stats = {};
@@ -151,7 +151,7 @@ int main(int argc,char **argv)
     } else assert(config.instruction.instructionEffectCount==0);
     const auto expectedCommand = strcmp(argv[2], "standalone") == 0
         ? RuntimeSystemCommandId::InstructionResponseGame : RuntimeSystemCommandId::InstructionResponse;
-    assert(config.buttons.buttons[0].systemCommandId == expectedCommand);
+    assert(config.buttons.buttons[0].systemCommandId() == expectedCommand);
     for (uint8_t i=0;i<3;++i) {
         assert(config.instruction.instructionOptions[i].valid() && config.instruction.instructionOptions[i].shared());
         assert(config.playback.systemAnimations[35+i].valid());

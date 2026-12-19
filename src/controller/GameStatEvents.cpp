@@ -1,20 +1,14 @@
 #include "controller/Game.h"
 
 #if ENABLE_STAT_EVENTS
-#include "animation/AnimationController.h"
 #include "display/Renderer.h"
 #include "collection/CollectionGameEvent.h"
 #include "pet/Pet.h"
-#include "pet/PetBehaviorRuntime.h"
 #include "resources/AssetResources.h"
 
-bool Game::isRoundComplete() const
-{
-    return statEventsActive() && pet.isRoundComplete();
-}
+bool Game::isRoundComplete() const { return statEventsActive() && pet.isRoundComplete(); }
 
-bool Game::settleStatMutation(const StatMutation &mutation)
-{
+bool Game::settleStatMutation(const StatMutation &mutation) {
     const PersistedPetState previous = pet.persistentState();
     const PetStatSnapshot before = pet.statSnapshot();
     if (pet.isRoundComplete()) return false;
@@ -26,9 +20,7 @@ bool Game::settleStatMutation(const StatMutation &mutation)
     constexpr uint8_t choice = 0;
 #endif
     if (!petBehaviorRuntime.resolveEvents(runtime.statEvents, before, mutation, choice, events)) return false;
-    const uint8_t actionSlot = mutation.actionSlot;
-    if (events.pageCount > sizeof(events.pages) / sizeof(events.pages[0]) - statEventPageCount)
-        return false;
+    if (events.pageCount > sizeof(events.pages) / sizeof(events.pages[0]) - statEventPageCount) return false;
 
     if (!pet.commitStatSnapshot(events.values, kPetCustomStatCount)) return false;
 #if ENABLE_EVENT_LINKS
@@ -36,14 +28,7 @@ bool Game::settleStatMutation(const StatMutation &mutation)
 #endif
     if (runtime.statEvents.persistentStatEvents) pet.setActiveStatEvent(events.values.activeStatEvent);
 #if ENABLE_COLLECTION_CATALOG
-    for (uint8_t index = 0; index < runtime.behavior.trackedActionCount; ++index)
-        if (runtime.behavior.trackedActions[index] == actionSlot)
-        {
-            pet.incrementActionCount(index);
-            break;
-        }
-#else
-    (void)actionSlot;
+    petBehaviorRuntime.recordTrackedAction(mutation.actionSlot);
 #endif
     if (events.terminal && !pet.isDead()) pet.completeRound();
 
@@ -54,16 +39,12 @@ bool Game::settleStatMutation(const StatMutation &mutation)
 #if ENABLE_EVENT_LINKS
     evaluate = (daily || events.values.requestedRoute != UINT16_MAX) && !pet.progress().options;
 #endif
-    if (!pet.isDead() && !pet.isRoundComplete() && evaluate)
-    {
+    if (!pet.isDead() && !pet.isRoundComplete() && evaluate) {
         const auto evolutionResult = appearanceLoader.findEvolutionTarget(events.values, target);
-        if (evolutionResult == EvolutionLookupResult::LoadFailed)
-        {
+        if (evolutionResult == EvolutionLookupResult::LoadFailed) {
             resources.recordAssetDataErrorResource(appearanceLoader.firstAssetDataErrorResource());
             ready = false;
-        }
-        else if (evolutionResult == EvolutionLookupResult::Found && target.speciesSlot != before.speciesSlot)
-        {
+        } else if (evolutionResult == EvolutionLookupResult::Found && target.speciesSlot != before.speciesSlot) {
             activatedTarget = true;
             ready = configureActiveAppearance(target.speciesSlot, target.outfitSlot) &&
                 pet.setSpeciesSlot(target.speciesSlot) && pet.setOutfitSlot(target.outfitSlot);
@@ -71,8 +52,7 @@ bool Game::settleStatMutation(const StatMutation &mutation)
             bool changed = false;
             if (ready) ready = shop.arrive(changed);
 #endif
-        }
-        else target = {};
+        } else target = {};
     }
     if (ready && !pet.isDead()) ready = petSession.resolveOutfitUnlocks(activatedTarget);
 #if ENABLE_COLLECTION_GAME_EVENTS
@@ -80,16 +60,14 @@ bool Game::settleStatMutation(const StatMutation &mutation)
                                                  CollectionGameEvent::StatTransition);
 #endif
     if (ready) ready = persistPetMutation(false);
-    if (!ready)
-    {
+    if (!ready) {
         pet.restoreState(previous);
         if (activatedTarget && !configureActiveAppearance(before.speciesSlot, before.outfitSlot))
             enterRuntimeFatal();
         return false;
     }
 
-    if (!pet.isDead())
-    {
+    if (!pet.isDead()) {
 #if ENABLE_GUESS_GAME
         if (events.terminal && flow.isMinigame())
             resetMinigames();
@@ -102,10 +80,8 @@ bool Game::settleStatMutation(const StatMutation &mutation)
     return true;
 }
 
-bool Game::redrawStatEvents()
-{
-    if (statEventPresentation.address)
-    {
+bool Game::redrawStatEvents() {
+    if (statEventPresentation.address) {
         if (!renderer.ShowAnimationFrame({0, 0, statEventPresentation.animationId()}, 0,
                                          statEventPresentation.frameIndex() + 1, 0, 0, 12, 128, 160))
             enterRuntimeFatal();
@@ -118,8 +94,7 @@ bool Game::redrawStatEvents()
 }
 
 #if ENABLE_EVENT_LINKS
-bool Game::showOption()
-{
+bool Game::showOption() {
     showingOptions = true;
     statEventPageStarted = millis();
     return readChoicePage(resources.sdCard(), runtime.statEvents, pet.progress().firstOption + optionIndex,
@@ -127,13 +102,10 @@ bool Game::showOption()
 }
 #endif
 
-bool Game::presentStatEvents(unsigned long now)
-{
+bool Game::presentStatEvents(unsigned long now) {
 #if ENABLE_EVENT_LINKS
-    if (showingOptions)
-    {
-        if (now - statEventPageStarted >= statEventPresentation.durationMs)
-        {
+    if (showingOptions) {
+        if (now - statEventPageStarted >= statEventPresentation.durationMs) {
             ++optionFrame;
             if (!showOption()) enterRuntimeFatal();
         }
@@ -141,25 +113,20 @@ bool Game::presentStatEvents(unsigned long now)
     }
 #endif
     const bool presenting = hasQueuedStatEvents() || isRoundComplete();
-    if (presenting && animations.hasFinitePlayback())
-    {
+    if (presenting && animations.hasFinitePlayback()) {
         handlePlaybackResult(tickPlayback(now).result);
         return true;
     }
-    if (statEventPresentation.address)
-    {
+    if (statEventPresentation.address) {
         if (now - statEventPageStarted < statEventPresentation.durationMs) return true;
         statEventPresentation = {};
         ++statEventPage;
     }
-    if (statEventPage < statEventPageCount)
-    {
+    if (statEventPage < statEventPageCount) {
 #if ENABLE_EVENT_LINKS && ENABLE_DEATH
-        if (statEventPages[statEventPage] == kDeathPage)
-        {
+        if (statEventPages[statEventPage] == kDeathPage) {
             ++statEventPage;
-            if (runtime.behavior.deathAnimation.valid())
-            {
+            if (runtime.behavior.deathAnimation.valid()) {
                 Animation step = Animation::complete(runtime.behavior.deathAnimation);
                 if (animations.replace(AnimationSequence(&step, 1)) != PlaybackResult::Accepted)
                     enterRuntimeFatal();
@@ -168,36 +135,29 @@ bool Game::presentStatEvents(unsigned long now)
         }
 #endif
         if (!readStatEventPage(resources.sdCard(), runtime.statEvents, statEventPages[statEventPage],
-                               statEventPresentation))
-        {
+                               statEventPresentation)) {
             resources.recordAssetDataErrorResource("runtime.bin");
             enterRuntimeFatal();
-        }
-        else
-        {
+        } else {
             statEventPageStarted = now;
             redrawStatEvents();
         }
         return true;
     }
 
-    if (statEventPageCount)
-    {
+    if (statEventPageCount) {
         statEventPageCount = statEventPage = 0;
         animations.requestFullRedraw();
         dirtySelect = true;
     }
-    if (isRoundComplete())
-    {
-        if (dirtySelect)
-        {
+    if (isRoundComplete()) {
+        if (dirtySelect) {
             renderer.showRoundComplete();
             dirtySelect = false;
         }
         return true;
     }
-    if (committedEvolution.speciesSlot)
-    {
+    if (committedEvolution.speciesSlot) {
         const auto target = committedEvolution;
         committedEvolution = {};
         Animation sequence[2];
@@ -206,14 +166,11 @@ bool Game::presentStatEvents(unsigned long now)
             sequence[count++] = Animation::complete(target.sourceEvolutionAnimation, target.sourceEvolutionPlaybackCount);
         if (target.targetEvolutionAnimation.valid())
             sequence[count++] = Animation::complete(target.targetEvolutionAnimation, target.targetEvolutionPlaybackCount);
-        if (count)
-        {
-            if (animations.replace(AnimationSequence(sequence, count)) == PlaybackResult::Accepted)
-            {
+        if (count) {
+            if (animations.replace(AnimationSequence(sequence, count)) == PlaybackResult::Accepted) {
                 playingCommittedEvolution = true;
                 flow.suspend(AppOverlay::Evolution);
-            }
-            else renderer.showResourceError();
+            } else renderer.showResourceError();
         }
         animations.requestFullRedraw();
     }
@@ -221,8 +178,7 @@ bool Game::presentStatEvents(unsigned long now)
     return false;
 }
 
-void Game::clearStatEventPresentation()
-{
+void Game::clearStatEventPresentation() {
     statEventPageCount = statEventPage = 0;
     statEventPresentation = {};
 #if ENABLE_EVENT_LINKS

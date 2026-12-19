@@ -1,5 +1,4 @@
-#ifndef GAME_H
-#define GAME_H
+#pragma once
 
 #include <Arduino.h>
 #include "controller/AppFlowController.h"
@@ -17,7 +16,7 @@
 #include "pet/PetSaveController.h"
 #include "resources/RuntimeContractLoader.h"
 #include "pet/PetSession.h"
-#if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
+#if HAS_MINIGAMES
 #include "game/Minigames.h"
 #endif
 #include "pet/PetClock.h"
@@ -81,6 +80,8 @@ public:
     bool capturesInstructionInput() const;
     void instructionInput(uint8_t held, uint8_t pressed, uint32_t timestamp);
     void instructionPending(bool pending, uint32_t at, uint8_t raw);
+#else
+    static constexpr bool capturesInstructionInput() { return false; }
 #endif
     void OnLeftKey() { handleKey(ForegroundKey::Previous); }
     void OnRightKey() { handleKey(ForegroundKey::Next); }
@@ -89,6 +90,8 @@ public:
     void OnReturnHome();
 #if ENABLE_CAPTURE_GAME
     bool isCaptureActive() const;
+#else
+    static constexpr bool isCaptureActive() { return false; }
 #endif
 #if ENABLE_PROJECT_MENUS
     bool isProjectMenuActive() const { return flow.is(AppStage::Menu); }
@@ -108,7 +111,15 @@ private:
     enum class ForegroundKey : uint8_t { Previous, Next, Confirm };
     enum class RedrawMode : uint8_t { Deferred, Wake, Recovery };
 
-    static constexpr unsigned long startupSegmentMs = 2000;
+#if ENABLE_STARTUP_ANIMATION
+    Animation startupSegment(FirmwarePlaybackRole role) const;
+    bool playStartup(const Animation *sequence, uint8_t count);
+#endif
+#if ENABLE_APPEARANCE_SELECTION
+    bool needsStartupSpecies() const { return runtime.startupSpeciesCount && !pet.isFirstLaunchComplete(); }
+#else
+    static constexpr bool needsStartupSpecies() { return false; }
+#endif
 
     Pet &pet;
     Renderer &renderer;
@@ -123,7 +134,7 @@ private:
     bool initialized = false;
     uint32_t activeIdleButtonsOffset = 0;
     PetSaveController petSaves;
-    AnimationController animations;
+    AnimationController animations{renderer, resources};
     enum class EvolutionResult : uint8_t { NoChange, InProgress, Completed, Failed, FatalFailure };
     enum class EvolutionPhase : uint8_t { Idle, Source, Target };
     EvolutionPhase evolutionPhase = EvolutionPhase::Idle;
@@ -136,34 +147,42 @@ private:
     EvolutionResult evolutionPlaybackFailure() const;
     bool playEvolution(AssetData::AnimationRef ref, uint8_t count);
     RuntimeContract runtime = {};
-    PetBehaviorRuntime petBehaviorRuntime;
+    PetBehaviorRuntime petBehaviorRuntime{runtime.behavior, pet, animations, resources
+#if ENABLE_COLLECTION_GAME_EVENTS
+        , runtime.table
+#endif
+    };
     PetSession petSession;
     uint8_t nextStatusSetIndex = 0;
     bool showingSaveWarning = false;
     uint16_t saveWarningAt = 0;
     void warnOnSaveFailure(PetSaveResult result);
     CommandController commands;
-    LayoutRenderer layout;
+    LayoutRenderer layout{renderer, resources, commands};
 #if ENABLE_PROJECT_MENUS
-    ProjectMenuSession projectMenu;
+    ProjectMenuSession projectMenu{renderer, resources, runtime.table.assetManifest};
     void confirmProjectMenu();
 #endif
 #if ENABLE_COLLECTION_CATALOG
-    CollectionCatalog collectionCatalog;
+    CollectionCatalog collectionCatalog{pet, renderer, resources, runtime.table};
     bool collectionSavePending = false;
 #endif
 #if ENABLE_APPEARANCE_SELECTION
-    AppearanceSelectionController appearanceSelection;
+    AppearanceSelectionController appearanceSelection{renderer, appearanceLoader, layout};
 #endif
-#if ENABLE_GUESS_GAME || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
-    Minigames games;
+#if HAS_MINIGAME_STATE
+    Minigames games{};
 #endif
-#if ENABLE_GUESS_GAME || ENABLE_COMMAND_PREDICT || ENABLE_INSTRUCTION_RESPONSE || ENABLE_CAPTURE_GAME
+#if HAS_MINIGAMES
     void resetMinigames();
 #endif
 
 #if ENABLE_SHOP
-    ShopSession shop;
+    ShopSession shop{pet, petSaves, petSession, renderer, resources, runtime.behavior
+#if ENABLE_COLLECTION_GAME_EVENTS
+        , runtime.table
+#endif
+    };
     bool shopEvolutionPending = false;
     bool prepareShopProgress(bool &changed) override { return shop.arrive(changed); }
     void finishShopPlayback(bool restoreDisplay = false);
@@ -276,5 +295,3 @@ private:
     bool applyGuessOutcome(PetBehaviorGuessOutcome outcome);
 #endif
 };
-
-#endif // GAME_H

@@ -1723,9 +1723,9 @@ void testUnifiedCommandExecution()
     config.behavior.actionEffectCount = 1;
     config.behavior.actionEffects[0] = {0, PetBehaviorEffectOperation::Set, 8};
     // Button position and referenced Action slot are deliberately different.
-    config.buttons.buttons[3] = {true, PetBehaviorButtonKind::UserAction, 0, RuntimeSystemCommandId::Status};
-    config.buttons.buttons[4] = {true, PetBehaviorButtonKind::UserAction, 1, RuntimeSystemCommandId::Status};
-    config.buttons.buttons[5] = {true, PetBehaviorButtonKind::SystemCommand, 0, RuntimeSystemCommandId::Status};
+    config.buttons.buttons[3] = {PetBehaviorButtonKind::UserAction, 0};
+    config.buttons.buttons[4] = {PetBehaviorButtonKind::UserAction, 1};
+    config.buttons.buttons[5] = {PetBehaviorButtonKind::SystemCommand, static_cast<uint8_t>(RuntimeSystemCommandId::Status)};
     config.layout.screenBlockCount = 3;
     for (uint8_t index = 0; index < 3; ++index)
     {
@@ -1764,7 +1764,7 @@ void testUnifiedCommandExecution()
     game.OnRightKey();
     game.OnConfirmKey(); // Status has no available set.
     assert(data.resourceShows == errors + 2 && data.saves == beforeReject);
-    config.buttons.buttons[5].active = false;
+    config.buttons.buttons[5] = {};
     commands.configure(config.buttons, config.layout);
     assert(!commands.isSlotVisible(5));
 }
@@ -1795,8 +1795,8 @@ void testStatusReadsActionCommittedPet()
     set.conditionCount = 1;
     set.conditions[0] = {StatusConditionKind::RuntimeValue,
                          runtimeValueIdForPetStat(0), 0, 2, 0, 10};
-    config.buttons.buttons[0] = {true, PetBehaviorButtonKind::SystemCommand, 0, RuntimeSystemCommandId::Status};
-    config.buttons.buttons[1] = {true, PetBehaviorButtonKind::UserAction, 0};
+    config.buttons.buttons[0] = {PetBehaviorButtonKind::SystemCommand, static_cast<uint8_t>(RuntimeSystemCommandId::Status)};
+    config.buttons.buttons[1] = {PetBehaviorButtonKind::UserAction, 0};
     config.layout.screenBlockCount = 2;
     for (uint8_t i = 0; i < 2; ++i)
     {
@@ -2702,7 +2702,7 @@ bool loadInitialRuntimeContract(SdFat *, AppearanceSelection &selection,
         config.behavior.statCount = 1;
         config.behavior.dayResetCount = 1;
         config.behavior.dayResets[0] = {0, PetBehaviorEffectOperation::Set, 10};
-        config.buttons.buttons[0] = {true, PetBehaviorButtonKind::SystemCommand, 0, RuntimeSystemCommandId::AdvanceDay};
+        config.buttons.buttons[0] = {PetBehaviorButtonKind::SystemCommand, static_cast<uint8_t>(RuntimeSystemCommandId::AdvanceDay)};
         config.layout.screenBlockCount = 1;
         config.layout.screenBlocks[0].kind = ScreenBlockKind::Button;
         config.layout.screenBlocks[0].source = 1;
@@ -2734,14 +2734,14 @@ bool loadInitialRuntimeContract(SdFat *, AppearanceSelection &selection,
         config.behavior.actionOutcomes[0].effectCount = 1;
         config.behavior.actionEffectCount = 1;
         config.behavior.actionEffects[0] = {0, PetBehaviorEffectOperation::Set, 8};
-        config.buttons.buttons[0] = {true, PetBehaviorButtonKind::UserAction, 0, RuntimeSystemCommandId::Status};
+        config.buttons.buttons[0] = {PetBehaviorButtonKind::UserAction, 0};
         config.layout.screenBlockCount = 1;
         config.layout.screenBlocks[0].kind = ScreenBlockKind::Button;
         config.layout.screenBlocks[0].source = 1;
     }
     if (scenario->commandOutfit)
     {
-        config.buttons.buttons[0] = {true, PetBehaviorButtonKind::SystemCommand, 0, RuntimeSystemCommandId::ChangeOutfit};
+        config.buttons.buttons[0] = {PetBehaviorButtonKind::SystemCommand, static_cast<uint8_t>(RuntimeSystemCommandId::ChangeOutfit)};
         config.layout.screenBlockCount = 1;
         config.layout.screenBlocks[0].kind = ScreenBlockKind::Button;
         config.layout.screenBlocks[0].source = 1;
@@ -2769,13 +2769,13 @@ bool loadInitialRuntimeContract(SdFat *, AppearanceSelection &selection,
         config.behavior.actionOutcomes[1].effectCount = 1;
         config.behavior.actionEffectCount = 2;
         config.behavior.actionEffects[1] = {0, PetBehaviorEffectOperation::Set, 4};
-        config.buttons.buttons[1].actionSlot = 1;
+        config.buttons.buttons[1].target = 1;
     }
 #if ENABLE_INSTRUCTION_RESPONSE
     if (scenario->commandInstruction)
     {
         config.instruction.instructionSettings = scenario->instructionSettings;
-        config.buttons.buttons[0] = {true, PetBehaviorButtonKind::SystemCommand, 0, RuntimeSystemCommandId::InstructionResponse};
+        config.buttons.buttons[0] = {PetBehaviorButtonKind::SystemCommand, static_cast<uint8_t>(RuntimeSystemCommandId::InstructionResponse)};
         if (scenario->instructionEffects)
         {
             config.behavior.stats[0] = {true, 9, 0, 10, 0};
@@ -2813,7 +2813,7 @@ bool loadInitialRuntimeContract(SdFat *, AppearanceSelection &selection,
             config.layout.screenBlockCount = sizeof(commands) / sizeof(commands[0]);
             for (uint8_t slot = 0; slot < config.layout.screenBlockCount; ++slot)
             {
-                config.buttons.buttons[slot] = {true, PetBehaviorButtonKind::SystemCommand, 0, commands[slot]};
+                config.buttons.buttons[slot] = {PetBehaviorButtonKind::SystemCommand, static_cast<uint8_t>(commands[slot])};
                 config.layout.screenBlocks[slot].kind = ScreenBlockKind::Button;
                 config.layout.screenBlocks[slot].source = slot + 1;
             }
@@ -2842,7 +2842,7 @@ bool loadInitialRuntimeContract(SdFat *, AppearanceSelection &selection,
 #endif
     if (scenario->commandPredict)
     {
-        config.buttons.buttons[0] = {true, PetBehaviorButtonKind::SystemCommand, 0, RuntimeSystemCommandId::Predict};
+        config.buttons.buttons[0] = {PetBehaviorButtonKind::SystemCommand, static_cast<uint8_t>(RuntimeSystemCommandId::Predict)};
         config.playback.systemAnimations[static_cast<size_t>(FirmwarePlaybackRole::PredAnim)] = {1, 1, 10};
         config.playback.systemAnimations[static_cast<size_t>(FirmwarePlaybackRole::Battery)] = {1, 1, 22};
         for (size_t index = 0; index < 11; ++index)
@@ -2854,8 +2854,8 @@ bool loadInitialRuntimeContract(SdFat *, AppearanceSelection &selection,
 #if ENABLE_GUESS_GAME
     if (scenario->commandGuess)
     {
-        config.buttons.buttons[0] = {true, PetBehaviorButtonKind::SystemCommand, 0, RuntimeSystemCommandId::GuessGame};
-        config.buttons.buttons[1] = {true, PetBehaviorButtonKind::SystemCommand, 0, RuntimeSystemCommandId::Predict};
+        config.buttons.buttons[0] = {PetBehaviorButtonKind::SystemCommand, static_cast<uint8_t>(RuntimeSystemCommandId::GuessGame)};
+        config.buttons.buttons[1] = {PetBehaviorButtonKind::SystemCommand, static_cast<uint8_t>(RuntimeSystemCommandId::Predict)};
         for (auto role : {FirmwarePlaybackRole::GuessStart, FirmwarePlaybackRole::GuessItem1,
                          FirmwarePlaybackRole::GuessItem2, FirmwarePlaybackRole::GuessItem3,
                          FirmwarePlaybackRole::GuessItem4, FirmwarePlaybackRole::GuessLL,
