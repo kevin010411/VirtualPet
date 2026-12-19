@@ -138,6 +138,20 @@ def simulate(elf, output, web, *, sleep):
     )
     if count != 1:
         raise ValueError("TFT probe incompatible with simulator")
+    # Recent C8 firmware leaves SPI2 in byte mode. The sibling probe's original
+    # Pump only handles GD32-style halfword transfers and silently stalls C8 DMA.
+    if "const uint supportedMode =" in panel_source:
+        for old, new in [
+            ("(1u << 7) | (1u << 8) | (1u << 10);", "(1u << 7);"),
+            ("while(remaining != 0 && spi.CanRequest)", """var widths = (ccr >> 8) & 15;
+            if(widths != 0 && widths != 5) return;
+            while(remaining != 0 && spi.CanRequest)"""),
+            ("spi.QueueWord(bus.ReadWord(memoryAddress),", "spi.QueueWord(widths == 0 ? bus.ReadByte(memoryAddress) : bus.ReadWord(memoryAddress),"),
+            ("memoryAddress += 2;", "memoryAddress += widths == 0 ? 1u : 2u;"),
+        ]:
+            if panel_source.count(old) != 1:
+                raise ValueError("DMA width probe incompatible with simulator")
+            panel_source = panel_source.replace(old, new)
     panel.write_text(panel_source, encoding="utf8")
     path = render.monitor_path
     symbols, events = hooks(elf)
