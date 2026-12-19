@@ -6,8 +6,7 @@
 #endif
 
 // Retain the framework's init ordering and omit the unused serial event hook.
-__attribute__((constructor(101))) static void firmwarePremain()
-{
+__attribute__((constructor(101))) static void firmwarePremain() {
 #ifdef NVIC_PRIORITYGROUP_4
     HAL_NVIC_SetPriorityGrouping(NVIC_PRIORITYGROUP_4);
 #endif
@@ -25,12 +24,10 @@ __attribute__((constructor(101))) static void firmwarePremain()
 void setup();
 void loop();
 
-int main(void)
-{
+int main(void) {
     initVariant();
     setup();
-    for (;;)
-    {
+    for (;;) {
 #if defined(CORE_CALLBACK)
         CoreCallback();
 #endif

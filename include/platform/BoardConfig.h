@@ -1,11 +1,9 @@
-#ifndef BOARD_CONFIG_H
-#define BOARD_CONFIG_H
+#pragma once
 
 #include <Arduino.h>
 #include <Adafruit_ST7735.h>
 
-namespace BoardConfig
-{
+namespace BoardConfig {
 constexpr int SdCsPin = PB0;
 
 constexpr int TftCsPin = PB12;
@@ -34,5 +32,3 @@ constexpr int8_t TftColOffset = 2;
 constexpr int8_t TftRowOffset = 1;
 
 } // namespace BoardConfig
-
-#endif

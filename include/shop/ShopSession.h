@@ -13,8 +13,7 @@ class Renderer;
 struct PetBehaviorConfig;
 struct RuntimeTableConfig;
 
-class ShopSession
-{
+class ShopSession {
 public:
     ShopSession(Pet &pet, PetSaveController &saves, PetSession &appearance,
                 Renderer &renderer, AssetResources &resources, const PetBehaviorConfig &config

@@ -13,10 +13,8 @@
 #include <string.h>
 #endif
 
-namespace
-{
-void applyDelta(const PetBehaviorConfig &config, PetStatSnapshot &values, uint8_t slot, int32_t delta)
-{
+namespace {
+void applyDelta(const PetBehaviorConfig &config, PetStatSnapshot &values, uint8_t slot, int32_t delta) {
     if (slot == CaptureAssets::stageDaysSlot) slot = kStageDaysEffectSlot;
     applyPetBehaviorEffect(config, values,
                            {slot, PetBehaviorEffectOperation::Change, delta});
@@ -25,17 +23,14 @@ void applyDelta(const PetBehaviorConfig &config, PetStatSnapshot &values, uint8_
 
 bool Game::onCaptureOutcome(CaptureAssets &assets, const CaptureAssets::Target *target,
                             const CollectionRoundStats &round, int32_t score,
-                            CatchResult &result)
-{
+                            CatchResult &result) {
     const PersistedPetState before = capturePet.persistentState();
     PetStatSnapshot values = capturePet.statSnapshot();
-    if (target != nullptr && target->group != CaptureAssets::noSlot)
-    {
+    if (target != nullptr && target->group != CaptureAssets::noSlot) {
         CaptureAssets::Group group;
         if (!assets.readGroup(target->group, group)) return false;
         const auto catches = round.groupCatches[target->group];
-        for (uint8_t index = 0; index < group.effectCount; ++index)
-        {
+        for (uint8_t index = 0; index < group.effectCount; ++index) {
             CaptureAssets::Effect effect;
             if (!assets.readEffect(group.firstEffect + index, effect)) return false;
             if ((effect.mode == 1 && catches > effect.limit) ||
@@ -43,11 +38,9 @@ bool Game::onCaptureOutcome(CaptureAssets &assets, const CaptureAssets::Target *
             applyDelta(runtime.behavior, values, effect.stat, effect.delta);
         }
     }
-    if (target == nullptr)
-    {
+    if (target == nullptr) {
         const auto &reward = assets.scene().reward;
-        if (reward.stat != CaptureAssets::noSlot)
-        {
+        if (reward.stat != CaptureAssets::noSlot) {
             const uint32_t points = score > 0 ? score : 0;
             const uint64_t earned = reward.participation +
                 static_cast<uint64_t>(points / reward.perPoints) * reward.coins;
@@ -59,23 +52,19 @@ bool Game::onCaptureOutcome(CaptureAssets &assets, const CaptureAssets::Target *
     uint16_t gained = 0;
     bool changed = before.stage_days != values.stage_days;
     if (values.stage_days > before.stage_days) gained |= 1U << CaptureAssets::stageDaysSlot;
-    for (uint8_t slot = 0; slot < runtime.behavior.statCount; ++slot)
-    {
+    for (uint8_t slot = 0; slot < runtime.behavior.statCount; ++slot) {
         changed |= values.customStats[slot] != before.customStats[slot];
         if (values.customStats[slot] > before.customStats[slot]) gained |= 1U << slot;
     }
     if (changed && !capturePet.commitStatSnapshot(values, runtime.behavior.statCount)) return false;
-    if (target != nullptr)
-    {
+    if (target != nullptr) {
         result.firstCatch = capturePet.recordFirstCapture(assets.targetFingerprint(), target->slot);
         changed |= result.firstCatch;
     }
 #if ENABLE_COLLECTION_CATALOG
-    if (runtime.table.collection.collectionFingerprint != 0)
-    {
+    if (runtime.table.collection.collectionFingerprint != 0) {
         if (target != nullptr && target->collection != CaptureAssets::noSlot &&
-            !capturePet.isCollectionOwned(target->collection))
-        {
+            !capturePet.isCollectionOwned(target->collection)) {
             capturePet.acquireCollection(target->collection);
             changed = true;
         }
@@ -88,8 +77,7 @@ bool Game::onCaptureOutcome(CaptureAssets &assets, const CaptureAssets::Target *
         changed |= before.collectionProgressFingerprint != after.collectionProgressFingerprint ||
             memcmp(before.collectionProgress, after.collectionProgress, sizeof(before.collectionProgress)) != 0;
 #endif
-        if (target != nullptr && changed)
-        {
+        if (target != nullptr && changed) {
             // Preserve unlocks from intermediate values in rounds that finish.
             bool collectionChanged = false;
             if (!evaluateCollectionCatalog(resources.sdCard(), runtime.table, capturePet, collectionChanged))
@@ -99,12 +87,10 @@ bool Game::onCaptureOutcome(CaptureAssets &assets, const CaptureAssets::Target *
 #endif
     captureChanged |= changed;
     result.increasedStats = gained;
-    if (target == nullptr && captureChanged)
-    {
+    if (target == nullptr && captureChanged) {
         const PersistedPetState beforeRound = pet.persistentState();
         if (!pet.restoreState(capturePet.persistentState())) return false;
-        if (petSaves.saveCollectionProgress(true, true) != PetSaveResult::Persisted)
-        {
+        if (petSaves.saveCollectionProgress(true, true) != PetSaveResult::Persisted) {
             pet.restoreState(beforeRound);
             return false;
         }

@@ -1,11 +1,9 @@
-#ifndef PET_BEHAVIOR_RUNTIME_RULES_H
-#define PET_BEHAVIOR_RUNTIME_RULES_H
+#pragma once
 
 #include "pet/PetBehaviorTypes.h"
 #include "pet/Pet.h"
 
-struct PetBehaviorDailyChangePauses
-{
+struct PetBehaviorDailyChangePauses {
     uint8_t remainingDays[kPetBehaviorSlotCount];
 };
 
@@ -20,27 +18,21 @@ uint32_t applyStageDaysEffect(uint32_t current, PetBehaviorEffectOperation opera
 void applyPetBehaviorEffect(const PetBehaviorConfig &config, PetStatSnapshot &state,
                             const PetBehaviorActionEffectConfig &effect);
 void initializePetBehaviorStats(const PetBehaviorConfig &config, PetStatSnapshot &state);
-void applyPetBehaviorDailyChanges(const PetBehaviorConfig &config,
-                                  PetStatSnapshot &state,
+void applyPetBehaviorDailyChanges(const PetBehaviorConfig &config, PetStatSnapshot &state,
                                   PetBehaviorDailyChangePauses &pauses, uint32_t days = 1);
-uint32_t petBehaviorRangeChangeDays(const PetBehaviorConfig &config,
-                                   const PetStatSnapshot &state,
+uint32_t petBehaviorRangeChangeDays(const PetBehaviorConfig &config, const PetStatSnapshot &state,
                                    const PetBehaviorDailyChangePauses &pauses,
                                    const RuntimeRangePredicate &predicate, uint32_t limit);
-uint32_t petBehaviorCatchUpDays(const PetBehaviorConfig &config,
-                              const PetStatSnapshot &state,
+uint32_t petBehaviorCatchUpDays(const PetBehaviorConfig &config, const PetStatSnapshot &state,
                               const PetBehaviorDailyChangePauses &pauses, uint32_t limit);
-bool applyPetBehaviorAction(const PetBehaviorConfig &config,
-                            uint8_t actionSlot,
-                            PetStatSnapshot &state,
+bool applyPetBehaviorAction(const PetBehaviorConfig &config, uint8_t actionSlot, PetStatSnapshot &state,
                             PetBehaviorDailyChangePauses &pauses,
                             PetBehaviorActionPlayback &playback,
                             PetBehaviorRandomBoundedSource randomSource = nullptr,
                             PetBehaviorEffectReader effectReader = nullptr, void *effectContext = nullptr,
                             uint8_t *selectedOutcome = nullptr);
 #if ENABLE_GUESS_GAME
-bool applyPetBehaviorGuessOutcome(const PetBehaviorConfig &config,
-                                  PetBehaviorGuessOutcome outcome,
+bool applyPetBehaviorGuessOutcome(const PetBehaviorConfig &config, PetBehaviorGuessOutcome outcome,
                                   PetStatSnapshot &state);
 #endif
 #if ENABLE_INSTRUCTION_RESPONSE
@@ -51,4 +43,3 @@ bool applyPetBehaviorInstructionResults(const PetBehaviorConfig &config,
                                         uint32_t correctMask, uint8_t count, TrainingMode trainingMode,
                                         PetStatSnapshot &state);
 #endif
-#endif // PET_BEHAVIOR_RUNTIME_RULES_H

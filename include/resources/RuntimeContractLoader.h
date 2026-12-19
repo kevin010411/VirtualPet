@@ -1,5 +1,4 @@
-#ifndef RUNTIME_CONTRACT_LOADER_H
-#define RUNTIME_CONTRACT_LOADER_H
+#pragma once
 
 #include <SdFat.h>
 #include "resources/RuntimeContract.h"
@@ -9,10 +8,7 @@ struct AppearanceSelection;
 // Loads the complete production runtime model from /runtime.bin. A failed load
 // leaves the caller's configuration cleared; recovery requires a reboot.
 // Ordinary appearance changes reload the manifest before the complete table.
-bool loadRuntimeContract(SdFat *sd,
-                         uint8_t speciesSlot,
-                         uint8_t outfitSlot,
-                         RuntimeContract &config,
+bool loadRuntimeContract(SdFat *sd, uint8_t speciesSlot, uint8_t outfitSlot, RuntimeContract &config,
                          char *errorResource = nullptr,
                          size_t errorResourceCapacity = 0);
 
@@ -20,11 +16,7 @@ bool loadRuntimeContract(SdFat *sd,
 // its complete contract from one further /runtime.bin open.
 // initialAppearanceResolved distinguishes lookup failures from later behavior
 // or presentation failures.
-bool loadInitialRuntimeContract(SdFat *sd,
-                                AppearanceSelection &selection,
-                                RuntimeContract &config,
+bool loadInitialRuntimeContract(SdFat *sd, AppearanceSelection &selection, RuntimeContract &config,
                                 bool &initialAppearanceResolved,
                                 char *errorResource = nullptr,
                                 size_t errorResourceCapacity = 0);
-
-#endif // RUNTIME_CONTRACT_LOADER_H

@@ -1,5 +1,4 @@
-#ifndef FRAME_DECODER_H
-#define FRAME_DECODER_H
+#pragma once
 
 #include <Arduino.h>
 #include "platform/Panel.h"
@@ -10,8 +9,7 @@
 class SPIClass;
 struct DisplayRect;
 
-namespace FrameDecoder
-{
+namespace FrameDecoder {
 constexpr uint16_t kDefaultAnimWidth = 128;
 constexpr uint16_t kDefaultAnimHeight = 96;
 constexpr uint16_t kWorkingBatchLines = 12;
@@ -31,9 +29,7 @@ bool showStreamFrame(SdBaseFile &file, BundleReader &bundle, uint32_t directory,
                      uint16_t *lines, unsigned top, bool fullScreen, uint32_t &resume,
                      uint16_t prefetched = 0, uint8_t height = 96);
 #endif
-bool showDataFrame(BundleReader &bundleReader,
-                   const AssetData::AssetFrameAddress &address,
-                   Panel *tft,
+bool showDataFrame(BundleReader &bundleReader, const AssetData::AssetFrameAddress &address, Panel *tft,
                    uint8_t *readBuffer,
                    size_t readBufferSize,
                    uint16_t *lineBuffer,
@@ -46,5 +42,3 @@ bool showDataFrame(BundleReader &bundleReader,
                    SPIClass *pixelSpi = nullptr, const DisplayRect *crop = nullptr,
                    AssetData::SectorTail *tail = nullptr, bool *transferFailed = nullptr);
 } // namespace FrameDecoder
-
-#endif

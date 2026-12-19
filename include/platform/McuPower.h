@@ -4,8 +4,7 @@
 
 enum class VoltageState : uint8_t;
 
-namespace McuPower
-{
+namespace McuPower {
 void beginVoltageDetector();
 VoltageState sampleVoltage();
 

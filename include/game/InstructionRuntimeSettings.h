@@ -5,21 +5,18 @@
 #include "pet/PetBehaviorTypes.h"
 
 #if ENABLE_TRAINING_COURSES
-struct TrainingRuntimeCourse
-{
+struct TrainingRuntimeCourse {
     TrainingCourseSettings settings;
     AssetData::AnimationRef frames;
 };
 #endif
 
-struct InstructionRuntimeSettings
-{
+struct InstructionRuntimeSettings {
 #if ENABLE_TRAINING_COURSES
     static constexpr uint8_t kMaxCourses = 3;
     TrainingRuntimeCourse trainingCourses[kMaxCourses];
 
-    const TrainingRuntimeCourse *trainingCourse(TrainingMode mode) const
-    {
+    const TrainingRuntimeCourse *trainingCourse(TrainingMode mode) const {
         for (const auto &course : trainingCourses)
             if (course.settings.mode != TrainingMode::None &&
                 (mode == TrainingMode::None || course.settings.mode == mode))

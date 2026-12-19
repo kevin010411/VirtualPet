@@ -1,5 +1,4 @@
-#ifndef LAYOUT_RENDERER_H
-#define LAYOUT_RENDERER_H
+#pragma once
 
 #include <Arduino.h>
 #include "animation/Animation.h"
@@ -13,8 +12,7 @@ struct PetBehaviorStatConfig;
 struct ScreenLayoutConfig;
 struct PetStatSnapshot;
 
-class LayoutRenderer
-{
+class LayoutRenderer {
 public:
     LayoutRenderer(Renderer &renderer, AssetResources &resources, CommandController &commands);
 
@@ -48,5 +46,3 @@ private:
     bool drawNumeric(uint8_t index);
     bool drawSlot(int slot, bool selected);
 };
-
-#endif // LAYOUT_RENDERER_H

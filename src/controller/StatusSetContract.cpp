@@ -2,8 +2,7 @@
 
 #include "common/FirmwareRandom.h"
 
-const StatusSetConfig *StatusSetsConfig::select(uint8_t &next) const
-{
+const StatusSetConfig *StatusSetsConfig::select(uint8_t &next) const {
     if (!count) return nullptr;
 #if ENABLE_SEQUENTIAL_STATUS_SET_SELECTION
     const uint8_t index = next % count;
@@ -15,13 +14,11 @@ const StatusSetConfig *StatusSetsConfig::select(uint8_t &next) const
     return &sets[index];
 }
 
-bool resolvePetStateStatusLevel(const StatusSetCondition &condition, uint8_t state, int64_t &level)
-{
+bool resolvePetStateStatusLevel(const StatusSetCondition &condition, uint8_t state, int64_t &level) {
     if (!condition.levels || state > 16) return false;
     level = condition.levels - 1;
     const uint16_t bit = state ? 1U << (state - 1) : 0;
-    if (condition.petStateMask & bit)
-    {
+    if (condition.petStateMask & bit) {
         level = 0;
         uint16_t lower = condition.petStateMask & (bit - 1);
         for (; lower; lower &= lower - 1) ++level;
@@ -29,13 +26,10 @@ bool resolvePetStateStatusLevel(const StatusSetCondition &condition, uint8_t sta
     return true;
 }
 
-bool statusVersion(const StatusSetConfig &set, const RuntimeValueContext &values,
-                   uint8_t state, uint8_t &version)
-{
+bool statusVersion(const StatusSetConfig &set, const RuntimeValueContext &values, uint8_t state, uint8_t &version) {
     if (!set.animation.valid() || set.conditionCount > kMaxStatusConditions) return false;
     uint16_t index = 0;
-    for (uint8_t i = 0; i < set.conditionCount; ++i)
-    {
+    for (uint8_t i = 0; i < set.conditionCount; ++i) {
         const auto &condition = set.conditions[i];
         int64_t value;
         const bool found = condition.kind == StatusConditionKind::PetStatusAxis

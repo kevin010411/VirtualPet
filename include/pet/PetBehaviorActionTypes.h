@@ -1,5 +1,4 @@
-#ifndef PET_BEHAVIOR_ACTION_TYPES_H
-#define PET_BEHAVIOR_ACTION_TYPES_H
+#pragma once
 
 #include <stdint.h>
 #include "resources/AssetRuntimeContract.h"
@@ -24,24 +23,13 @@ static_assert(kMaxPetBehaviorActionOutcomes > 0 && kMaxPetBehaviorActionOutcomes
               "Action outcome storage must fit the exported profile.");
 static_assert(kStoredPetBehaviorActionEffects > 0 && kStoredPetBehaviorActionEffects <= kMaxPetBehaviorActionEffects,
               "Action effect cache must fit the runtime contract.");
-static_assert(kMaxPetBehaviorActionEffects <= UINT16_MAX,
-              "Action effect ranges require two-byte indices.");
+static_assert(kMaxPetBehaviorActionEffects <= UINT16_MAX, "Action effect ranges require two-byte indices.");
 
-enum class PetBehaviorEffectOperation : uint8_t
-{
-    Change,
-    Set,
-};
+enum class PetBehaviorEffectOperation : uint8_t { Change, Set, };
 
-enum class PetBehaviorActionMode : uint8_t
-{
-    Standard,
-    ConditionalAnimation,
-    RandomOutcome,
-};
+enum class PetBehaviorActionMode : uint8_t { Standard, ConditionalAnimation, RandomOutcome, };
 
-struct PetBehaviorAnimationPlaybackConfig
-{
+struct PetBehaviorAnimationPlaybackConfig {
     AssetData::AnimationRef animation;
     uint8_t playbackCount;
     // Zero preserves ordinary random Version choice; otherwise exact index + 1.
@@ -53,8 +41,7 @@ struct PetBehaviorAnimationPlaybackConfig
 // Ranges own contiguous records in PetBehaviorConfig. Standard/conditional
 // Actions have one Outcome; lottery-owned random Actions support up to 28. Child records
 // need neither occupancy flags nor a repeated parent Action/Outcome identity.
-struct PetBehaviorActionConfig
-{
+struct PetBehaviorActionConfig {
     uint8_t active;
     PetBehaviorActionMode mode;
     uint8_t hasFallbackAnimation;
@@ -71,8 +58,7 @@ struct PetBehaviorActionConfig
     uint8_t evolutionAfterPlayback = false;
 };
 
-struct PetBehaviorActionOutcomeConfig
-{
+struct PetBehaviorActionOutcomeConfig {
     PetBehaviorAnimationPlaybackConfig animationPlayback;
     uint16_t firstEffect;
     uint8_t weight;
@@ -80,18 +66,14 @@ struct PetBehaviorActionOutcomeConfig
 };
 static_assert(sizeof(PetBehaviorActionOutcomeConfig) == 12, "Outcome storage must remain compact.");
 
-struct PetBehaviorActionConditionConfig
-{
+struct PetBehaviorActionConditionConfig {
     RuntimeRangePredicate predicate;
     PetBehaviorAnimationPlaybackConfig animationPlayback;
     uint8_t priority;
 };
 
-struct PetBehaviorActionEffectConfig
-{
+struct PetBehaviorActionEffectConfig {
     uint8_t statSlot;
     PetBehaviorEffectOperation operation;
     int64_t value;
 };
-
-#endif // PET_BEHAVIOR_ACTION_TYPES_H

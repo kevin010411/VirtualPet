@@ -3,10 +3,8 @@
 #include "game/TrainingCourse.h"
 #endif
 
-namespace
-{
-struct CompiledSystemCommand
-{
+namespace {
+struct CompiledSystemCommand {
     RuntimeSystemCommandId runtimeId;
     CommandBinding binding;
 };
@@ -47,10 +45,8 @@ constexpr CompiledSystemCommand kCompiledSystemCommands[] = {
 };
 } // namespace
 
-const CommandBinding *findCompiledSystemCommand(RuntimeSystemCommandId id)
-{
+const CommandBinding *findCompiledSystemCommand(RuntimeSystemCommandId id) {
     for (const CompiledSystemCommand &command : kCompiledSystemCommands)
-        if (command.runtimeId == id)
-            return &command.binding;
+        if (command.runtimeId == id) return &command.binding;
     return nullptr;
 }

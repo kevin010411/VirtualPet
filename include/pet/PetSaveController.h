@@ -1,5 +1,4 @@
-#ifndef PET_SAVE_CONTROLLER_H
-#define PET_SAVE_CONTROLLER_H
+#pragma once
 
 #include <stdint.h>
 #include "common/AppProfile.h"
@@ -14,8 +13,7 @@ struct RuntimeTableConfig;
 
 enum class PetSaveResult : uint8_t { NotNeeded, Deferred, Persisted, Failed };
 
-class PetSaveController
-{
+class PetSaveController {
 public:
     PetSaveController(Pet &pet, PetStorage &storage, AssetResources &resources
 #if ENABLE_SAVE_STATUS_DISPLAY
@@ -26,8 +24,7 @@ public:
     PetSaveResult requestSave();
     bool saveNow() { return saveCollectionProgress(true, true) == PetSaveResult::Persisted; }
     void saveForLowBattery() { retryOnRecovery = !saveNow(); }
-    bool recoverBatterySave()
-    {
+    bool recoverBatterySave() {
         if (!retryOnRecovery) return true;
         retryOnRecovery = false;
         return saveNow();
@@ -66,5 +63,3 @@ private:
     bool startupStep = false;
 #endif
 };
-
-#endif

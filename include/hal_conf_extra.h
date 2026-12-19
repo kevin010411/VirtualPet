@@ -1,5 +1,4 @@
-#ifndef PET_HAL_CONF_EXTRA_H
-#define PET_HAL_CONF_EXTRA_H
+#pragma once
 
 // Override with -DENABLE_DEBUG_UART=1 to use the framework's default debug UART.
 #ifndef ENABLE_DEBUG_UART
@@ -13,5 +12,3 @@
 #if !ENABLE_DEBUG_UART
 #define DEBUG_UART NP
 #endif
-
-#endif // PET_HAL_CONF_EXTRA_H

@@ -1,12 +1,10 @@
-#ifndef ASSET_RESOURCES_H
-#define ASSET_RESOURCES_H
+#pragma once
 
 #include "resources/AssetRuntimeContract.h"
 
 // One bundle/cache and one read buffer for synchronous SD resource access.
 // FrameDecoder borrows the buffer only for the duration of a draw call.
-class AssetResources
-{
+class AssetResources {
 public:
     explicit AssetResources(SdFat *sd);
     AssetResources(const AssetResources &) = delete;
@@ -27,8 +25,7 @@ public:
     BundleReader &frameReader() { return reader_; }
     const BundleReader &frameReader() const { return reader_; }
     AssetData::FrameReadBuffer &frameReadBuffer() { return readBuffer_; }
-    uint8_t *readBuffer()
-    {
+    uint8_t *readBuffer() {
         readBuffer_.tail.size = 0;
         readBuffer_.releaseStreamBytes();
         return readBuffer_.bytes;
@@ -40,5 +37,3 @@ private:
     BundleReader reader_;
     char externalErrorResource_[20] = {};
 };
-
-#endif

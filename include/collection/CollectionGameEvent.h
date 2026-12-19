@@ -4,8 +4,7 @@
 
 #include <stdint.h>
 
-struct CollectionRoundStats
-{
+struct CollectionRoundStats {
     uint32_t catches;
     uint32_t groupCatches[64];
     uint8_t distinctInGroup[64];

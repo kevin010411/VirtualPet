@@ -5,8 +5,7 @@
 #include "display/Renderer.h"
 #include "animation/RuntimePlaybackConfig.h"
 
-namespace
-{
+namespace {
 constexpr uint8_t kMaxRepeatedActionPlaybackCount = 5;
 constexpr uint8_t kBaseLoopsPerSelection = 10;
 } // namespace
@@ -15,42 +14,36 @@ constexpr uint8_t kBaseLoopsPerSelection = 10;
 AnimationController::AnimationController(Renderer &rendererRef, AssetResources &resourcesRef)
     : renderer(rendererRef), resources(resourcesRef) {}
 
-void AnimationController::configureRuntimeContract(const RuntimePlaybackConfig &config)
-{
+void AnimationController::configureRuntimeContract(const RuntimePlaybackConfig &config) {
     runtimeContract = &config;
 }
 
-AssetData::AnimationRef AnimationController::systemAnimation(FirmwarePlaybackRole id) const
-{
+AssetData::AnimationRef AnimationController::systemAnimation(FirmwarePlaybackRole id) const {
     const size_t index = static_cast<size_t>(id);
     return runtimeContract != nullptr && index < kFirmwarePlaybackRoleCount
                ? runtimeContract->systemAnimations[index]
                : AssetData::AnimationRef{};
 }
 
-AssetData::AnimationRef AnimationController::resolvedAnimation(const Animation &animation) const
-{
+AssetData::AnimationRef AnimationController::resolvedAnimation(const Animation &animation) const {
     return animation.asset.valid() ? animation.asset : systemAnimation(animation.playbackRole);
 }
 
 #if ENABLE_SEQUENCE_AUDIO
-SequenceAudioRef AnimationController::audioFor(const AssetData::AnimationRef &animation) const
-{
+SequenceAudioRef AnimationController::audioFor(const AssetData::AnimationRef &animation) const {
     return runtimeContract != nullptr && animation.valid()
         ? runtimeContract->animationAudio[animation.animationId - 1] : SequenceAudioRef{};
 }
 #endif
 
 #if PLAY_BACKGROUND_MUSIC
-void AnimationController::resumeBackground()
-{
+void AnimationController::resumeBackground() {
     if (!dirtyAnimation && !renderer.animationFrameFailed() && showAnimation.valid() && showAnimation == base.animation)
         audioPlayer.resumeBackground(resources.sdCard());
 }
 #endif
 
-void AnimationController::setup(const AssetData::AnimationRef &baseAnimation)
-{
+void AnimationController::setup(const AssetData::AnimationRef &baseAnimation) {
     cancelAll();
 #if ENABLE_SEQUENCE_AUDIO && !ENABLE_BACKGROUND_MUSIC
     baseAudio = {};
@@ -68,8 +61,7 @@ void AnimationController::setup(const AssetData::AnimationRef &baseAnimation)
     renderer.setAnimation(base.animation, base.version, false);
 }
 
-bool AnimationController::chooseBaseVersion(const AssetData::AnimationRef &animation)
-{
+bool AnimationController::chooseBaseVersion(const AssetData::AnimationRef &animation) {
     const uint16_t count = resources.versionCountFor(animation);
     if (!count) return false;
     const uint8_t version = count == 1 ? 0 : static_cast<uint8_t>(FirmwareRandom::below(count));
@@ -78,79 +70,62 @@ bool AnimationController::chooseBaseVersion(const AssetData::AnimationRef &anima
     return changed;
 }
 
-bool AnimationController::rotateBaseAfterLoop()
-{
+bool AnimationController::rotateBaseAfterLoop() {
     if (!base.animation.valid() || ++base.completedLoops < kBaseLoopsPerSelection) return false;
     base.completedLoops = 0;
     return chooseBaseVersion(base.animation);
 }
 
-void AnimationController::setBaseAnimation(const AssetData::AnimationRef &baseAnimation)
-{
+void AnimationController::setBaseAnimation(const AssetData::AnimationRef &baseAnimation) {
     bool changed = baseAnimation.valid() && !(baseAnimation == base.animation) && chooseBaseVersion(baseAnimation);
 #if ENABLE_SEQUENCE_AUDIO && !ENABLE_BACKGROUND_MUSIC
     const auto mappedAudio = audioFor(base.animation);
     changed = changed || baseAudio.offset != mappedAudio.offset ||
         baseAudio.sampleCount != mappedAudio.sampleCount;
     baseAudio = mappedAudio;
-    if (changed && synchronizedMode == SynchronizedMode::Base)
-    {
+    if (changed && synchronizedMode == SynchronizedMode::Base) {
         audioPlayer.stop();
         synchronizedMode = SynchronizedMode::None;
         timelineStarted = false;
     }
 #endif
-    if (changed)
-    {
+    if (changed) {
         dirtyAnimation = true;
         preparedFrame = PreparedFrame::Unprepared;
     }
 }
 
-bool AnimationController::hasAnimation(FirmwarePlaybackRole id) const
-{
-    return hasAnimation(systemAnimation(id));
-}
+bool AnimationController::hasAnimation(FirmwarePlaybackRole id) const { return hasAnimation(systemAnimation(id)); }
 
-bool AnimationController::hasAnimation(const AssetData::AnimationRef &animation) const
-{
+bool AnimationController::hasAnimation(const AssetData::AnimationRef &animation) const {
     return animation.valid() && resources.frameCountFor(animation) > 0;
 }
 
-bool AnimationController::hasAnimations(const FirmwarePlaybackRole *ids, size_t count) const
-{
-    if (ids == nullptr || count == 0)
-        return false;
-    for (size_t index = 0; index < count; ++index)
-    {
-        if (!hasAnimation(ids[index]))
-            return false;
+bool AnimationController::hasAnimations(const FirmwarePlaybackRole *ids, size_t count) const {
+    if (ids == nullptr || count == 0) return false;
+    for (size_t index = 0; index < count; ++index) {
+        if (!hasAnimation(ids[index])) return false;
     }
     return true;
 }
 
-PlaybackResult AnimationController::validate(const Animation &animation) const
-{
+PlaybackResult AnimationController::validate(const Animation &animation) const {
     if (animation.repeatCount == 0 || animation.repeatCount > kMaxRepeatedActionPlaybackCount)
         return PlaybackResult::PlaybackFailed;
     const AssetData::AnimationRef reference = resolvedAnimation(animation);
-    if (!reference.valid())
-        return PlaybackResult::AnimationMissing;
+    if (!reference.valid()) return PlaybackResult::AnimationMissing;
     const uint16_t frameCount = resources.frameCountFor(reference, animation.versionIndex);
     if (frameCount == 0 || (animation.isFixedFrame() && animation.frameIndex > frameCount))
         return PlaybackResult::AnimationMissing;
     return PlaybackResult::Accepted;
 }
 
-PlaybackResult AnimationController::replace(const AnimationSequence &sequence)
-{
+PlaybackResult AnimationController::replace(const AnimationSequence &sequence) {
     if (sequence.items == nullptr || sequence.count == 0 || sequence.count > kMaxQueuedAnimations)
         return PlaybackResult::QueueFull;
-    for (uint8_t index = 0; index < sequence.count; ++index)
-    {
+    for (uint8_t index = 0; index < sequence.count; ++index) {
         const PlaybackResult result = validate(sequence.items[index]);
-        if (result != PlaybackResult::Accepted)
-            return result;
+        if (result != PlaybackResult::Accepted) return result;
     }
     cancelAll();
 #if ENABLE_SEQUENCE_AUDIO
@@ -163,10 +138,8 @@ PlaybackResult AnimationController::replace(const AnimationSequence &sequence)
     synchronizedSegmentElapsedMs = 0;
     synchronizedTargetPending = true;
     synchronizedFrame = 0;
-    if (synchronizedMode == SynchronizedMode::Sequence)
-    {
-        for (uint8_t index = 0; index < sequence.count; ++index)
-        {
+    if (synchronizedMode == SynchronizedMode::Sequence) {
+        for (uint8_t index = 0; index < sequence.count; ++index) {
             const auto &item = sequence.items[index];
             const auto reference = resolvedAnimation(item);
             const uint32_t interval = resources.frameIntervalFor(reference, item.versionIndex, frameIntervalSlow);
@@ -184,8 +157,7 @@ PlaybackResult AnimationController::replace(const AnimationSequence &sequence)
     return PlaybackResult::Accepted;
 }
 
-void AnimationController::cancelAll()
-{
+void AnimationController::cancelAll() {
 #if ENABLE_SEQUENCE_AUDIO
     audioPlayer.stop();
     synchronizedMode = SynchronizedMode::None;
@@ -195,8 +167,7 @@ void AnimationController::cancelAll()
     finishSegment();
 }
 
-void AnimationController::finishSegment()
-{
+void AnimationController::finishSegment() {
     hasActiveAnimation = false;
     activeRepeatsRemaining = 0;
     dirtyAnimation = true;
@@ -204,13 +175,9 @@ void AnimationController::finishSegment()
     preparedFrame = PreparedFrame::Unprepared;
 }
 
-bool AnimationController::isBusy() const
-{
-    return hasActiveAnimation || animationQueueCount > 0;
-}
+bool AnimationController::isBusy() const { return hasActiveAnimation || animationQueueCount > 0; }
 
-bool AnimationController::hasFinitePlayback() const
-{
+bool AnimationController::hasFinitePlayback() const {
 #if ENABLE_SEQUENCE_AUDIO
     if (synchronizedMode == SynchronizedMode::Sequence) return !sequenceLoops;
 #endif
@@ -218,16 +185,13 @@ bool AnimationController::hasFinitePlayback() const
         (activeAnimation.playOnce || activeAnimation.durationMs > 0));
 }
 
-FirmwarePlaybackRole AnimationController::currentPlaybackRole() const
-{
+FirmwarePlaybackRole AnimationController::currentPlaybackRole() const {
     return hasActiveAnimation ? activeAnimation.playbackRole : showPlaybackRole;
 }
 
-void AnimationController::requestFullRedraw(bool preservePlayback)
-{
+void AnimationController::requestFullRedraw(bool preservePlayback) {
     fullRedrawRequested = true;
-    if (preservePlayback)
-    {
+    if (preservePlayback) {
         // Repaint the current visual without consuming a repeat or finishing a timed action.
         if (!dirtyAnimation && showAnimation.valid())
             preparedFrame = hasActiveAnimation && activeAnimation.isFixedFrame()
@@ -245,41 +209,31 @@ void AnimationController::requestFullRedraw(bool preservePlayback)
     preparedFrame = PreparedFrame::Unprepared;
 }
 
-bool AnimationController::takeFullRedrawRequest()
-{
+bool AnimationController::takeFullRedrawRequest() {
     const bool requested = fullRedrawRequested;
     fullRedrawRequested = false;
     return requested;
 }
 
-bool AnimationController::hasAnimationPending(FirmwarePlaybackRole id) const
-{
-    if (hasActiveAnimation && activeAnimation.playbackRole == id)
-        return true;
-    for (uint8_t index = 0; index < animationQueueCount; ++index)
-    {
-        if (animationQueue[index].playbackRole == id)
-            return true;
+bool AnimationController::hasAnimationPending(FirmwarePlaybackRole id) const {
+    if (hasActiveAnimation && activeAnimation.playbackRole == id) return true;
+    for (uint8_t index = 0; index < animationQueueCount; ++index) {
+        if (animationQueue[index].playbackRole == id) return true;
     }
     return false;
 }
 
-void AnimationController::updateElapsed(unsigned long elapsed)
-{
-    if (!hasActiveAnimation || activeAnimation.playsToEnd())
-        return;
-    if (elapsed < remainingDisplayMs && (activeAnimation.isFixedFrame() || !animateDone))
-    {
+void AnimationController::updateElapsed(unsigned long elapsed) {
+    if (!hasActiveAnimation || activeAnimation.playsToEnd()) return;
+    if (elapsed < remainingDisplayMs && (activeAnimation.isFixedFrame() || !animateDone)) {
         remainingDisplayMs -= elapsed;
         return;
     }
     completeActiveAnimation();
 }
 
-void AnimationController::completeActiveAnimation()
-{
-    if (activeAnimation.playOnce && activeRepeatsRemaining > 1)
-    {
+void AnimationController::completeActiveAnimation() {
+    if (activeAnimation.playOnce && activeRepeatsRemaining > 1) {
         --activeRepeatsRemaining;
         remainingDisplayMs = activeAnimation.durationMs;
         dirtyAnimation = true;
@@ -289,10 +243,8 @@ void AnimationController::completeActiveAnimation()
     finishSegment();
 }
 
-void AnimationController::tryStartNextAnimation()
-{
-    if (hasActiveAnimation || animationQueueCount == 0)
-        return;
+void AnimationController::tryStartNextAnimation() {
+    if (hasActiveAnimation || animationQueueCount == 0) return;
     activeAnimation = animationQueue[0];
     for (uint8_t index = 1; index < animationQueueCount; ++index)
         animationQueue[index - 1] = animationQueue[index];
@@ -302,21 +254,17 @@ void AnimationController::tryStartNextAnimation()
     remainingDisplayMs = activeAnimation.durationMs;
 }
 
-void AnimationController::selectPlaybackTarget()
-{
+void AnimationController::selectPlaybackTarget() {
     showAnimation = hasActiveAnimation ? resolvedAnimation(activeAnimation) : base.animation;
     showVersionIndex = hasActiveAnimation ? activeAnimation.versionIndex : base.version;
     showPlaybackRole = hasActiveAnimation ? activeAnimation.playbackRole : FirmwarePlaybackRole::None;
 }
 
-void AnimationController::preparePlayback(unsigned long now)
-{
-    if (preparedFrame != PreparedFrame::Unprepared)
-        return;
+void AnimationController::preparePlayback(unsigned long now) {
+    if (preparedFrame != PreparedFrame::Unprepared) return;
 #if ENABLE_SEQUENCE_AUDIO
     audioPlayer.timelineMs(now); // Also services a finishing fade after the sequence.
-    if (synchronizedMode == SynchronizedMode::Sequence)
-    {
+    if (synchronizedMode == SynchronizedMode::Sequence) {
         prepareSynchronizedPlayback(now);
         return;
     }
@@ -330,8 +278,7 @@ void AnimationController::preparePlayback(unsigned long now)
     // The project track replaces repeated home music only. Explicit sequences
     // still resolve their own bindings, even for the same animation.
 #if ENABLE_SEQUENCE_AUDIO && !ENABLE_BACKGROUND_MUSIC
-    if (!isBusy() && baseAudio.bound())
-    {
+    if (!isBusy() && baseAudio.bound()) {
         prepareBasePlayback(now);
         return;
     }
@@ -341,19 +288,16 @@ void AnimationController::preparePlayback(unsigned long now)
         lastFrameTime = now;
     preparedFrame = frameDue ? PreparedFrame::Advance : PreparedFrame::Hold;
 
-    if (dirtyAnimation || !showAnimation.valid())
-    {
+    if (dirtyAnimation || !showAnimation.valid()) {
         selectPlaybackTarget();
         frameInterval = frameIntervalSlow;
         animateDone = !renderer.setAnimation(
             showAnimation, showVersionIndex, hasActiveAnimation && activeAnimation.playOnce, &frameInterval);
         dirtyAnimation = false;
         preparedFrame = PreparedFrame::FirstFrame;
-    }
-    else if (frameDue && !hasActiveAnimation &&
+    } else if (frameDue && !hasActiveAnimation &&
              renderer.willRestartAnimationLoop() &&
-             rotateBaseAfterLoop())
-    {
+             rotateBaseAfterLoop()) {
         selectPlaybackTarget();
         animateDone = !renderer.setAnimation(
             showAnimation, showVersionIndex, false);
@@ -361,8 +305,7 @@ void AnimationController::preparePlayback(unsigned long now)
     }
 }
 
-PlaybackTickResult AnimationController::tick(unsigned long now)
-{
+PlaybackTickResult AnimationController::tick(unsigned long now) {
     preparePlayback(now);
 #if ENABLE_SEQUENCE_AUDIO
     if (synchronizedMode != SynchronizedMode::None) return tickSynchronizedPlayback();
@@ -375,19 +318,15 @@ PlaybackTickResult AnimationController::tick(unsigned long now)
     return result;
 }
 
-PlaybackTickResult AnimationController::renderPrepared()
-{
+PlaybackTickResult AnimationController::renderPrepared() {
     const bool fixed = hasActiveAnimation && activeAnimation.isFixedFrame();
     const bool advance = preparedFrame == PreparedFrame::Advance &&
         !(hasActiveAnimation && activeAnimation.playOnce && animateDone);
     bool frameFailed = false;
-    if (preparedFrame == PreparedFrame::FirstFrame && fixed)
-    {
+    if (preparedFrame == PreparedFrame::FirstFrame && fixed) {
         frameFailed = !renderer.ShowAnimationFrame(showAnimation, showVersionIndex, activeAnimation.frameIndex);
         animateDone = frameFailed;
-    }
-    else if (!fixed && (advance || (preparedFrame == PreparedFrame::FirstFrame && !animateDone)))
-    {
+    } else if (!fixed && (advance || (preparedFrame == PreparedFrame::FirstFrame && !animateDone))) {
         animateDone |= renderer.advanceAnimationFrame();
         frameFailed = renderer.animationFrameFailed();
     }
@@ -401,8 +340,7 @@ PlaybackTickResult AnimationController::renderPrepared()
     return {PlaybackResult::Accepted, FirmwarePlaybackRole::None};
 }
 
-void AnimationController::startBatteryAnimation()
-{
+void AnimationController::startBatteryAnimation() {
     cancelAll();
     showPlaybackRole = FirmwarePlaybackRole::Battery;
     showAnimation = systemAnimation(FirmwarePlaybackRole::Battery);
@@ -414,16 +352,13 @@ void AnimationController::startBatteryAnimation()
     preparedFrame = PreparedFrame::FirstFrame;
 }
 
-void AnimationController::updateBatteryAnimation(unsigned long now)
-{
-    if (now - lastFrameTime < frameInterval)
-        return;
+void AnimationController::updateBatteryAnimation(unsigned long now) {
+    if (now - lastFrameTime < frameInterval) return;
     lastFrameTime = now;
     renderer.advanceAnimationFrame();
 }
 
-unsigned long AnimationController::playbackDuration(FirmwarePlaybackRole id) const
-{
+unsigned long AnimationController::playbackDuration(FirmwarePlaybackRole id) const {
     const auto reference = systemAnimation(id);
     return resources.frameCountFor(reference) * resources.frameIntervalFor(reference, 0, frameIntervalSlow);
 }

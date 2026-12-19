@@ -1,12 +1,10 @@
 #include "platform/CalibratedST7735.h"
 
 CalibratedST7735::CalibratedST7735(SPIClass *spiClass, int8_t cs, int8_t dc, int8_t rst)
-    : PanelDriver(spiClass, cs, dc, rst)
-{
+    : PanelDriver(spiClass, cs, dc, rst) {
 }
 
-void CalibratedST7735::setDisplayOffset(int8_t col, int8_t row)
-{
+void CalibratedST7735::setDisplayOffset(int8_t col, int8_t row) {
 #if !defined(C8_FIXED_PANEL) && !defined(PLATFORM_MCU_GD32F103CBT6)
     setColRowStart(col, row);
 #endif
@@ -14,20 +12,15 @@ void CalibratedST7735::setDisplayOffset(int8_t col, int8_t row)
     _ystart = row;
 }
 
-void CalibratedST7735::beginWake()
-{
+void CalibratedST7735::beginWake() {
     enableSleep(false);
     wakeStartedUs = micros();
     waitingForWake = true;
 }
 
-bool CalibratedST7735::wakeDelayPending() const
-{
-    return waitingForWake && micros() - wakeStartedUs < 60000UL;
-}
+bool CalibratedST7735::wakeDelayPending() const { return waitingForWake && micros() - wakeStartedUs < 60000UL; }
 
-void CalibratedST7735::waitUntilWritable()
-{
+void CalibratedST7735::waitUntilWritable() {
     if (startupDisplayOn())
         while (!advanceStartup(millis())) __WFI();
     if (!waitingForWake) return;
@@ -35,29 +28,23 @@ void CalibratedST7735::waitUntilWritable()
     waitingForWake = false;
 }
 
-void CalibratedST7735::startWrite()
-{
+void CalibratedST7735::startWrite() {
     waitUntilWritable();
     PanelDriver::startWrite();
 }
 
-void CalibratedST7735::beginStartup(unsigned long now)
-{
+void CalibratedST7735::beginStartup(unsigned long now) {
     begin();
     sendCommand(ST77XX_SWRESET);
     startupPhase = StartupPhase::SoftwareReset;
     startupDeadline = now + 150;
 }
 
-bool CalibratedST7735::advanceStartup(unsigned long now)
-{
-    if (startupPhase == StartupPhase::Ready)
-        return true;
-    if (startupPhase == StartupPhase::Idle || static_cast<long>(now - startupDeadline) < 0)
-        return false;
+bool CalibratedST7735::advanceStartup(unsigned long now) {
+    if (startupPhase == StartupPhase::Ready) return true;
+    if (startupPhase == StartupPhase::Idle || static_cast<long>(now - startupDeadline) < 0) return false;
 
-    switch (startupPhase)
-    {
+    switch (startupPhase) {
     case StartupPhase::SoftwareReset:
         sendCommand(ST77XX_SLPOUT);
         startupPhase = StartupPhase::SleepOut;
@@ -85,13 +72,9 @@ bool CalibratedST7735::advanceStartup(unsigned long now)
     return startupPhase == StartupPhase::Ready;
 }
 
-bool CalibratedST7735::startupWorkWindowOpen() const
-{
-    return startupPhase == StartupPhase::SleepOut;
-}
+bool CalibratedST7735::startupWorkWindowOpen() const { return startupPhase == StartupPhase::SleepOut; }
 
-void CalibratedST7735::sendPanelConfiguration()
-{
+void CalibratedST7735::sendPanelConfiguration() {
     // Adafruit command list: one opcode, argument count and payload per row.
     static const uint8_t commands[] = {
         17,

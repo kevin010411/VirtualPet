@@ -11,8 +11,7 @@ struct InstructionRuntimeSettings;
 struct TrainingRuntimeCourse;
 
 // Input masks follow screen positions: left=1, centre=2, right=4.
-class InstructionResponse
-{
+class InstructionResponse {
 public:
     enum class Phase : uint8_t { Idle, Preparing, Prompt, Answer, Feedback, Result, Finished, Cancelled };
     using RandomBelow = uint32_t (*)(uint32_t);
@@ -50,8 +49,7 @@ public:
     bool correct() const { return hit; }
     uint8_t completedRounds() const { return completed; }
 
-    TrainingMode trainingMode() const
-    {
+    TrainingMode trainingMode() const {
 #if ENABLE_TRAINING_COURSES
         return courseSettings.mode;
 #else
@@ -85,10 +83,8 @@ private:
     void answer(bool correct);
     void courseInput(uint8_t pressed, uint32_t now);
     void updateCourse(uint32_t now);
-    bool inCue() const
-    {
-        if (courseSettings.usesHitFrames)
-            return (courseSettings.hitFrames[frame / 8] & (1U << (frame % 8))) != 0;
+    bool inCue() const {
+        if (courseSettings.usesHitFrames) return (courseSettings.hitFrames[frame / 8] & (1U << (frame % 8))) != 0;
         return frame >= courseSettings.cueStart && frame < courseSettings.cueEnd;
     }
     bool expired(uint32_t now) const { return now - began >= interval; }

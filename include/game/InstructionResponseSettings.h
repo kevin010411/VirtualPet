@@ -3,8 +3,7 @@
 #include <stdint.h>
 
 // Web-exported settings are validated before the SD package is emitted.
-struct InstructionResponseSettings
-{
+struct InstructionResponseSettings {
     uint8_t roundCount = 10;
     uint16_t answerMs = 2000;
     uint16_t feedbackMs = 500;

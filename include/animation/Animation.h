@@ -1,13 +1,11 @@
-#ifndef ANIMATION_H
-#define ANIMATION_H
+#pragma once
 
 #include <Arduino.h>
 #include <stddef.h>
 #include "resources/AssetRuntimeContract.h"
 #include "audio/SequenceAudio.h"
 
-enum class FirmwarePlaybackRole : uint8_t
-{
+enum class FirmwarePlaybackRole : uint8_t {
     None = 0,
     Idle,
     PredAnim,
@@ -57,22 +55,14 @@ enum class FirmwarePlaybackRole : uint8_t
 constexpr size_t kFirmwarePlaybackRoleCount = static_cast<size_t>(
     ENABLE_INSTRUCTION_RESPONSE ? FirmwarePlaybackRole::Count : FirmwarePlaybackRole::InstructionPrompt1);
 
-enum class PlaybackResult : uint8_t
-{
-    Accepted,
-    AnimationMissing,
-    QueueFull,
-    PlaybackFailed,
-};
+enum class PlaybackResult : uint8_t { Accepted, AnimationMissing, QueueFull, PlaybackFailed, };
 
-struct PlaybackTickResult
-{
+struct PlaybackTickResult {
     PlaybackResult result;
     FirmwarePlaybackRole playbackRole;
 };
 
-struct Animation
-{
+struct Animation {
     FirmwarePlaybackRole playbackRole;
     unsigned long durationMs;
     bool playOnce;
@@ -81,15 +71,12 @@ struct Animation
     AssetData::AnimationRef asset;
     uint8_t versionIndex;
 
-    Animation(FirmwarePlaybackRole playbackRole = FirmwarePlaybackRole::None,
-              unsigned long duration = 0,
+    Animation(FirmwarePlaybackRole playbackRole = FirmwarePlaybackRole::None, unsigned long duration = 0,
               bool once = false,
               uint16_t fixedFrameIndex = 0)
         : Animation({}, duration, once, fixedFrameIndex, playbackRole) {}
 
-    Animation(const AssetData::AnimationRef &animation,
-              unsigned long duration,
-              bool once,
+    Animation(const AssetData::AnimationRef &animation, unsigned long duration, bool once,
               uint16_t fixedFrameIndex = 0,
               FirmwarePlaybackRole playbackRole = FirmwarePlaybackRole::None)
         : playbackRole(playbackRole),
@@ -100,15 +87,12 @@ struct Animation
           asset(animation),
           versionIndex(0) {}
 
-    static Animation complete(FirmwarePlaybackRole playbackRole, uint8_t playbackCount = 1)
-    {
+    static Animation complete(FirmwarePlaybackRole playbackRole, uint8_t playbackCount = 1) {
         return complete({}, playbackCount, playbackRole);
     }
 
-    static Animation complete(const AssetData::AnimationRef &animationRef,
-                              uint8_t playbackCount = 1,
-                              FirmwarePlaybackRole playbackRole = FirmwarePlaybackRole::None)
-    {
+    static Animation complete(const AssetData::AnimationRef &animationRef, uint8_t playbackCount = 1,
+                              FirmwarePlaybackRole playbackRole = FirmwarePlaybackRole::None) {
         Animation animation(animationRef, 0, true, 0, playbackRole);
         animation.repeatCount = playbackCount;
         return animation;
@@ -118,8 +102,7 @@ struct Animation
     bool playsToEnd() const { return playOnce && durationMs == 0 && !isFixedFrame(); }
 };
 
-struct AnimationSequence
-{
+struct AnimationSequence {
     const Animation *items;
     uint8_t count;
 #if ENABLE_SEQUENCE_AUDIO
@@ -129,5 +112,3 @@ struct AnimationSequence
     AnimationSequence(const Animation *sequenceItems, uint8_t sequenceCount)
         : items(sequenceItems), count(sequenceCount) {}
 };
-
-#endif

@@ -1,5 +1,4 @@
-#ifndef APPEARANCE_LOADER_H
-#define APPEARANCE_LOADER_H
+#pragma once
 
 #include <Arduino.h>
 #include <stddef.h>
@@ -9,22 +8,11 @@
 struct PetBehaviorConfig;
 struct PetBehaviorDailyChangePauses;
 
-enum class EvolutionAnimationMode : uint8_t
-{
-    Disabled = 0,
-    Single = 1,
-    TwoPhase = 2,
-};
+enum class EvolutionAnimationMode : uint8_t { Disabled = 0, Single = 1, TwoPhase = 2, };
 
-enum class EvolutionLookupResult : uint8_t
-{
-    Found,
-    NoTarget,
-    LoadFailed,
-};
+enum class EvolutionLookupResult : uint8_t { Found, NoTarget, LoadFailed, };
 
-struct AppearanceSelection
-{
+struct AppearanceSelection {
     uint8_t speciesSlot;
     uint8_t outfitSlot;
     EvolutionAnimationMode evolutionMode;
@@ -34,8 +22,7 @@ struct AppearanceSelection
     uint8_t targetEvolutionPlaybackCount;
 };
 
-struct OutfitPreview
-{
+struct OutfitPreview {
     uint8_t speciesSlot;
     uint8_t outfitSlot;
     AssetData::AnimationRef animation;
@@ -43,8 +30,7 @@ struct OutfitPreview
     uint16_t frameIntervalMs;
 };
 
-class AppearanceLoader
-{
+class AppearanceLoader {
 public:
     virtual ~AppearanceLoader() = default;
     // Adapters without a boundary query retain the exact single-day path.
@@ -64,5 +50,3 @@ public:
                                                 const PetStatSnapshot &stats,
                                                 PetStatSnapshot &consumedStats) = 0;
 };
-
-#endif // APPEARANCE_LOADER_H

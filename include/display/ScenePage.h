@@ -8,8 +8,7 @@ class Pet;
 
 enum class ScenePaint : uint8_t { Full, Left, Right, Restore, Inspect };
 
-struct SceneCursor
-{
+struct SceneCursor {
     uint8_t position = 0;
     uint8_t action = 0;
     uint16_t target = 0;

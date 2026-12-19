@@ -12,8 +12,7 @@ constexpr uint8_t kOrderedMemoryAnswerChoices = 3;
 constexpr uint8_t kOrderedMemoryArtworkFrames =
     kOrderedMemoryScreenFrames + kOrderedMemoryRecallCells * kOrderedMemoryAnswerChoices;
 
-struct TrainingCourseSettings
-{
+struct TrainingCourseSettings {
     TrainingMode mode = TrainingMode::None;
     uint8_t gateSlot = 255;
     uint8_t completionSlot = 0;
@@ -31,8 +30,7 @@ struct TrainingCourseSettings
     uint8_t customRecall = 0;
     uint8_t recallPositions[kOrderedMemoryRecallCells][2] = {};
 
-    bool hasAnswerArtwork() const
-    {
+    bool hasAnswerArtwork() const {
         return mode == TrainingMode::OrderedMemory && frameCount == kOrderedMemoryArtworkFrames;
     }
 };

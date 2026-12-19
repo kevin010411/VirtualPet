@@ -1,5 +1,4 @@
-#ifndef PET_STAT_EVENTS_H
-#define PET_STAT_EVENTS_H
+#pragma once
 
 #include "pet/Pet.h"
 #include "pet/PetBehaviorTypes.h"
@@ -9,8 +8,7 @@
 
 constexpr uint8_t kMaxStatEventPages = 64;
 
-struct StatEventPage
-{
+struct StatEventPage {
     uint16_t address = 0;
     uint16_t durationMs = 0;
 
@@ -18,8 +16,7 @@ struct StatEventPage
     uint16_t frameIndex() const { return address >> 8; }
 };
 
-struct PetStatEventResult
-{
+struct PetStatEventResult {
     PetStatSnapshot values;
     bool terminal;
     uint16_t pages[kMaxStatEventPages];
@@ -50,5 +47,3 @@ bool settleStatEvents(SdFat *sd, const StatEventSettings &events, const PetBehav
                       PetStatEventResult &result);
 bool readStatEventPage(SdFat *sd, const StatEventSettings &events, uint16_t index, StatEventPage &result);
 #endif
-
-#endif // PET_STAT_EVENTS_H

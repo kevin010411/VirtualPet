@@ -4,21 +4,18 @@
 
 class Renderer;
 
-namespace CaptureScene
-{
+namespace CaptureScene {
 static constexpr int bandRows = 8;
 static constexpr int bandCount = CaptureAssets::screenHeight / bandRows;
 static constexpr int timerHeight = 13;
 
-struct Layer
-{
+struct Layer {
     const CaptureAssets::Sprite *sprite;
     int16_t x, y;
     bool flip;
 };
 
-struct Frame
-{
+struct Frame {
     Layer layers[CaptureAssets::maxFish + 1];
     uint16_t secondsLeft;
     uint8_t layerCount;

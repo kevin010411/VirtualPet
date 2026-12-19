@@ -1,12 +1,10 @@
-#ifndef SD_APPEARANCE_LOADER_H
-#define SD_APPEARANCE_LOADER_H
+#pragma once
 
 #include <SdFat.h>
 #include "appearance/AppearanceLoader.h"
 #include "pet/PetBehaviorStatSlot.h"
 
-class SdAppearanceLoader : public AppearanceLoader
-{
+class SdAppearanceLoader : public AppearanceLoader {
 public:
     explicit SdAppearanceLoader(SdFat *refSd);
     bool catchUpDays(const PetBehaviorConfig &config, const PetStatSnapshot &state,
@@ -21,8 +19,7 @@ public:
     bool resolveOutfitUnlockMask(uint8_t speciesSlot, const PetStatSnapshot &stats,
                                  uint8_t currentMask, bool initialize,
                                  uint8_t &resolvedMask) override;
-    bool resolveConsumableOutfitUnlock(uint8_t speciesSlot, uint8_t outfitSlot,
-                                        const PetStatSnapshot &stats,
+    bool resolveConsumableOutfitUnlock(uint8_t speciesSlot, uint8_t outfitSlot, const PetStatSnapshot &stats,
                                         PetStatSnapshot &consumedStats) override;
 private:
     template<class Lookup>
@@ -36,5 +33,3 @@ private:
     AssetData::RuntimeManifest assetManifest;
     bool queryFailed = false;
 };
-
-#endif // SD_APPEARANCE_LOADER_H

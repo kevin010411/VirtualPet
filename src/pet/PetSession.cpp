@@ -13,12 +13,10 @@
 
 PetSession::PetSession(Pet &pet, PetSaveController &saves, PetStorage &storage,
                        AssetResources &resources, AppearanceLoader &loader, PetSessionHost &host)
-    : pet(pet), storage(storage), resources(resources), loader(loader), saves(saves), host(host)
-{
+    : pet(pet), storage(storage), resources(resources), loader(loader), saves(saves), host(host) {
 }
 
-bool PetSession::prepare(RuntimeContract &config, PetBehaviorRuntime &runtime)
-{
+bool PetSession::prepare(RuntimeContract &config, PetBehaviorRuntime &runtime) {
     SdFat *sd = resources.sdCard();
     // Runtime preparation failure is terminal until reboot. Pet-state failure
     // remains retryable, as in the existing two-stage startup flow.
@@ -29,10 +27,8 @@ bool PetSession::prepare(RuntimeContract &config, PetBehaviorRuntime &runtime)
     AppearanceSelection initial = {};
     bool resolved = false;
     char resource[20] = {};
-    if (!loadInitialRuntimeContract(sd, initial, config, resolved, resource, sizeof(resource)))
-    {
-        if (resolved)
-        {
+    if (!loadInitialRuntimeContract(sd, initial, config, resolved, resource, sizeof(resource))) {
+        if (resolved) {
             resources.recordAssetDataErrorResource(resource);
             preparationState = State::ActiveAppearanceFailed;
         }
@@ -41,13 +37,11 @@ bool PetSession::prepare(RuntimeContract &config, PetBehaviorRuntime &runtime)
     initialSpeciesSlot = initial.speciesSlot;
     initialOutfitSlot = initial.outfitSlot;
     preparationState = State::ActiveAppearanceFailed;
-    if (!host.activateLoadedAppearance())
-        return false;
+    if (!host.activateLoadedAppearance()) return false;
 
     const auto load = storage.restore(pet, config.schemaFingerprint);
     const bool restored = load == PetStorage::LoadResult::Restored;
-    if (load == PetStorage::LoadResult::Failed || (!restored && !startNewLife(config, runtime)))
-    {
+    if (load == PetStorage::LoadResult::Failed || (!restored && !startNewLife(config, runtime))) {
         preparationState = State::PetStateFailed;
         return false;
     }
@@ -55,11 +49,9 @@ bool PetSession::prepare(RuntimeContract &config, PetBehaviorRuntime &runtime)
     // Saved appearance is authoritative; do not evaluate evolution at startup.
     // Reuse the activated startup contract unless a compatible save differs.
     preparationState = State::RestoredAppearanceFailed;
-    if (restored)
-    {
+    if (restored) {
         OutfitPreview preview = {};
-        if (!loader.findOutfitPreview(pet.speciesSlot(), pet.outfitSlot(), false, preview))
-            return false;
+        if (!loader.findOutfitPreview(pet.speciesSlot(), pet.outfitSlot(), false, preview)) return false;
     }
     if (restored &&
         (pet.speciesSlot() != config.activeSpeciesSlot ||
@@ -68,8 +60,7 @@ bool PetSession::prepare(RuntimeContract &config, PetBehaviorRuntime &runtime)
         return false;
 
     preparationState = State::UnlockFailed;
-    if (pet.evaluateDeath())
-    {
+    if (pet.evaluateDeath()) {
         preparationState = State::Ready;
         return true;
     }
@@ -81,18 +72,15 @@ bool PetSession::prepare(RuntimeContract &config, PetBehaviorRuntime &runtime)
         ? refreshUnlockState(false)
         : changeSpecies(pet.speciesSlot(), pet.outfitSlot(),
               SpeciesChange::Initial) == AppearanceChangeResult::Applied;
-    if (!ready)
-        return false;
+    if (!ready) return false;
 #if ENABLE_COLLECTION_CATALOG
     if (collectionChanged && !storage.save(pet)) return false;
 #endif
 #if ENABLE_SHOP
-    if (restored)
-    {
+    if (restored) {
         bool changed;
         if (!host.prepareShopProgress(changed)) return false;
-        if (changed && !storage.save(pet))
-        {
+        if (changed && !storage.save(pet)) {
             preparationState = State::PetStateFailed;
             return false;
         }
@@ -102,10 +90,8 @@ bool PetSession::prepare(RuntimeContract &config, PetBehaviorRuntime &runtime)
     return true;
 }
 
-AppearanceChangeResult PetSession::reset(RuntimeContract &config, PetBehaviorRuntime &runtime)
-{
-    if (preparationState != State::Ready)
-        return AppearanceChangeResult::PetStateRejected;
+AppearanceChangeResult PetSession::reset(RuntimeContract &config, PetBehaviorRuntime &runtime) {
+    if (preparationState != State::Ready) return AppearanceChangeResult::PetStateRejected;
     const PersistedPetState previous = pet.persistentState();
     const AppearanceChangeResult result = resetLife(config, runtime, previous);
     if (result == AppearanceChangeResult::Applied) return result;
@@ -115,8 +101,7 @@ AppearanceChangeResult PetSession::reset(RuntimeContract &config, PetBehaviorRun
 }
 
 AppearanceChangeResult PetSession::resetLife(const RuntimeContract &config, PetBehaviorRuntime &runtime,
-                                             const PersistedPetState &previous)
-{
+                                             const PersistedPetState &previous) {
 #if ENABLE_STAT_EVENTS
     const bool completedRound = pet.isRoundComplete();
 #elif ENABLE_COLLECTION_GAME_EVENTS
@@ -131,8 +116,7 @@ AppearanceChangeResult PetSession::resetLife(const RuntimeContract &config, PetB
 #elif ENABLE_STAT_EVENTS
     if (completedRound) pet.retainCollectionFrom(previous);
 #endif
-    if (!resolveUnlockState(true))
-    {
+    if (!resolveUnlockState(true)) {
         resources.recordAssetDataErrorResource(loader.firstAssetDataErrorResource());
         return AppearanceChangeResult::UnlockFailed;
     }
@@ -149,18 +133,15 @@ AppearanceChangeResult PetSession::resetLife(const RuntimeContract &config, PetB
     return storage.save(pet) ? AppearanceChangeResult::Applied : AppearanceChangeResult::SaveFailed;
 }
 
-bool PetSession::startNewLife(const RuntimeContract &config, PetBehaviorRuntime &runtime)
-{
+bool PetSession::startNewLife(const RuntimeContract &config, PetBehaviorRuntime &runtime) {
     pet.setDefaultState(config.schemaFingerprint);
     pet.configureDeath(config.behavior.deathEnabled, config.behavior.deathStatMask);
     runtime.initializeStats();
     return pet.setSpeciesSlot(initialSpeciesSlot) && pet.setOutfitSlot(initialOutfitSlot);
 }
 
-const char *PetSession::errorStage() const
-{
-    switch (preparationState)
-    {
+const char *PetSession::errorStage() const {
+    switch (preparationState) {
     case State::ContractFailed: return "runtime contract";
     case State::ActiveAppearanceFailed: return "active appearance";
     case State::PetStateFailed: return "pet state restore";

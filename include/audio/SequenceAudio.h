@@ -2,8 +2,7 @@
 #include <stdint.h>
 #include "common/AppProfile.h"
 
-struct SequenceAudioRef
-{
+struct SequenceAudioRef {
     uint32_t offset = 0;
     uint32_t sampleCount = 0;
     bool bound() const { return sampleCount != 0; }
@@ -14,8 +13,7 @@ struct SequenceAudioRef
 enum class SequenceAudioError : uint8_t { None, ReadFailed, Underrun, HardwareFailed };
 // The platform implementation owns bounded streaming buffers. Test platforms
 // implement this same execution seam; no media validator lives in firmware.
-namespace SequenceAudioPlatform
-{
+namespace SequenceAudioPlatform {
 bool prepare(SdFat *sd, const SequenceAudioRef &reference);
 #if PLAY_BACKGROUND_MUSIC
 bool startBackground(SdFat *sd, uint32_t position);
@@ -29,8 +27,7 @@ SequenceAudioError error();
 void stop(bool fade);
 }
 
-class SequenceAudioPlayer
-{
+class SequenceAudioPlayer {
 public:
     void prepare(SdFat *sd, const SequenceAudioRef &reference);
     void start(uint32_t now);

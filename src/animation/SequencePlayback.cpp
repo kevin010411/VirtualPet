@@ -4,19 +4,16 @@
 #include "display/Renderer.h"
 
 #if !ENABLE_BACKGROUND_MUSIC
-void AnimationController::prepareBasePlayback(unsigned long now)
-{
+void AnimationController::prepareBasePlayback(unsigned long now) {
     uint32_t elapsed = (synchronizedMode == SynchronizedMode::Base) && timelineStarted ? audioPlayer.timelineMs(now) : 0;
     bool restart = synchronizedMode != SynchronizedMode::Base;
-    if (!restart && timelineStarted && elapsed >= baseLoopDuration)
-    {
+    if (!restart && timelineStarted && elapsed >= baseLoopDuration) {
         // Rotation keeps its existing ten complete loops per Version selection.
         // A late tick skips frames within this loop, not whole authored loops.
         rotateBaseAfterLoop();
         restart = true;
     }
-    if (restart)
-    {
+    if (restart) {
         audioPlayer.stop();
         audioPlayer.prepare(resources.sdCard(), baseAudio);
         synchronizedMode = SynchronizedMode::Base;
@@ -37,26 +34,21 @@ void AnimationController::prepareBasePlayback(unsigned long now)
 }
 #endif
 
-void AnimationController::prepareSynchronizedPlayback(unsigned long now)
-{
+void AnimationController::prepareSynchronizedPlayback(unsigned long now) {
     uint32_t elapsed = timelineStarted ? audioPlayer.timelineMs(now) : 0;
     const uint32_t remaining = synchronizedDurationMs[synchronizedSegment] - synchronizedSegmentElapsedMs;
     const uint32_t passDuration = remaining < synchronizedPassMs[synchronizedSegment] ? remaining : synchronizedPassMs[synchronizedSegment];
-    if (timelineStarted && elapsed >= passDuration)
-    {
+    if (timelineStarted && elapsed >= passDuration) {
         audioPlayer.stop(true);
         timelineStarted = false;
         synchronizedSegmentElapsedMs += passDuration;
-        if (synchronizedSegmentElapsedMs >= synchronizedDurationMs[synchronizedSegment])
-        {
+        if (synchronizedSegmentElapsedMs >= synchronizedDurationMs[synchronizedSegment]) {
             synchronizedSegmentElapsedMs = 0;
             ++synchronizedSegment;
         }
-        if (synchronizedSegment >= animationQueueCount)
-        {
+        if (synchronizedSegment >= animationQueueCount) {
             if (sequenceLoops) synchronizedSegment = 0;
-            else
-            {
+            else {
                 synchronizedMode = SynchronizedMode::None;
                 animationQueueCount = 0;
                 hasActiveAnimation = false;
@@ -79,8 +71,7 @@ void AnimationController::prepareSynchronizedPlayback(unsigned long now)
     const bool targetChanged = synchronizedTargetPending;
     preparedFrame = targetChanged || frame != synchronizedFrame
         ? PreparedFrame::Advance : PreparedFrame::Hold;
-    if (targetChanged)
-    {
+    if (targetChanged) {
         audioPlayer.prepare(resources.sdCard(), audioFor(showAnimation));
         renderer.setAnimation(showAnimation, showVersionIndex, true);
         synchronizedTargetPending = false;
@@ -88,12 +79,10 @@ void AnimationController::prepareSynchronizedPlayback(unsigned long now)
     synchronizedFrame = frame;
 }
 
-PlaybackTickResult AnimationController::tickSynchronizedPlayback()
-{
+PlaybackTickResult AnimationController::tickSynchronizedPlayback() {
     const bool failed = preparedFrame == PreparedFrame::Advance &&
         !renderer.ShowAnimationFrame(showAnimation, showVersionIndex, synchronizedFrame);
-    if (!timelineStarted)
-    {
+    if (!timelineStarted) {
         // Display transfer completes before the sample clock begins. Render
         // failures remain visual failures; they do not roll back Action Effects.
         audioPlayer.start(millis());

@@ -1,5 +1,4 @@
-#ifndef PET_BEHAVIOR_TYPES_H
-#define PET_BEHAVIOR_TYPES_H
+#pragma once
 
 #include <stddef.h>
 #include <stdint.h>
@@ -18,8 +17,7 @@ constexpr uint8_t kPetBehaviorGuessOutcomeCount = 4;
 constexpr uint8_t kMaxPetBehaviorGuessEffects = kPetBehaviorGuessOutcomeCount * kMaxPetBehaviorStats;
 #endif
 
-struct PetBehaviorStatConfig
-{
+struct PetBehaviorStatConfig {
     uint8_t active;
     uint32_t initialValue;
     uint32_t minValue;
@@ -27,25 +25,17 @@ struct PetBehaviorStatConfig
     int64_t dailyChange;
 };
 
-struct RuntimePetStateConfig
-{
+struct RuntimePetStateConfig {
     RuntimeRangePredicate predicate;
     AssetData::AnimationRef idleAnimation;
 };
 
 #if ENABLE_GUESS_GAME
-enum class PetBehaviorGuessOutcome : uint8_t
-{
-    RoundCorrect,
-    RoundWrong,
-    GameWin,
-    GameLoss,
-};
+enum class PetBehaviorGuessOutcome : uint8_t { RoundCorrect, RoundWrong, GameWin, GameLoss, };
 
 #endif
 
-struct GroupedPetEffect
-{
+struct GroupedPetEffect {
     uint8_t group;
     uint8_t statSlot;
     PetBehaviorEffectOperation operation;
@@ -54,12 +44,10 @@ struct GroupedPetEffect
 
 struct PetStatSnapshot;
 
-struct PetBehaviorConfig
-{
+struct PetBehaviorConfig {
     // State zero uses the default idle; named states use their one-based SD selector.
     uint8_t stateFor(const PetStatSnapshot &snapshot) const;
-    AssetData::AnimationRef idleForState(uint8_t state) const
-    {
+    AssetData::AnimationRef idleForState(uint8_t state) const {
         return state ? petStates[state - 1].idleAnimation : idleAnimation;
     }
 
@@ -96,5 +84,3 @@ struct PetBehaviorConfig
     uint8_t guessEffectCount;
 #endif
 };
-
-#endif // PET_BEHAVIOR_TYPES_H

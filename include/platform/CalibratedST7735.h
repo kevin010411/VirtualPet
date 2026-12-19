@@ -1,5 +1,4 @@
-#ifndef CALIBRATED_ST7735_H
-#define CALIBRATED_ST7735_H
+#pragma once
 
 #include <Adafruit_ST7735.h>
 
@@ -10,8 +9,7 @@ using PanelDriver = FixedPanel;
 using PanelDriver = Adafruit_ST7735;
 #endif
 
-class CalibratedST7735 final : public PanelDriver
-{
+class CalibratedST7735 final : public PanelDriver {
 public:
     CalibratedST7735(SPIClass *spiClass, int8_t cs, int8_t dc, int8_t rst);
 
@@ -27,15 +25,7 @@ public:
     bool startupWorkWindowOpen() const;
 
 private:
-    enum class StartupPhase : uint8_t
-    {
-        Idle,
-        SoftwareReset,
-        SleepOut,
-        NormalOn,
-        DisplayOn,
-        Ready
-    };
+    enum class StartupPhase : uint8_t { Idle, SoftwareReset, SleepOut, NormalOn, DisplayOn, Ready };
 
     StartupPhase startupPhase = StartupPhase::Idle;
     unsigned long startupDeadline = 0;
@@ -44,5 +34,3 @@ private:
 
     void sendPanelConfiguration();
 };
-
-#endif

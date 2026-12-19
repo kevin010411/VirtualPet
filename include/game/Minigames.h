@@ -6,8 +6,7 @@
 #include "animation/Animation.h"
 
 enum class GuessPhase : uint8_t { Finished, Intro, Reveal, Choose, Result, Ending, Cancel };
-struct GuessRound
-{
+struct GuessRound {
     GuessPhase phase = GuessPhase::Finished;
     uint8_t correct = 0, guesses = 0, prompt = 0, promptCount = 0;
     bool itemRight = false;
@@ -21,8 +20,7 @@ struct GuessRound
 #include "game/InstructionResponse.h"
 #endif
 
-struct Minigames
-{
+struct Minigames {
 #if ENABLE_GUESS_GAME
     GuessRound guess;
 #endif

@@ -1,5 +1,4 @@
-#ifndef STATUS_SET_CONTRACT_H
-#define STATUS_SET_CONTRACT_H
+#pragma once
 
 #include <stddef.h>
 #include <stdint.h>
@@ -9,14 +8,9 @@
 constexpr uint8_t kMaxStatusSets = 5;
 constexpr uint8_t kMaxStatusConditions = 3;
 
-enum class StatusConditionKind : uint8_t
-{
-    RuntimeValue,
-    PetStatusAxis,
-};
+enum class StatusConditionKind : uint8_t { RuntimeValue, PetStatusAxis, };
 
-struct StatusSetCondition
-{
+struct StatusSetCondition {
     StatusConditionKind kind;
     RuntimeValueId valueId;
     uint16_t petStateMask;
@@ -25,16 +19,14 @@ struct StatusSetCondition
     int64_t maxValue;
 };
 
-struct StatusSetConfig
-{
+struct StatusSetConfig {
     AssetData::AnimationRef animation;
     StatusSetCondition conditions[kMaxStatusConditions];
     uint8_t conditionCount;
     uint16_t versionCount;
 };
 
-struct StatusSetsConfig
-{
+struct StatusSetsConfig {
     StatusSetConfig sets[kMaxStatusSets];
     uint8_t count;
     const StatusSetConfig *select(uint8_t &next) const;
@@ -45,7 +37,4 @@ bool resolvePetStateStatusLevel(
     uint8_t state,
     int64_t &level);
 
-bool statusVersion(const StatusSetConfig &set, const RuntimeValueContext &values,
-                   uint8_t state, uint8_t &version);
-
-#endif // STATUS_SET_CONTRACT_H
+bool statusVersion(const StatusSetConfig &set, const RuntimeValueContext &values, uint8_t state, uint8_t &version);

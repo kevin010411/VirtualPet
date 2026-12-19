@@ -9,8 +9,7 @@
 #include "resources/AssetResources.h"
 #include <string.h>
 
-namespace
-{
+namespace {
 enum Bank : uint8_t { Roots, Nodes, Plans, References, Brushes, End };
 struct Root { uint16_t first, count; };
 struct Node { uint16_t plans[4], target; uint8_t action; } __attribute__((packed));
@@ -18,13 +17,11 @@ struct Plan { uint16_t first; uint8_t count; } __attribute__((packed));
 struct Brush { uint16_t images[4]; DisplayRect rect, crop; uint8_t owner, focus; };
 static_assert(sizeof(Node) == 11 && sizeof(Plan) == 3 && sizeof(Brush) == 18, "VPS1 wire records");
 
-class SceneFile
-{
+class SceneFile {
 public:
     ~SceneFile() { file.close(); }
 
-    bool open(SdFat *sd, const AssetData::RuntimeManifest &manifest)
-    {
+    bool open(SdFat *sd, const AssetData::RuntimeManifest &manifest) {
         uint8_t identity[20];
         if (!sd || !file.open(sd, "/scenes.data", FILE_READ) || !readSdAt(file, 0, identity, sizeof(identity)) ||
             memcmp(identity, "VPS1", 4) || memcmp(identity + 4, manifest.bundleId.bytes, 16) ||
@@ -36,8 +33,7 @@ public:
     }
 
     template<typename Row>
-    bool read(Bank bank, uint32_t index, Row *rows, uint8_t count = 1)
-    {
+    bool read(Bank bank, uint32_t index, Row *rows, uint8_t count = 1) {
         const uint32_t available = (offsets[bank + 1] - offsets[bank]) / sizeof(Row);
         return index + count <= available &&
                readSdAt(file, offsets[bank] + index * sizeof(Row), rows, sizeof(Row) * count);
@@ -50,8 +46,7 @@ private:
 }
 
 bool SceneCursor::draw(Renderer &renderer, AssetResources &resources, const AssetData::RuntimeManifest &manifest,
-                       uint8_t page, ScenePaint paint, const Pet *collection)
-{
+                       uint8_t page, ScenePaint paint, const Pet *collection) {
     SceneFile bank;
     Root root;
     if (!bank.open(resources.sdCard(), manifest) || !bank.read(Roots, page, &root) || !root.count || root.count > 69) return false;
@@ -67,8 +62,7 @@ bool SceneCursor::draw(Renderer &renderer, AssetResources &resources, const Asse
     uint16_t refs[17]; // A full grid page has a background, a back cell and 15 item cells.
     if (!bank.read(Plans, node.plans[static_cast<uint8_t>(paint)], &plan) || !plan.count || plan.count > 17 ||
         !bank.read(References, plan.first, refs, plan.count)) return false;
-    for (uint8_t i = 0; i < plan.count; ++i)
-    {
+    for (uint8_t i = 0; i < plan.count; ++i) {
         Brush brush;
         if (!bank.read(Brushes, refs[i], &brush)) return false;
         const auto &rect = brush.rect;

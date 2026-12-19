@@ -3,13 +3,9 @@
 #include <limits.h>
 #include "pet/PetBehaviorTypes.h"
 
-bool resolveRuntimeValue(RuntimeValueId valueId,
-                         const RuntimeValueContext &context,
-                         int64_t &value)
-{
+bool resolveRuntimeValue(RuntimeValueId valueId, const RuntimeValueContext &context, int64_t &value) {
     value = 0;
-    if (isRuntimeValueIdPetStat(valueId))
-    {
+    if (isRuntimeValueIdPetStat(valueId)) {
         const uint8_t slot = runtimePetStatSlot(valueId);
         if (context.petStats == nullptr || slot >= kPetBehaviorSlotCount ||
             (context.activePetStatMask & static_cast<uint16_t>(1U << slot)) == 0)
@@ -18,20 +14,17 @@ bool resolveRuntimeValue(RuntimeValueId valueId,
         return true;
     }
 
-    switch (valueId)
-    {
+    switch (valueId) {
     case kRuntimeValueStageDays:
         value = context.stageDays > INT32_MAX ? INT32_MAX :
                 static_cast<int64_t>(context.stageDays);
         return context.stageDays <= INT32_MAX;
     case kRuntimeValueSpeciesSlot:
-        if (context.speciesSlot == 0)
-            return false;
+        if (context.speciesSlot == 0) return false;
         value = context.speciesSlot;
         return true;
     case kRuntimeValueOutfitSlot:
-        if (context.outfitSlot == 0)
-            return false;
+        if (context.outfitSlot == 0) return false;
         value = context.outfitSlot;
         return true;
     default:
@@ -39,9 +32,7 @@ bool resolveRuntimeValue(RuntimeValueId valueId,
     }
 }
 
-bool matchesRuntimeRange(const RuntimeRangePredicate &predicate,
-                         const RuntimeValueContext &context)
-{
+bool matchesRuntimeRange(const RuntimeRangePredicate &predicate, const RuntimeValueContext &context) {
     int64_t value = 0;
     return resolveRuntimeValue(predicate.valueId, context, value) &&
            value >= predicate.minimum && value <= predicate.maximum;

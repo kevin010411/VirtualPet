@@ -7,8 +7,7 @@ class ShopData;
 class Renderer;
 struct PetBehaviorConfig;
 
-struct ShopSelection
-{
+struct ShopSelection {
     enum class View : uint8_t { Closed, Browse, Confirm, Receipt };
     enum class Receipt : uint8_t { Bought, Used, Locked, Funds, Full, Owned, Quantity, SaveFailed };
     static constexpr uint8_t navigation = 128;
@@ -24,8 +23,7 @@ struct ShopSelection
     uint8_t selected() const { return entries[cursor]; }
 };
 
-struct ShopPaintCache
-{
+struct ShopPaintCache {
     uint16_t paintedFrame = 0;
     uint16_t paintedRows[8 * 4] = {};
     DisplayRect paintedBounds = {};
@@ -35,8 +33,7 @@ struct ShopPaintCache
     ShopSelection::View paintedView = ShopSelection::View::Closed;
 };
 
-class ShopView
-{
+class ShopView {
 public:
     ShopView(Renderer &renderer, ShopPaintCache &cache, const ShopData &data, const ShopSelection &selection,
              const Pet &pet, const PetBehaviorConfig &config)

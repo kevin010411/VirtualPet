@@ -14,8 +14,7 @@
 #error "Disable STM32 Flash prefetch for the GD32 108 MHz target."
 #endif
 
-namespace
-{
+namespace {
 static_assert(HSE_VALUE == 8000000UL, "The GD32 PLL requires an 8 MHz crystal.");
 
 // GD32F10x RCU_CFG0 adds the high bits of PLLMF and ADCPSC to the F1 layout.
@@ -31,41 +30,31 @@ constexpr uint32_t kClockConfigMask =
 constexpr uint32_t kClockConfig = RCC_CFGR_PPRE1_DIV2 | RCC_CFGR_ADCPRE_DIV8 |
     RCC_CFGR_PLLSRC | RCC_CFGR_PLLXTPRE | kPllMultiplyBy27;
 
-bool waitFor(volatile uint32_t &reg, uint32_t mask, uint32_t expected)
-{
+bool waitFor(volatile uint32_t &reg, uint32_t mask, uint32_t expected) {
     // The SysTick time base is suspended when restoring the clock after STOP.
-    for (uint32_t attempts = 1000000; attempts != 0; --attempts)
-    {
-        if ((reg & mask) == expected)
-            return true;
+    for (uint32_t attempts = 1000000; attempts != 0; --attempts) {
+        if ((reg & mask) == expected) return true;
     }
     return false;
 }
 
-bool configureClock()
-{
+bool configureClock() {
     RCC->CR |= RCC_CR_HSION;
-    if (!waitFor(RCC->CR, RCC_CR_HSIRDY, RCC_CR_HSIRDY))
-        return false;
+    if (!waitFor(RCC->CR, RCC_CR_HSIRDY, RCC_CR_HSIRDY)) return false;
     MODIFY_REG(RCC->CFGR, RCC_CFGR_SW, RCC_CFGR_SW_HSI);
-    if (!waitFor(RCC->CFGR, RCC_CFGR_SWS, RCC_CFGR_SWS_HSI))
-        return false;
+    if (!waitFor(RCC->CFGR, RCC_CFGR_SWS, RCC_CFGR_SWS_HSI)) return false;
 
     RCC->CR &= ~RCC_CR_PLLON;
     RCC->CR |= RCC_CR_HSEON;
-    if (!waitFor(RCC->CR, RCC_CR_PLLRDY, 0) || !waitFor(RCC->CR, RCC_CR_HSERDY, RCC_CR_HSERDY))
-        return false;
+    if (!waitFor(RCC->CR, RCC_CR_PLLRDY, 0) || !waitFor(RCC->CR, RCC_CR_HSERDY, RCC_CR_HSERDY)) return false;
 
     MODIFY_REG(RCC->CFGR, kClockConfigMask, kClockConfig);
-    if ((RCC->CFGR & kClockConfigMask) != kClockConfig)
-        return false;
+    if ((RCC->CFGR & kClockConfigMask) != kClockConfig) return false;
 
     RCC->CR |= RCC_CR_PLLON;
-    if (!waitFor(RCC->CR, RCC_CR_PLLRDY, RCC_CR_PLLRDY))
-        return false;
+    if (!waitFor(RCC->CR, RCC_CR_PLLRDY, RCC_CR_PLLRDY)) return false;
     MODIFY_REG(RCC->CFGR, RCC_CFGR_SW, RCC_CFGR_SW_PLL);
-    if (!waitFor(RCC->CFGR, RCC_CFGR_SWS, RCC_CFGR_SWS_PLL))
-        return false;
+    if (!waitFor(RCC->CFGR, RCC_CFGR_SWS, RCC_CFGR_SWS_PLL)) return false;
 
     // STM32 HAL's PLL decoder does not recognize GD32's multiplier high bit.
     SystemCoreClock = kSystemClockHz;
@@ -74,8 +63,7 @@ bool configureClock()
 }
 
 // Overrides the generic STM32 Arduino variant at boot and on STOP recovery.
-extern "C" void SystemClock_Config()
-{
+extern "C" void SystemClock_Config() {
     // A pending button can prevent STOP. In that case the clock is still valid.
     if (SystemCoreClock == kSystemClockHz &&
         (RCC->CFGR & (kClockConfigMask | RCC_CFGR_SWS)) == (kClockConfig | RCC_CFGR_SWS_PLL))

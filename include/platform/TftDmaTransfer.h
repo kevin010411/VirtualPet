@@ -1,11 +1,9 @@
-#ifndef TFT_DMA_TRANSFER_H
-#define TFT_DMA_TRANSFER_H
+#pragma once
 
 #if defined(STM32F103xB)
 #include <SPI.h>
 
-class TftDmaTransfer
-{
+class TftDmaTransfer {
 public:
     explicit TftDmaTransfer(SPIClass *spi);
     ~TftDmaTransfer();
@@ -27,6 +25,4 @@ private:
     bool configured = false;
     bool pending = false;
 };
-#endif
-
 #endif

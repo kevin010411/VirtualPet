@@ -10,19 +10,16 @@
 #include "display/Renderer.h"
 #include "resources/AssetResources.h"
 
-namespace
-{
+namespace {
 constexpr uint32_t frameIntervalMs = 50;
 constexpr uint32_t fishLifetimeMs = 5000;
 constexpr uint32_t fullFrame = (1UL << CaptureScene::bandCount) - 1UL;
 
-int roundedPixel(int halfPixels)
-{
+int roundedPixel(int halfPixels) {
     return halfPixels < 0 ? halfPixels / 2 : (halfPixels + 1) / 2;
 }
 
-uint32_t verticalBands(int from, int to)
-{
+uint32_t verticalBands(int from, int to) {
     if (from < 0) from = 0;
     if (to > CaptureAssets::screenHeight) to = CaptureAssets::screenHeight;
     if (to <= from) return 0;
@@ -32,8 +29,7 @@ uint32_t verticalBands(int from, int to)
 }
 }
 
-bool CaptureGame::start(Renderer &renderer, AssetResources &resources, CaptureOutcomeHost &outcomes, uint8_t artworkSpeciesSlot)
-{
+bool CaptureGame::start(Renderer &renderer, AssetResources &resources, CaptureOutcomeHost &outcomes, uint8_t artworkSpeciesSlot) {
     cancel();
     if (!assets_.open(resources.sdCard(), artworkSpeciesSlot)) return false;
     renderer_ = &renderer;
@@ -43,15 +39,13 @@ bool CaptureGame::start(Renderer &renderer, AssetResources &resources, CaptureOu
     const auto &scene = assets_.scene();
     hookX_ = scene.hookX;
     score_ = 0;
-    for (uint8_t index = 0; index < scene.density; ++index)
-    {
+    for (uint8_t index = 0; index < scene.density; ++index) {
         if (spawn(fish_[index], 0)) continue;
         cancel();
         return false;
     }
     state_ = State::Swimming;
-    if (!draw(0, true))
-    {
+    if (!draw(0, true)) {
         cancel();
         return false;
     }
@@ -59,16 +53,14 @@ bool CaptureGame::start(Renderer &renderer, AssetResources &resources, CaptureOu
     return true;
 }
 
-void CaptureGame::cancel()
-{
+void CaptureGame::cancel() {
     if (state_ != State::Closed || renderer_ != nullptr) assets_.close();
     renderer_ = nullptr;
     outcomes_ = nullptr;
     state_ = State::Closed;
 }
 
-bool CaptureGame::spawn(Fish &fish, uint32_t age, uint8_t excludedSlot)
-{
+bool CaptureGame::spawn(Fish &fish, uint32_t age, uint8_t excludedSlot) {
     if (!assets_.pickTarget(fish.target, excludedSlot)) return false;
     fish.born = age;
     fish.offsetX = FirmwareRandom::below(fish.target.width * 2);
@@ -78,8 +70,7 @@ bool CaptureGame::spawn(Fish &fish, uint32_t age, uint8_t excludedSlot)
     return true;
 }
 
-CaptureGame::Position CaptureGame::position(const Fish &fish, uint32_t age) const
-{
+CaptureGame::Position CaptureGame::position(const Fish &fish, uint32_t age) const {
     const int travel = static_cast<int>((age - fish.born) * fish.target.speed / 1000UL);
     const int span = fish.target.width * 2;
     const int period = assets_.scene().direction == 0 ? span * 2 : span;
@@ -93,30 +84,26 @@ CaptureGame::Position CaptureGame::position(const Fish &fish, uint32_t age) cons
     };
 }
 
-uint16_t CaptureGame::hookY(uint32_t dropAge) const
-{
+uint16_t CaptureGame::hookY(uint32_t dropAge) const {
     const uint16_t start = assets_.scene().startY * 2;
     if (state_ != State::Drop || dropAge >= 2U * turnAt_) return start;
     const uint32_t progress = dropAge <= turnAt_ ? dropAge : 2U * turnAt_ - dropAge;
     return start + (hookTurnY_ - start) * progress / turnAt_;
 }
 
-void CaptureGame::traceDrop(uint32_t elapsed)
-{
+void CaptureGame::traceDrop(uint32_t elapsed) {
     if (caught_ >= 0) return;
     const auto &scene = assets_.scene();
     const uint16_t samples = (scene.depth - scene.startY) * 2;
     // Visit each elapsed half-pixel step so later samples can see replacement fish.
-    for (; dropStep_ <= samples * 2U; ++dropStep_)
-    {
+    for (; dropStep_ <= samples * 2U; ++dropStep_) {
         const uint32_t at = static_cast<uint32_t>(turnAt_) * dropStep_ / samples;
         if (at > elapsed) return;
         const uint32_t sampleAge = dropStart_ + at;
         const int y = hookY(at);
         int nearest = 32767;
 
-        for (uint8_t index = 0; index < scene.density; ++index)
-        {
+        for (uint8_t index = 0; index < scene.density; ++index) {
             const Fish &fish = fish_[index];
             if (sampleAge - fish.born >= fishLifetimeMs) continue;
             const auto point = position(fish, sampleAge);
@@ -130,8 +117,7 @@ void CaptureGame::traceDrop(uint32_t elapsed)
         }
 
         if (caught_ < 0) continue;
-        if (at < turnAt_)
-        {
+        if (at < turnAt_) {
             hookTurnY_ = y;
             turnAt_ = at == 0 ? 1 : at;
         }
@@ -139,12 +125,10 @@ void CaptureGame::traceDrop(uint32_t elapsed)
     }
 }
 
-bool CaptureGame::draw(uint32_t age, bool full)
-{
+bool CaptureGame::draw(uint32_t age, bool full) {
     const auto &scene = assets_.scene();
     bool replacedFish = false;
-    for (uint8_t index = 0; index < scene.density; ++index)
-    {
+    for (uint8_t index = 0; index < scene.density; ++index) {
         Fish &fish = fish_[index];
         if ((state_ == State::Drop && index == caught_) || age - fish.born < fishLifetimeMs) continue;
         if (!spawn(fish, age, fish.target.slot)) return false;
@@ -162,8 +146,7 @@ bool CaptureGame::draw(uint32_t age, bool full)
     frame.lineEnd = hookTop;
     const uint32_t elapsedSeconds = age / 1000UL;
     frame.secondsLeft = elapsedSeconds < scene.durationSeconds ? scene.durationSeconds - elapsedSeconds : 0;
-    for (uint8_t index = 0; index < scene.density; ++index)
-    {
+    for (uint8_t index = 0; index < scene.density; ++index) {
         const Fish &fish = fish_[index];
         const bool attached = state_ == State::Drop && index == caught_;
         const auto point = position(fish, age);
@@ -179,8 +162,7 @@ bool CaptureGame::draw(uint32_t age, bool full)
                                         static_cast<int16_t>(hookTop), false};
 
     uint32_t bands = verticalBands(scene.startY, hookTop);
-    for (uint8_t index = 0; index < frame.layerCount; ++index)
-    {
+    for (uint8_t index = 0; index < frame.layerCount; ++index) {
         const auto &layer = frame.layers[index];
         bands |= verticalBands(layer.y, layer.y + layer.sprite->height);
     }
@@ -193,15 +175,12 @@ bool CaptureGame::draw(uint32_t age, bool full)
     return true;
 }
 
-bool CaptureGame::collect(const CaptureAssets::Target &caught)
-{
+bool CaptureGame::collect(const CaptureAssets::Target &caught) {
     ++round_.catches;
-    if (caught.group != CaptureAssets::noSlot)
-    {
+    if (caught.group != CaptureAssets::noSlot) {
         ++round_.groupCatches[caught.group];
         const uint64_t targetBit = 1ULL << caught.slot;
-        if ((caughtTargets_ & targetBit) == 0)
-        {
+        if ((caughtTargets_ & targetBit) == 0) {
             caughtTargets_ |= targetBit;
             ++round_.distinctInGroup[caught.group];
         }
@@ -211,11 +190,9 @@ bool CaptureGame::collect(const CaptureAssets::Target &caught)
     if (!outcomes_->onCaptureOutcome(assets_, &caught, round_, score_, result)) return false;
     for (uint8_t stat = 0; stat <= CaptureAssets::stageDaysSlot; ++stat)
         if ((result.increasedStats & (1U << stat)) != 0) ++round_.statIncreases[stat];
-    if (result.firstCatch)
-    {
+    if (result.firstCatch) {
         if (!assets_.readCard(caught.slot, card_)) return false;
-        if (card_.pages)
-        {
+        if (card_.pages) {
             cardStarted_ = millis();
             cardPage_ = 0;
             state_ = State::Card;
@@ -225,60 +202,48 @@ bool CaptureGame::collect(const CaptureAssets::Target &caught)
     return true;
 }
 
-void CaptureGame::readFailed()
-{
+void CaptureGame::readFailed() {
     assets_.close();
     state_ = State::ReadFailed;
     renderer_->showResourceError("/capture.data");
 }
 
-void CaptureGame::redraw()
-{
+void CaptureGame::redraw() {
     if (state_ == State::Result) CaptureScene::showScore(*renderer_, score_);
     else if (state_ == State::ReadFailed) renderer_->showResourceError("/capture.data");
-    else if (state_ == State::Card)
-    {
+    else if (state_ == State::Card) {
         if (!CaptureScene::showCard(*renderer_, assets_, card_, cardPage_)) readFailed();
-    }
-    else if (state_ != State::Closed)
-    {
+    } else if (state_ != State::Closed) {
         const uint32_t age = millis() - started_;
         if (state_ == State::Drop) traceDrop(age - dropStart_);
         if (!draw(age, true)) readFailed();
     }
 }
 
-void CaptureGame::update(bool confirmPending)
-{
+void CaptureGame::update(bool confirmPending) {
     if (state_ != State::Swimming && state_ != State::Drop) return;
     const uint32_t age = millis() - started_;
     const auto &scene = assets_.scene();
     bool readable = true;
     if (state_ == State::Drop) traceDrop(age - dropStart_);
-    if (state_ == State::Drop && age - dropStart_ >= 2U * turnAt_)
-    {
+    if (state_ == State::Drop && age - dropStart_ >= 2U * turnAt_) {
         state_ = State::Swimming;
-        if (caught_ >= 0)
-        {
+        if (caught_ >= 0) {
             Fish &fish = fish_[caught_];
             const CaptureAssets::Target caught = fish.target;
             readable = spawn(fish, age) && collect(caught);
-        }
-        else
+        } else
             score_ += scene.missPoints;
     }
-    if (!readable)
-    {
+    if (!readable) {
         readFailed();
         return;
     }
     if (state_ == State::Card) return;
-    if (state_ == State::Swimming && !confirmPending && age >= 1000UL * scene.durationSeconds)
-    {
+    if (state_ == State::Swimming && !confirmPending && age >= 1000UL * scene.durationSeconds) {
         assets_.close();
         CaptureOutcomeHost::CatchResult result;
-        if (!outcomes_->onCaptureOutcome(assets_, nullptr, round_, score_, result))
-        {
+        if (!outcomes_->onCaptureOutcome(assets_, nullptr, round_, score_, result)) {
             readFailed();
             return;
         }
@@ -286,14 +251,12 @@ void CaptureGame::update(bool confirmPending)
         state_ = State::Result;
         return;
     }
-    if (!draw(age))
-    {
+    if (!draw(age)) {
         readFailed();
     }
 }
 
-void CaptureGame::move(int direction)
-{
+void CaptureGame::move(int direction) {
     if (state_ != State::Swimming) return;
     int x = hookX_ + direction * 8;
     if (x < 0) x = 0;
@@ -301,17 +264,13 @@ void CaptureGame::move(int direction)
     hookX_ = static_cast<uint8_t>(x);
 }
 
-void CaptureGame::confirm()
-{
-    if (state_ == State::Result || state_ == State::ReadFailed)
-    {
+void CaptureGame::confirm() {
+    if (state_ == State::Result || state_ == State::ReadFailed) {
         cancel();
         return;
     }
-    if (state_ == State::Card)
-    {
-        if (++cardPage_ < card_.pages)
-        {
+    if (state_ == State::Card) {
+        if (++cardPage_ < card_.pages) {
             redraw();
             return;
         }

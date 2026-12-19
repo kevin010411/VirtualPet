@@ -1,5 +1,4 @@
-#ifndef ANIMATION_CONTROLLER_H
-#define ANIMATION_CONTROLLER_H
+#pragma once
 
 #include <Arduino.h>
 #include <SdFat.h>
@@ -9,8 +8,7 @@ class Renderer;
 class AssetResources;
 struct RuntimePlaybackConfig;
 
-class AnimationController
-{
+class AnimationController {
 public:
     AnimationController(Renderer &renderer, AssetResources &resources);
 
@@ -107,5 +105,3 @@ private:
     AssetData::AnimationRef systemAnimation(FirmwarePlaybackRole id) const;
     AssetData::AnimationRef resolvedAnimation(const Animation &animation) const;
 };
-
-#endif // ANIMATION_CONTROLLER_H

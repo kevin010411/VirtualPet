@@ -1,12 +1,10 @@
-#ifndef CAPTURE_ASSETS_H
-#define CAPTURE_ASSETS_H
+#pragma once
 
 #include <stdint.h>
 #include <stddef.h>
 #include <SdFat.h>
 
-class CaptureAssets
-{
+class CaptureAssets {
 public:
     static constexpr int screenWidth = 128;
     static constexpr int screenHeight = 160;
@@ -15,35 +13,30 @@ public:
     static constexpr uint8_t noSlot = 255;
     static constexpr uint8_t stageDaysSlot = 12;
 
-    struct Sprite
-    {
+    struct Sprite {
         uint32_t offset;
         uint16_t transparent;
         uint8_t width;
         uint8_t height;
     };
 
-    struct Reward
-    {
+    struct Reward {
         uint8_t stat;
         uint16_t participation, perPoints, coins, cap;
     };
 
-    struct Group
-    {
+    struct Group {
         uint16_t firstEffect;
         uint8_t effectCount;
     };
 
-    struct Effect
-    {
+    struct Effect {
         uint8_t stat, mode;
         uint16_t limit;
         int16_t delta;
     };
 
-    struct Scene
-    {
+    struct Scene {
         Sprite hook;
         Reward reward;
         uint16_t durationSeconds;
@@ -59,14 +52,12 @@ public:
         uint8_t pauseReading;
     };
 
-    struct Card
-    {
+    struct Card {
         uint32_t offset;
         uint8_t pages;
     };
 
-    struct Target
-    {
+    struct Target {
         Sprite sprite;
         int16_t points;
         uint8_t x, y, width, height;
@@ -94,8 +85,7 @@ private:
     bool readScene();
     bool read(uint32_t offset, void *destination, size_t size);
     SdBaseFile file_;
-    struct Directory
-    {
+    struct Directory {
         Scene scene;
         uint32_t groups, effects, background, cards, targetFingerprint;
         uint16_t totalWeight;
@@ -106,5 +96,3 @@ private:
                   offsetof(Directory, weights) == 59 && offsetof(Directory, effectCount) == 124,
                   "Capture directory layout differs from the SD contract.");
 };
-
-#endif

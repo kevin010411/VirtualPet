@@ -1,5 +1,4 @@
-#ifndef CAPTURE_GAME_H
-#define CAPTURE_GAME_H
+#pragma once
 
 #include "game/CaptureAssets.h"
 #include "collection/CollectionGameEvent.h"
@@ -7,11 +6,9 @@
 class AssetResources;
 class Renderer;
 
-class CaptureOutcomeHost
-{
+class CaptureOutcomeHost {
 public:
-    struct CatchResult
-    {
+    struct CatchResult {
         uint16_t increasedStats = 0;
         bool firstCatch = false;
     };
@@ -23,8 +20,7 @@ protected:
     ~CaptureOutcomeHost() = default;
 };
 
-class CaptureGame
-{
+class CaptureGame {
 public:
     bool start(Renderer &renderer, AssetResources &resources, CaptureOutcomeHost &outcomes, uint8_t artworkSpeciesSlot = 0);
     void cancel();
@@ -33,8 +29,7 @@ public:
     void move(int direction);
     void confirm();
     bool active() const { return state_ != State::Closed; }
-    bool clockRunning() const
-    {
+    bool clockRunning() const {
         return state_ == State::Swimming || state_ == State::Drop ||
                (state_ == State::Card && !assets_.scene().pauseReading);
     }
@@ -42,16 +37,14 @@ public:
 private:
     enum class State : uint8_t { Closed, Swimming, Drop, Card, Result, ReadFailed };
 
-    struct Fish
-    {
+    struct Fish {
         CaptureAssets::Target target;
         uint32_t born;
         uint16_t offsetX, offsetY;
         bool reverse;
     };
 
-    struct Position
-    {
+    struct Position {
         int x, y; // Half-pixel units, shared by drawing and collision.
         bool movingLeft;
     };
@@ -85,5 +78,3 @@ private:
     uint8_t hookX_ = 0;
     uint8_t cardPage_ = 0;
 };
-
-#endif

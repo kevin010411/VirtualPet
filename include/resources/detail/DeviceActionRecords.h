@@ -9,8 +9,7 @@
 #if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
 #error "Device action records require little-endian integers."
 #endif
-namespace DeviceActionRecords
-{
+namespace DeviceActionRecords {
 using Action = PetBehaviorActionConfig;
 using Outcome = PetBehaviorActionOutcomeConfig;
 using Condition = PetBehaviorActionConditionConfig;

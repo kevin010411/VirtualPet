@@ -1,8 +1,7 @@
 #pragma once
 #include <stdint.h>
 
-namespace RtcClock
-{
+namespace RtcClock {
 bool begin();
 void startAsynchronously();
 bool synchronize();

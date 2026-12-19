@@ -5,12 +5,10 @@
 #include "display/NumberGlyphs.h"
 #include "display/Renderer.h"
 
-namespace
-{
+namespace {
 constexpr int captureTimerEdge(int pixel) { return (pixel * 8 + 2) / 5; }
 
-void drawCaptureTimer(uint16_t *pixels, int top, uint16_t seconds, int timerX, int timerY)
-{
+void drawCaptureTimer(uint16_t *pixels, int top, uint16_t seconds, int timerX, int timerY) {
     // Keep the 4×6 glyphs and colors in sync with the Web CaptureTimer.
     constexpr uint32_t digitGlyphs[] = {0x699996, 0x262227, 0x69124f, 0xe1611e, 0x26af22,
                                         0xf8e196, 0x68e996, 0xf12444, 0x696996, 0x699716};
@@ -24,8 +22,7 @@ void drawCaptureTimer(uint16_t *pixels, int top, uint16_t seconds, int timerX, i
     const bool urgent = seconds <= 5;
     uint8_t digits[3];
     uint8_t count = 0;
-    do
-    {
+    do {
         digits[count++] = seconds % 10;
         seconds /= 10;
     } while (seconds || count < 2);
@@ -34,8 +31,7 @@ void drawCaptureTimer(uint16_t *pixels, int top, uint16_t seconds, int timerX, i
     const int bandEnd = top + CaptureScene::bandRows;
     const int timerEnd = timerY + CaptureScene::timerHeight;
     const int endRow = bandEnd < timerEnd ? bandEnd : timerEnd;
-    for (int y = firstRow; y < endRow; ++y)
-    {
+    for (int y = firstRow; y < endRow; ++y) {
         uint16_t *row = pixels + (y - top) * CaptureAssets::screenWidth + timerX;
         // Invert the rounded pixel edges to find the source row for this screen row.
         const int sourceY = ((y - timerY) * 5 + 2) / 8;
@@ -44,12 +40,10 @@ void drawCaptureTimer(uint16_t *pixels, int top, uint16_t seconds, int timerX, i
         for (int x = captureTimerEdge(corner); x < captureTimerEdge(nativeWidth - corner); ++x)
             row[x] = fill;
         if (corner) continue;
-        for (uint8_t index = 0; index <= count; ++index)
-        {
+        for (uint8_t index = 0; index <= count; ++index) {
             const uint32_t glyph = index == 0 ? hourglass : digitGlyphs[digits[count - index]];
             const uint16_t color = urgent ? 0xff12 : (index == 0 ? 0x7f5a : 0xffff);
-            for (int x = 0; x < glyphWidth; ++x)
-            {
+            for (int x = 0; x < glyphWidth; ++x) {
                 const int bit = glyphWidth * (glyphHeight + 1 - sourceY) - x - 1;
                 if ((glyph & (1UL << bit)) == 0) continue;
                 const int left = 1 + glyphAdvance * index + x;
@@ -74,8 +68,7 @@ constexpr uint16_t captureScoreReturn[4][11] = {
     {0xffe0, 0x8020, 0x8020, 0x9f20, 0x9120, 0x9120, 0x9120, 0x9f20, 0x8020, 0x8020, 0xffe0},
 };
 
-void drawCaptureScoreLabel(Panel &screen, const uint16_t (&label)[4][11], int top)
-{
+void drawCaptureScoreLabel(Panel &screen, const uint16_t (&label)[4][11], int top) {
     constexpr int left = (CaptureAssets::screenWidth - (4 * 12 - 1)) / 2;
     for (int glyph = 0; glyph < 4; ++glyph)
         for (int row = 0; row < 11; ++row)
@@ -85,8 +78,7 @@ void drawCaptureScoreLabel(Panel &screen, const uint16_t (&label)[4][11], int to
 }
 }
 
-bool CaptureScene::drawBands(Renderer &renderer, CaptureAssets &assets, const Frame &frame, uint32_t bands)
-{
+bool CaptureScene::drawBands(Renderer &renderer, CaptureAssets &assets, const Frame &frame, uint32_t bands) {
     constexpr int width = CaptureAssets::screenWidth;
     constexpr int rows = CaptureScene::bandRows;
     constexpr int spriteWidth = CaptureAssets::spriteMaxWidth;
@@ -96,8 +88,7 @@ bool CaptureScene::drawBands(Renderer &renderer, CaptureAssets &assets, const Fr
     uint16_t *spritePixels = pixels + width * rows;
     const auto &scene = assets.scene();
 
-    for (int band = 0; band < CaptureScene::bandCount; ++band)
-    {
+    for (int band = 0; band < CaptureScene::bandCount; ++band) {
         if ((bands & (1UL << band)) == 0) continue;
         const int top = band * rows;
         if (!assets.readBackground(top, rows, pixels)) return false;
@@ -106,8 +97,7 @@ bool CaptureScene::drawBands(Renderer &renderer, CaptureAssets &assets, const Fr
         for (int y = lineStart; y < lineEnd; ++y)
             pixels[(y - top) * width + frame.hookX] = 0xC6DA;
 
-        for (uint8_t index = 0; index < frame.layerCount; ++index)
-        {
+        for (uint8_t index = 0; index < frame.layerCount; ++index) {
             const auto &layer = frame.layers[index];
             const auto &sprite = *layer.sprite;
             const int y0 = layer.y > top ? layer.y : top;
@@ -118,12 +108,10 @@ bool CaptureScene::drawBands(Renderer &renderer, CaptureAssets &assets, const Fr
             if (sprite.width > spriteWidth || !assets.readSprite(sprite, y0 - layer.y, y1 - y0, spritePixels))
                 return false;
 
-            for (int y = y0; y < y1; ++y)
-            {
+            for (int y = y0; y < y1; ++y) {
                 const uint16_t *source = spritePixels + (y - y0) * sprite.width;
                 uint16_t *destination = pixels + (y - top) * width;
-                for (int x = x0; x < x1; ++x)
-                {
+                for (int x = x0; x < x1; ++x) {
                     const int local = x - layer.x;
                     const uint16_t pixel = source[layer.flip ? sprite.width - 1 - local : local];
                     if (pixel != sprite.transparent) destination[x] = pixel;
@@ -138,27 +126,23 @@ bool CaptureScene::drawBands(Renderer &renderer, CaptureAssets &assets, const Fr
     return true;
 }
 
-bool CaptureScene::showCard(Renderer &renderer, CaptureAssets &assets, const CaptureAssets::Card &card, uint8_t page)
-{
+bool CaptureScene::showCard(Renderer &renderer, CaptureAssets &assets, const CaptureAssets::Card &card, uint8_t page) {
     uint16_t *pixels = renderer.pixelWorkspace();
-    for (uint8_t y = 0; y < CaptureAssets::screenHeight; y += CaptureScene::bandRows)
-    {
+    for (uint8_t y = 0; y < CaptureAssets::screenHeight; y += CaptureScene::bandRows) {
         if (!assets.readCardRows(card, page, y, CaptureScene::bandRows, pixels) ||
             !renderer.writePixelBand(y, CaptureAssets::screenWidth, bandRows)) return false;
     }
     return true;
 }
 
-void CaptureScene::showScore(Renderer &renderer, int32_t score)
-{
+void CaptureScene::showScore(Renderer &renderer, int32_t score) {
     auto &display = renderer.pixelDisplay();
     constexpr uint8_t minusGlyph = 11;
     uint32_t value = static_cast<uint32_t>(score);
     if (score < 0) value = 0U - value;
     uint8_t digits[11];
     int count = 0;
-    do
-    {
+    do {
         digits[count++] = value % 10;
         value /= 10;
     } while (value);
@@ -172,8 +156,7 @@ void CaptureScene::showScore(Renderer &renderer, int32_t score)
     display.fillScreen(0x11E9);
     display.startWrite();
     drawCaptureScoreLabel(display, captureScoreTitle, 26);
-    for (int digit = count - 1; digit >= 0; --digit, left += 6 * scale)
-    {
+    for (int digit = count - 1; digit >= 0; --digit, left += 6 * scale) {
         const auto &glyph = NumberGlyphs::digits[digits[digit]];
         for (int row = 0; row < 8; ++row)
             for (int col = 0; col < 5; ++col)

@@ -2,8 +2,7 @@
 
 #include <stdint.h>
 
-struct StatEventSettings
-{
+struct StatEventSettings {
     uint32_t statEventTriggersOffset;
     uint32_t statEventNodesOffset;
     uint32_t statEventEdgesOffset;

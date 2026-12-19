@@ -1,5 +1,4 @@
-#ifndef APPEARANCE_SELECTION_CONTROLLER_H
-#define APPEARANCE_SELECTION_CONTROLLER_H
+#pragma once
 
 #include <Arduino.h>
 #include "appearance/AppearanceLoader.h"
@@ -7,11 +6,9 @@
 class Renderer;
 class LayoutRenderer;
 
-class AppearanceSelectionController
-{
+class AppearanceSelectionController {
 public:
-    AppearanceSelectionController(Renderer &renderer, AppearanceLoader &appearanceLoader,
-                                  LayoutRenderer &layout);
+    AppearanceSelectionController(Renderer &renderer, AppearanceLoader &appearanceLoader, LayoutRenderer &layout);
 
     bool start(uint8_t speciesSlot, uint8_t currentOutfitSlot, uint8_t unlockMask);
     bool startSpecies(const uint8_t (*choices)[2], uint8_t count);
@@ -44,5 +41,3 @@ private:
     void loadSelectedOutfitPreview();
     bool preparePreviewLayout();
 };
-
-#endif // APPEARANCE_SELECTION_CONTROLLER_H

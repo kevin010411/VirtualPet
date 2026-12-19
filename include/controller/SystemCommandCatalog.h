@@ -1,11 +1,9 @@
-#ifndef SYSTEM_COMMAND_CATALOG_H
-#define SYSTEM_COMMAND_CATALOG_H
+#pragma once
 
 #include <stdint.h>
 #include "common/AppProfile.h"
 
-enum class CommandResultKind : uint8_t
-{
+enum class CommandResultKind : uint8_t {
     None,
     UserAction,
     Playback,
@@ -23,14 +21,12 @@ enum class CommandResultKind : uint8_t
     Status,
 };
 
-struct CommandBinding
-{
+struct CommandBinding {
     CommandResultKind kind;
     uint8_t parameter;
 };
 
-enum class RuntimeSystemCommandId : uint16_t
-{
+enum class RuntimeSystemCommandId : uint16_t {
     Predict = 0,
     GuessGame = 1,
     Status = 2,
@@ -50,5 +46,3 @@ enum class RuntimeSystemCommandId : uint16_t
 
 // Returns the configured intent, or null for an unsupported runtime command.
 const CommandBinding *findCompiledSystemCommand(RuntimeSystemCommandId id);
-
-#endif // SYSTEM_COMMAND_CATALOG_H

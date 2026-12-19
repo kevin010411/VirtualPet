@@ -1,5 +1,4 @@
-#ifndef PET_SESSION_H
-#define PET_SESSION_H
+#pragma once
 
 #include "appearance/AppearanceChangeResult.h"
 #include "common/AppProfile.h"
@@ -14,8 +13,7 @@ struct RuntimeContract;
 struct PersistedPetState;
 
 // Game activates the loaded contract in its presentation/command modules.
-class PetSessionHost
-{
+class PetSessionHost {
 public:
     virtual bool configureActiveAppearance(uint8_t speciesSlot, uint8_t outfitSlot) = 0;
 #if ENABLE_SHOP
@@ -27,14 +25,12 @@ protected:
 };
 
 // Owns the policy for producing a runnable pet; no input, layout or playback.
-class PetSession
-{
+class PetSession {
 public:
     // Outcome of prepare(), consumed after platform/display initialization.
     // reset() reports each attempt, including required configuration failure,
     // through its return value so Game applies fatal policy without a callback.
-    enum class State : uint8_t
-    {
+    enum class State : uint8_t {
         NotPrepared, Ready, ContractFailed, ActiveAppearanceFailed,
         PetStateFailed, RestoredAppearanceFailed, UnlockFailed,
     };
@@ -68,5 +64,3 @@ private:
                                      const PersistedPetState &previous);
     bool resolveUnlockState(bool initialize);
 };
-
-#endif

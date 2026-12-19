@@ -4,22 +4,19 @@
 
 // GD32F103 RTC/RCU/backup register offsets and bit fields match the F1
 // CMSIS names used by the existing board framework. No RTC interrupt is enabled.
-namespace
-{
+namespace {
 constexpr uint16_t marker = 0x5254;
 enum class Recovery : uint8_t { Idle, Oscillator, Sync, Retained, RetainedWrite, Write, Finish };
 Recovery recovery = Recovery::Idle;
 bool rebuilding = false;
 uint32_t counterEpoch = 0;
-bool waitSet(volatile uint32_t &reg, uint32_t mask, uint32_t timeout)
-{
+bool waitSet(volatile uint32_t &reg, uint32_t mask, uint32_t timeout) {
     const uint32_t start = millis();
     while ((reg & mask) != mask)
         if (static_cast<uint32_t>(millis() - start) >= timeout) return false;
     return true;
 }
-bool validConfiguration()
-{
+bool validConfiguration() {
     return (RCC->BDCR & (RCC_BDCR_RTCSEL | RCC_BDCR_RTCEN | RCC_BDCR_LSEON |
                          RCC_BDCR_LSEBYP)) ==
            (RCC_BDCR_RTCSEL_0 | RCC_BDCR_RTCEN | RCC_BDCR_LSEON) &&
@@ -27,24 +24,20 @@ bool validConfiguration()
 }
 }
 
-bool RtcClock::synchronize()
-{
+bool RtcClock::synchronize() {
     RCC->APB1ENR |= RCC_APB1ENR_PWREN | RCC_APB1ENR_BKPEN;
     PWR->CR |= PWR_CR_DBP;
-    if (!validConfiguration() || !waitSet(RCC->BDCR, RCC_BDCR_LSERDY, 1000))
-        return false;
+    if (!validConfiguration() || !waitSet(RCC->BDCR, RCC_BDCR_LSERDY, 1000)) return false;
     RTC->CRL &= ~RTC_CRL_RSF;
     return waitSet(RTC->CRL, RTC_CRL_RSF, 1000);
 }
 
-bool RtcClock::begin()
-{
+bool RtcClock::begin() {
     recovery = Recovery::Idle;
     rebuilding = false;
     RCC->APB1ENR |= RCC_APB1ENR_PWREN | RCC_APB1ENR_BKPEN;
     PWR->CR |= PWR_CR_DBP;
-    if (BKP->DR1 == marker)
-    {
+    if (BKP->DR1 == marker) {
         if (!synchronize()) return false;
         if ((RTC->PRLH & 0xfU) != 0 || (RTC->PRLL & 0xffffU) != 32767U ||
             !waitSet(RTC->CRL, RTC_CRL_RTOFF, 1000)) return false;
@@ -73,14 +66,11 @@ bool RtcClock::begin()
     return true;
 }
 
-static bool readCounter(uint32_t &seconds)
-{
-    for (uint8_t attempt = 0; attempt < 4; ++attempt)
-    {
+static bool readCounter(uint32_t &seconds) {
+    for (uint8_t attempt = 0; attempt < 4; ++attempt) {
         const uint32_t high = RTC->CNTH & 0xffffU;
         const uint32_t low = RTC->CNTL & 0xffffU;
-        if (high == (RTC->CNTH & 0xffffU))
-        {
+        if (high == (RTC->CNTH & 0xffffU)) {
             seconds = (high << 16) | low;
             return true;
         }
@@ -88,45 +78,38 @@ static bool readCounter(uint32_t &seconds)
     return false;
 }
 
-bool RtcClock::readSeconds(uint32_t &seconds)
-{
+bool RtcClock::readSeconds(uint32_t &seconds) {
     return validConfiguration() && (RCC->BDCR & RCC_BDCR_LSERDY) &&
            (RTC->CRL & RTC_CRL_RSF) && readCounter(seconds);
 }
 
-void RtcClock::requestSynchronization()
-{
+void RtcClock::requestSynchronization() {
     RCC->APB1ENR |= RCC_APB1ENR_PWREN | RCC_APB1ENR_BKPEN;
     PWR->CR |= PWR_CR_DBP;
     recovery = Recovery::Idle;
     rebuilding = false;
-    if (validConfiguration() && (RCC->BDCR & RCC_BDCR_LSERDY))
-    {
+    if (validConfiguration() && (RCC->BDCR & RCC_BDCR_LSERDY)) {
         RTC->CRL &= ~RTC_CRL_RSF;
         recovery = Recovery::Sync;
     }
 }
 
-void RtcClock::startAsynchronously()
-{
+void RtcClock::startAsynchronously() {
     requestSynchronization();
-    if (validConfiguration())
-    {
+    if (validConfiguration()) {
         RTC->CRL &= ~RTC_CRL_RSF;
         recovery = Recovery::Retained;
     }
 }
 
-bool RtcClock::pollSeconds(uint32_t &seconds, uint32_t &epoch)
-{
+bool RtcClock::pollSeconds(uint32_t &seconds, uint32_t &epoch) {
     constexpr uint32_t enables = RCC_APB1ENR_PWREN | RCC_APB1ENR_BKPEN;
     if ((RCC->APB1ENR & enables) != enables)
         RCC->APB1ENR |= enables;
     if (!(PWR->CR & PWR_CR_DBP))
         PWR->CR |= PWR_CR_DBP;
     if (!validConfiguration() &&
-        (!rebuilding || !(RCC->BDCR & RCC_BDCR_LSEON)))
-    {
+        (!rebuilding || !(RCC->BDCR & RCC_BDCR_LSEON))) {
         // A lost/corrupt backup domain has no trustworthy elapsed interval.
         // Rebuild the hardware counter; the session timebase retains pet time.
         RCC->BDCR |= RCC_BDCR_BDRST;
@@ -136,16 +119,13 @@ bool RtcClock::pollSeconds(uint32_t &seconds, uint32_t &epoch)
         rebuilding = true;
         recovery = Recovery::Oscillator;
     }
-    switch (recovery)
-    {
+    switch (recovery) {
     case Recovery::Idle:
-        if (!(RCC->BDCR & RCC_BDCR_LSERDY))
-        {
+        if (!(RCC->BDCR & RCC_BDCR_LSERDY)) {
             recovery = Recovery::Oscillator;
             return false;
         }
-        if (!(RTC->CRL & RTC_CRL_RSF))
-        {
+        if (!(RTC->CRL & RTC_CRL_RSF)) {
             RTC->CRL &= ~RTC_CRL_RSF;
             recovery = Recovery::Sync;
             return false;
@@ -160,8 +140,7 @@ bool RtcClock::pollSeconds(uint32_t &seconds, uint32_t &epoch)
         recovery = Recovery::Sync;
         return false;
     case Recovery::Sync:
-        if (!(RCC->BDCR & RCC_BDCR_LSERDY))
-        {
+        if (!(RCC->BDCR & RCC_BDCR_LSERDY)) {
             recovery = Recovery::Oscillator;
             return false;
         }
@@ -172,8 +151,7 @@ bool RtcClock::pollSeconds(uint32_t &seconds, uint32_t &epoch)
         if (!(RCC->BDCR & RCC_BDCR_LSERDY) ||
             (RTC->CRL & (RTC_CRL_RSF | RTC_CRL_RTOFF)) != (RTC_CRL_RSF | RTC_CRL_RTOFF))
             return false;
-        if ((RTC->PRLH & 0xfU) || (RTC->PRLL & 0xffffU) != 32767U)
-        {
+        if ((RTC->PRLH & 0xfU) || (RTC->PRLL & 0xffffU) != 32767U) {
             BKP->DR1 = 0;
             return false;
         }

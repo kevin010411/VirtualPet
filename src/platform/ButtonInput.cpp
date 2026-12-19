@@ -1,7 +1,6 @@
 #include "platform/ButtonInput.h"
 
-namespace
-{
+namespace {
 volatile uint32_t wakeCount = 0;
 #if defined(HAL_EXTI_MODULE_DISABLED)
 constexpr uint32_t kWakePins = C8_WAKE_A | C8_WAKE_B;
@@ -20,13 +19,11 @@ constexpr unsigned long kModeTimeoutMs = 30000;
 #if !defined(HAL_EXTI_MODULE_DISABLED)
 ButtonInput::ButtonInput(int previousPinValue, int nextPinValue, int confirmPinValue, unsigned long cooldownMsValue)
     : previousPin(previousPinValue), nextPin(nextPinValue),
-      confirmPin(confirmPinValue), cooldownMs(cooldownMsValue)
-{
+      confirmPin(confirmPinValue), cooldownMs(cooldownMsValue) {
 }
 #endif
 
-void ButtonInput::begin()
-{
+void ButtonInput::begin() {
 #if defined(HAL_EXTI_MODULE_DISABLED)
     if (C8_WAKE_A) __HAL_RCC_GPIOA_CLK_ENABLE();
     if (C8_WAKE_B) __HAL_RCC_GPIOB_CLK_ENABLE();
@@ -36,8 +33,7 @@ void ButtonInput::begin()
     buttons.Mode = GPIO_MODE_IT_FALLING;
     buttons.Pull = GPIO_PULLUP;
     if (C8_WAKE_A) HAL_GPIO_Init(GPIOA, &buttons);
-    if (C8_WAKE_B)
-    {
+    if (C8_WAKE_B) {
         buttons.Pin = C8_WAKE_B;
         HAL_GPIO_Init(GPIOB, &buttons);
     }
@@ -58,8 +54,7 @@ void ButtonInput::begin()
 #endif
 }
 
-void ButtonInput::clearFlags()
-{
+void ButtonInput::clearFlags() {
     confirmPending = false;
 #if ENABLE_INSTRUCTION_RESPONSE
     instructionObserved = 255;
@@ -74,8 +69,7 @@ void ButtonInput::clearFlags()
     cheatMode = false;
 }
 
-uint8_t ButtonInput::readMask() const
-{
+uint8_t ButtonInput::readMask() const {
 #if defined(HAL_EXTI_MODULE_DISABLED)
     // Only read populated ports, once each. Each EXTI line has a single owner.
     uint32_t pressed = 0;
@@ -86,8 +80,7 @@ uint8_t ButtonInput::readMask() const
            ((pressed & (1U << C8_CONFIRM_LINE)) ? kConfirm : 0);
 #else
 #if defined(STM32F103xB) && defined(GPIOA)
-    if (previousPin == PA10 && nextPin == PA12 && confirmPin == PA11)
-    {
+    if (previousPin == PA10 && nextPin == PA12 && confirmPin == PA11) {
         const uint32_t pressed = ~GPIOA->IDR;
         return ((pressed >> 10) & kPrevious) | ((pressed >> 11) & kNext) |
                ((pressed >> 9) & kConfirm);
@@ -99,8 +92,7 @@ uint8_t ButtonInput::readMask() const
 #endif
 }
 
-bool ButtonInput::takeDeathPress()
-{
+bool ButtonInput::takeDeathPress() {
     const uint8_t observed = readMask();
     const bool pressed = !waitForRelease && stableMask == 0 && observed != 0;
     stableMask = observed;
@@ -111,24 +103,18 @@ bool ButtonInput::takeDeathPress()
     return pressed;
 }
 
-CheatButtonEvent ButtonInput::update(ButtonCallback onPrevious,
-                                     ButtonCallback onNext,
-                                     ButtonCallback onConfirm,
+CheatButtonEvent ButtonInput::update(ButtonCallback onPrevious, ButtonCallback onNext, ButtonCallback onConfirm,
                                      ButtonCallback onAnyPress,
                                      ButtonCallback onConfirmHold,
-                                     bool allowShortPress)
-{
+                                     bool allowShortPress) {
     const unsigned long now = millis();
     const uint8_t observed = readMask();
     const uint8_t previousMask = stableMask;
-    if (observed != stableMask)
-    {
+    if (observed != stableMask) {
         stableMask = observed;
         holdStartedAt = now;
-        if (stableMask != 0)
-        {
-            if (gestureMask == 0)
-            {
+        if (stableMask != 0) {
+            if (gestureMask == 0) {
                 gestureStartedAt = now;
                 gestureAllowsShortPress = true;
             }
@@ -138,22 +124,18 @@ CheatButtonEvent ButtonInput::update(ButtonCallback onPrevious,
     // A gesture suppressed during playback cannot dispatch a short press on release.
     gestureAllowsShortPress &= allowShortPress;
     // In screens with a hold action, short confirm waits for release.
-    if (confirmPending)
-    {
+    if (confirmPending) {
         if (onConfirmHold == nullptr || (stableMask != 0 && stableMask != kConfirm))
             confirmPending = false;
-        else
-        {
+        else {
             const bool held = now - gestureStartedAt >= kLongPressMs;
-            if (stableMask == 0 || held)
-            {
+            if (stableMask == 0 || held) {
                 confirmPending = false;
                 waitForRelease = stableMask != 0;
                 gestureMask = 0;
                 const ButtonCallback callback = held ? onConfirmHold :
                                                 confirmShortAllowed && gestureAllowsShortPress ? onConfirm : nullptr;
-                if (callback != nullptr)
-                {
+                if (callback != nullptr) {
                     lastShortPressAt = now;
                     if (!confirmShortAllowed && onAnyPress != nullptr) onAnyPress();
                     callback();
@@ -163,8 +145,7 @@ CheatButtonEvent ButtonInput::update(ButtonCallback onPrevious,
         }
     }
     const auto singleKey = [&](uint8_t mask) -> ButtonCallback {
-        switch (mask)
-        {
+        switch (mask) {
         case kPrevious: return onPrevious;
         case kNext: return onNext;
         case kConfirm: return onConfirm;
@@ -173,20 +154,17 @@ CheatButtonEvent ButtonInput::update(ButtonCallback onPrevious,
     };
     // Normal single buttons dispatch on the first observed down edge, without
     // debounce or release delay. Wake presses and cheat holds stay consumed.
-    if (previousMask == 0 && stableMask != 0 && !waitForRelease && !cheatMode)
-    {
+    if (previousMask == 0 && stableMask != 0 && !waitForRelease && !cheatMode) {
         const bool shortAllowed = gestureAllowsShortPress &&
             (lastShortPressAt == 0 || now - lastShortPressAt >= cooldownMs);
-        if (stableMask == kConfirm && onConfirmHold != nullptr)
-        {
+        if (stableMask == kConfirm && onConfirmHold != nullptr) {
             confirmPending = true;
             confirmShortAllowed = shortAllowed;
             if (shortAllowed && onAnyPress != nullptr) onAnyPress();
             return CheatButtonEvent::None;
         }
         const ButtonCallback callback = shortAllowed ? singleKey(stableMask) : nullptr;
-        if (callback != nullptr)
-        {
+        if (callback != nullptr) {
             lastShortPressAt = now;
             if (onAnyPress != nullptr) onAnyPress();
             callback();
@@ -195,40 +173,31 @@ CheatButtonEvent ButtonInput::update(ButtonCallback onPrevious,
     return handleStableInput(now, gestureAllowsShortPress ? singleKey(gestureMask) : nullptr, onAnyPress);
 }
 
-CheatButtonEvent ButtonInput::handleStableInput(unsigned long now,
-                                                ButtonCallback singleKey,
-                                                ButtonCallback onAnyPress)
-{
-    if (waitForRelease)
-    {
-        if (stableMask == 0)
-        {
+CheatButtonEvent ButtonInput::handleStableInput(unsigned long now, ButtonCallback singleKey,
+                                                ButtonCallback onAnyPress) {
+    if (waitForRelease) {
+        if (stableMask == 0) {
             waitForRelease = false;
             gestureMask = 0;
         }
         return CheatButtonEvent::None;
     }
-    if (cheatMode && stableMask == 0 && now - modeActivityAt >= kModeTimeoutMs)
-    {
+    if (cheatMode && stableMask == 0 && now - modeActivityAt >= kModeTimeoutMs) {
         cheatMode = false;
         gestureMask = 0;
         return CheatButtonEvent::Exited;
     }
-    if (stableMask != 0)
-    {
+    if (stableMask != 0) {
         if (cheatMode)
             modeActivityAt = now;
-        if (now - holdStartedAt < kLongPressMs)
-            return CheatButtonEvent::None;
-        if (stableMask == kAll && gestureMask == kAll)
-        {
+        if (now - holdStartedAt < kLongPressMs) return CheatButtonEvent::None;
+        if (stableMask == kAll && gestureMask == kAll) {
             cheatMode = !cheatMode;
             modeActivityAt = now;
             waitForRelease = true;
             return cheatMode ? CheatButtonEvent::Entered : CheatButtonEvent::Exited;
         }
-        if (!cheatMode || gestureMask != stableMask)
-            return CheatButtonEvent::None;
+        if (!cheatMode || gestureMask != stableMask) return CheatButtonEvent::None;
         CheatButtonEvent event = CheatButtonEvent::None;
         // Physical right is previousPin; normal input maps it to OnRightKey.
         if (stableMask == kPrevious)
@@ -237,8 +206,7 @@ CheatButtonEvent ButtonInput::handleStableInput(unsigned long now,
             event = CheatButtonEvent::ResetPet;
         else if (stableMask == kConfirm)
             event = CheatButtonEvent::RestartTft;
-        if (event != CheatButtonEvent::None)
-        {
+        if (event != CheatButtonEvent::None) {
             cheatMode = false;
             waitForRelease = true;
         }
@@ -247,8 +215,7 @@ CheatButtonEvent ButtonInput::handleStableInput(unsigned long now,
     // Cheat-mode single keys wait for release to distinguish their long-hold
     // commands. Normal keys have already dispatched on press, never on release.
     if (cheatMode && singleKey && now - gestureStartedAt < kLongPressMs &&
-        (lastShortPressAt == 0 || now - lastShortPressAt >= cooldownMs))
-    {
+        (lastShortPressAt == 0 || now - lastShortPressAt >= cooldownMs)) {
         cheatMode = false;
         if (onAnyPress) onAnyPress();
         singleKey();
@@ -264,8 +231,7 @@ CheatButtonEvent ButtonInput::handleStableInput(unsigned long now,
 uint32_t ButtonInput::wakeGeneration() const { return wakeCount; }
 
 #if defined(HAL_EXTI_MODULE_DISABLED)
-static inline void wakeOnLines(uint32_t lines)
-{
+static inline void wakeOnLines(uint32_t lines) {
     const uint32_t pending = __HAL_GPIO_EXTI_GET_IT(kWakePins & lines);
     __HAL_GPIO_EXTI_CLEAR_IT(pending);
     if (pending) ++wakeCount;
@@ -282,8 +248,7 @@ extern "C" void EXTI15_10_IRQHandler() { wakeOnLines(0xfc00U); }
 #endif
 
 #if ENABLE_INSTRUCTION_RESPONSE
-bool ButtonInput::instructionSample(uint8_t &held, uint8_t &pressed, uint32_t &timestamp)
-{
+bool ButtonInput::instructionSample(uint8_t &held, uint8_t &pressed, uint32_t &timestamp) {
     constexpr uint8_t middlePosition = 1;
     constexpr uint8_t middleBit = 1 << middlePosition;
     constexpr uint8_t sideBits = 5;
@@ -292,8 +257,7 @@ bool ButtonInput::instructionSample(uint8_t &held, uint8_t &pressed, uint32_t &t
     const uint8_t raw = readMask();
     // Board previous is screen-right, next is screen-left.
     const uint8_t positions = ((raw & 2) ? 1 : 0) | ((raw & 4) ? 2 : 0) | ((raw & 1) ? 4 : 0);
-    for (uint8_t position = 0; position < 3; ++position)
-    {
+    for (uint8_t position = 0; position < 3; ++position) {
         if ((positions ^ instructionObserved) & (1 << position))
             instructionChangedAt[position] = timestamp;
     }
@@ -303,11 +267,9 @@ bool ButtonInput::instructionSample(uint8_t &held, uint8_t &pressed, uint32_t &t
         middleUntil - instructionConfirmAt >= kLongPressMs)
         return true;
     const uint8_t candidate = oldestPendingKey(timestamp);
-    if (candidate != 3 && timestamp - instructionChangedAt[candidate] >= 20)
-    {
+    if (candidate != 3 && timestamp - instructionChangedAt[candidate] >= 20) {
         const uint8_t bit = 1 << candidate;
-        if (instructionConfirmPending && (bit & sideBits & positions))
-        {
+        if (instructionConfirmPending && (bit & sideBits & positions)) {
             // A side-key press ends the solo gesture. Deliver the middle tap first.
             instructionConfirmPending = false;
             held = instructionStable;
@@ -319,17 +281,13 @@ bool ButtonInput::instructionSample(uint8_t &held, uint8_t &pressed, uint32_t &t
         instructionStable = (instructionStable & ~bit) | (positions & bit);
         pressed = instructionStable & ~previous;
         timestamp = instructionChangedAt[candidate];
-        if (candidate == middlePosition)
-        {
+        if (candidate == middlePosition) {
             // A tap answers at its original press time. A hold only leaves the game.
-            if (pressed && !(instructionStable & sideBits))
-            {
+            if (pressed && !(instructionStable & sideBits)) {
                 instructionConfirmPending = true;
                 instructionConfirmAt = timestamp;
                 pressed = 0;
-            }
-            else if (instructionConfirmPending)
-            {
+            } else if (instructionConfirmPending) {
                 instructionConfirmPending = false;
                 pressed = middleBit;
                 timestamp = instructionConfirmAt;
@@ -340,8 +298,7 @@ bool ButtonInput::instructionSample(uint8_t &held, uint8_t &pressed, uint32_t &t
     return false;
 }
 
-uint8_t ButtonInput::oldestPendingKey(uint32_t now) const
-{
+uint8_t ButtonInput::oldestPendingKey(uint32_t now) const {
     uint8_t oldest = 3;
     for (uint8_t key = 0; key < 3; ++key)
         if (((instructionObserved ^ instructionStable) & (1 << key)) &&
@@ -350,13 +307,11 @@ uint8_t ButtonInput::oldestPendingKey(uint32_t now) const
     return oldest;
 }
 
-uint32_t ButtonInput::instructionPendingAt() const
-{
+uint32_t ButtonInput::instructionPendingAt() const {
     const uint32_t now = millis();
     const uint8_t key = oldestPendingKey(now);
     const uint32_t pendingAt = key == 3 ? now : instructionChangedAt[key];
-    if (instructionConfirmPending && now - instructionConfirmAt >= now - pendingAt)
-        return instructionConfirmAt;
+    if (instructionConfirmPending && now - instructionConfirmAt >= now - pendingAt) return instructionConfirmAt;
     return pendingAt;
 }
 #endif

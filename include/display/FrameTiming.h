@@ -1,5 +1,4 @@
-#ifndef FRAME_TIMING_H
-#define FRAME_TIMING_H
+#pragma once
 
 #include "common/AppProfile.h"
 
@@ -8,12 +7,9 @@
 
 #include "resources/BundleReader.h"
 
-void recordFrameTiming(const AssetData::AssetFrameAddress &address,
-                       const AssetData::FrameDescriptor &frame,
+void recordFrameTiming(const AssetData::AssetFrameAddress &address, const AssetData::FrameDescriptor &frame,
                        uint32_t tftTransferUs, uint32_t sdToFrameUs);
 void flushFrameTimings(SdFat &sd, unsigned long now);
 #else
 #define TFT_FRAME_TIMING_ENABLED 0
-#endif
-
 #endif

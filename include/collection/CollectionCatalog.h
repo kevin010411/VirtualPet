@@ -15,12 +15,10 @@ struct CollectionItemRecord;
 // buffer live in RAM; no framebuffer or array of 64 resolved image references.
 bool loadCollectionCatalog(const RuntimeTableInternal::RuntimeTable &table,
                            CollectionSettings &config, uint8_t (&trackedActions)[8], uint8_t &trackedActionCount);
-bool evaluateCollectionCatalog(SdFat *sd, const RuntimeTableConfig &config, Pet &pet,
-                               bool &changed);
+bool evaluateCollectionCatalog(SdFat *sd, const RuntimeTableConfig &config, Pet &pet, bool &changed);
 bool applyCollectionOutfitGrants(SdFat *sd, const RuntimeTableConfig &config, Pet &pet);
 
-class CollectionCatalog
-{
+class CollectionCatalog {
 public:
     CollectionCatalog(Pet &pet, Renderer &renderer, AssetResources &resources, const RuntimeTableConfig &config);
     bool start();

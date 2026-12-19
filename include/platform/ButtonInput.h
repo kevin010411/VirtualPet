@@ -1,18 +1,13 @@
-#ifndef BUTTON_INPUT_H
-#define BUTTON_INPUT_H
+#pragma once
 
 #include <Arduino.h>
 #include "common/AppProfile.h"
 
 typedef void (*ButtonCallback)();
 
-enum class CheatButtonEvent : uint8_t
-{
-    None, Entered, Exited, RestartTft, ResetPet, SetStageDays,
-};
+enum class CheatButtonEvent : uint8_t { None, Entered, Exited, RestartTft, ResetPet, SetStageDays, };
 
-class ButtonInput
-{
+class ButtonInput {
 public:
 #if defined(HAL_EXTI_MODULE_DISABLED)
     explicit ButtonInput(unsigned long cooldownMs = 250) : cooldownMs(cooldownMs) {}
@@ -65,5 +60,3 @@ private:
     bool confirmShortAllowed = false;
     bool gestureAllowsShortPress = true;
 };
-
-#endif

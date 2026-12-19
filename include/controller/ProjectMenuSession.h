@@ -9,12 +9,10 @@ class AssetResources;
 
 namespace AssetData { struct RuntimeManifest; }
 
-class ProjectMenuSession
-{
+class ProjectMenuSession {
 public:
     enum class Kind : uint8_t { None, UserAction, SystemCommand, Menu, TextCard, Back };
-    struct Entry
-    {
+    struct Entry {
         Kind kind = Kind::None;
         uint16_t target = 0;
     };

@@ -2,8 +2,7 @@
 
 #include <stdint.h>
 
-namespace NumberGlyphs
-{
+namespace NumberGlyphs {
 // Rows 2–9 of Fusion Pixel 12 px zh-TW. Each digit has 5 ink columns and a 6 px advance.
 inline constexpr uint8_t digits[][8] = {
     {0x70, 0x88, 0x98, 0xa8, 0xa8, 0xc8, 0x88, 0x70},

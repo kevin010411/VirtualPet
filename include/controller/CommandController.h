@@ -1,5 +1,4 @@
-#ifndef COMMAND_CONTROLLER_H
-#define COMMAND_CONTROLLER_H
+#pragma once
 
 #include <Arduino.h>
 #include <stddef.h>
@@ -8,8 +7,7 @@
 #include "controller/ButtonBindings.h"
 #include "display/ScreenLayoutConfig.h"
 
-class CommandController
-{
+class CommandController {
 public:
     void configure(const ButtonBindings &bindings, const ScreenLayoutConfig &layout);
     void resetSelection();
@@ -27,5 +25,3 @@ private:
     int previous = 0;
     CommandBinding slots[kPetBehaviorButtonCount] = {};
 };
-
-#endif // COMMAND_CONTROLLER_H

@@ -5,18 +5,15 @@
 
 ProjectMenuSession::ProjectMenuSession(Renderer &rendererRef, AssetResources &resourcesRef,
                                        const AssetData::RuntimeManifest &manifestRef)
-    : renderer(rendererRef), resources(resourcesRef), manifest(manifestRef)
-{
+    : renderer(rendererRef), resources(resourcesRef), manifest(manifestRef) {
 }
 
-void ProjectMenuSession::close()
-{
+void ProjectMenuSession::close() {
     depth = 0;
     card = 0xffffU;
 }
 
-bool ProjectMenuSession::pop()
-{
+bool ProjectMenuSession::pop() {
     if (card != 0xffffU)
         card = 0xffffU;
     else
@@ -24,25 +21,19 @@ bool ProjectMenuSession::pop()
     return active();
 }
 
-bool ProjectMenuSession::back()
-{
-    return !pop() || redraw();
-}
+bool ProjectMenuSession::back() { return !pop() || redraw(); }
 
-bool ProjectMenuSession::open(uint8_t menu)
-{
+bool ProjectMenuSession::open(uint8_t menu) {
     close();
     stack[depth++] = {menu, 0};
     return redraw();
 }
 
-bool ProjectMenuSession::move(bool forward)
-{
+bool ProjectMenuSession::move(bool forward) {
     return card != 0xffffU || paint(forward ? ScenePaint::Right : ScenePaint::Left);
 }
 
-bool ProjectMenuSession::paint(ScenePaint phase)
-{
+bool ProjectMenuSession::paint(ScenePaint phase) {
     Cursor &cursor = stack[depth - 1];
     current.position = cursor.position;
     const bool ok = current.draw(renderer, resources, manifest, cursor.menu + 1, phase);
@@ -50,14 +41,12 @@ bool ProjectMenuSession::paint(ScenePaint phase)
     return ok;
 }
 
-bool ProjectMenuSession::confirm(Entry &entry)
-{
+bool ProjectMenuSession::confirm(Entry &entry) {
     if (card != 0xffffU) return back();
     if (!paint(ScenePaint::Inspect)) return false;
     const Kind kind = static_cast<Kind>(current.action);
     const uint16_t target = current.target;
-    switch (kind)
-    {
+    switch (kind) {
     case Kind::Back:
         return back();
     case Kind::Menu:
@@ -78,8 +67,7 @@ bool ProjectMenuSession::confirm(Entry &entry)
     return true;
 }
 
-bool ProjectMenuSession::redraw()
-{
+bool ProjectMenuSession::redraw() {
     if (card == 0xffffU) return paint(ScenePaint::Full);
     return renderer.ShowDataFrame({0, 0, card, 0, 0}, 0, 0, 12, 128, 160);
 }

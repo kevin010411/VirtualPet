@@ -4,8 +4,7 @@
 
 // Fixed 128x160 portrait panel on hardware SPI. The caller owns the reset pin.
 // write* methods share an active transaction with the frame DMA path.
-class FixedPanel : public Print
-{
+class FixedPanel : public Print {
 public:
     FixedPanel(SPIClass *bus, int8_t cs, int8_t dc, int8_t) : spi(*bus), cs(cs), dc(dc) {}
     static constexpr int width() { return 128; }

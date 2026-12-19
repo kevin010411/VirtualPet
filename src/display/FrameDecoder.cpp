@@ -8,12 +8,9 @@
 #include "SdFrameReadSession.h"
 #include "platform/TftDmaTransfer.h"
 
-namespace FrameDecoder
-{
-void showAssetDataError(Panel *tft, const char *resource)
-{
-    if (tft == nullptr)
-        return;
+namespace FrameDecoder {
+void showAssetDataError(Panel *tft, const char *resource) {
+    if (tft == nullptr) return;
 
     tft->fillRect(0, 32, kDefaultAnimWidth, kDefaultAnimHeight, ST77XX_BLACK);
     tft->setTextColor(ST77XX_RED, ST77XX_BLACK);
@@ -23,31 +20,26 @@ void showAssetDataError(Panel *tft, const char *resource)
     tft->print("resource error");
 }
 
-namespace
-{
+namespace {
 constexpr uint16_t kSdSectorBytes = 512;
 
-inline void fillRun(uint16_t *dst, unsigned count, uint16_t pixel)
-{
+inline void fillRun(uint16_t *dst, unsigned count, uint16_t pixel) {
     // Two identical RGB565 pixels per word. memcpy also permits a halfword-aligned destination.
     const uint32_t pair = uint32_t(pixel) * 0x10001U;
-    while (count >= 4)
-    {
+    while (count >= 4) {
         memcpy(dst, &pair, sizeof(pair));
         memcpy(dst + 2, &pair, sizeof(pair));
         dst += 4;
         count -= 4;
     }
-    if (count >= 2)
-    {
+    if (count >= 2) {
         memcpy(dst, &pair, sizeof(pair));
         dst += 2;
     }
     if (count & 1U) *dst = pixel;
 }
 
-struct EncodedStream
-{
+struct EncodedStream {
     SdBaseFile &file;
     uint8_t *buffer;
     uint32_t unread;
@@ -56,8 +48,7 @@ struct EncodedStream
     const uint8_t *next = buffer;
     const uint8_t *end = buffer;
 
-    bool useSectorTail(const AssetData::OpenFrame &frame, const AssetData::SectorTail &tail)
-    {
+    bool useSectorTail(const AssetData::OpenFrame &frame, const AssetData::SectorTail &tail) {
         const uint32_t offset = frame.descriptor.payloadOffset;
         if (tail.volume != frame.volumeIndex || tail.volumeCrc != frame.volumeCrc ||
             offset < tail.offset || offset - tail.offset >= tail.size)
@@ -65,8 +56,7 @@ struct EncodedStream
 
         const uint16_t skip = offset - tail.offset;
         const uint16_t count = std::min<uint32_t>(unread, tail.size - skip);
-        if (!file.seekSet(offset + count))
-            return false;
+        if (!file.seekSet(offset + count)) return false;
         next = buffer + skip;
         end = next + count;
         unread -= count;
@@ -74,24 +64,20 @@ struct EncodedStream
         return true;
     }
 
-    void keepSectorTail(const AssetData::OpenFrame &frame, AssetData::SectorTail &tail)
-    {
+    void keepSectorTail(const AssetData::OpenFrame &frame, AssetData::SectorTail &tail) {
         // The last partial sector is already in SdFat's cache. Keep its
         // suffix in the input buffer so an adjacent frame need not read it again.
         const uint32_t after = frame.descriptor.payloadOffset + frame.descriptor.encodedSize;
         const uint16_t inSector = after % kSdSectorBytes;
-        if (!inSector)
-            return;
+        if (!inSector) return;
         const uint16_t count = std::min<uint32_t>(kSdSectorBytes - inSector, file.fileSize() - after);
         if (count && file.read(buffer, count) == count)
             tail = {after, frame.volumeCrc, frame.volumeIndex, count};
     }
 
-    bool refill()
-    {
+    bool refill() {
         const uint16_t size = std::min<uint32_t>(unread, readLimit);
-        if (!size || file.read(buffer, size) != size)
-            return false;
+        if (!size || file.read(buffer, size) != size) return false;
         unread -= size;
         readLimit = capacity;
         next = buffer;
@@ -99,18 +85,14 @@ struct EncodedStream
         return true;
     }
 
-    bool readByte(uint8_t &value)
-    {
-        if (next == end && !refill())
-            return false;
+    bool readByte(uint8_t &value) {
+        if (next == end && !refill()) return false;
         value = *next++;
         return true;
     }
 
-    bool readU16LE(uint16_t &value)
-    {
-        if (end - next >= 2)
-        {
+    bool readU16LE(uint16_t &value) {
+        if (end - next >= 2) {
             value = uint16_t(next[1]) << 8 | next[0];
             next += 2;
             return true;
@@ -121,17 +103,12 @@ struct EncodedStream
         return true;
     }
 
-    bool readRgb565(uint16_t *out, uint16_t count)
-    {
-        while (count)
-        {
-            if (next == end && !refill())
-                return false;
+    bool readRgb565(uint16_t *out, uint16_t count) {
+        while (count) {
+            if (next == end && !refill()) return false;
             const uint16_t span = std::min<uint16_t>(count, (end - next) / 2);
-            if (!span)
-            {
-                if (!readU16LE(*out++))
-                    return false;
+            if (!span) {
+                if (!readU16LE(*out++)) return false;
                 --count;
                 continue;
             }
@@ -148,19 +125,14 @@ struct EncodedStream
         return true;
     }
 
-    bool readIndexed(uint16_t *out, uint16_t count, const uint16_t *palette, uint16_t paletteCount)
-    {
-        while (count)
-        {
-            if (next == end && !refill())
-                return false;
+    bool readIndexed(uint16_t *out, uint16_t count, const uint16_t *palette, uint16_t paletteCount) {
+        while (count) {
+            if (next == end && !refill()) return false;
             const uint16_t span = std::min<uint16_t>(count, end - next);
             const uint8_t *src = next;
             const uint8_t *spanEnd = src + span;
-            if (paletteCount == 256)
-            {
-                while (spanEnd - src >= 4)
-                {
+            if (paletteCount == 256) {
+                while (spanEnd - src >= 4) {
                     out[0] = palette[src[0]];
                     out[1] = palette[src[1]];
                     out[2] = palette[src[2]];
@@ -170,14 +142,10 @@ struct EncodedStream
                 }
                 while (src != spanEnd)
                     *out++ = palette[*src++];
-            }
-            else
-            {
-                while (src != spanEnd)
-                {
+            } else {
+                while (src != spanEnd) {
                     const uint8_t index = *src++;
-                    if (index >= paletteCount)
-                        return false;
+                    if (index >= paletteCount) return false;
                     *out++ = palette[index];
                 }
             }
@@ -189,28 +157,21 @@ struct EncodedStream
 
     // Most palette packets fit in one SD sector and one output batch. Decode
     // those directly, leaving split packets to the streaming path below.
-    bool decodeIndexedPackets(uint16_t *&out, uint16_t *limit,
-                              const uint16_t *palette, uint16_t paletteCount)
-    {
+    bool decodeIndexedPackets(uint16_t *&out, uint16_t *limit, const uint16_t *palette, uint16_t paletteCount) {
         const uint8_t *src = next;
-        while (end - src >= 2)
-        {
+        while (end - src >= 2) {
             const uint8_t control = *src;
             const unsigned count = (control & 127U) + 1;
             if (count > static_cast<unsigned>(limit - out)) break;
-            if (control & 128U)
-            {
+            if (control & 128U) {
                 const unsigned index = src[1];
                 if (index >= paletteCount) return false;
                 fillRun(out, count, palette[index]);
                 src += 2;
-            }
-            else
-            {
+            } else {
                 if (end - src <= static_cast<int>(count)) break;
                 ++src;
-                for (unsigned i = 0; i < count; ++i)
-                {
+                for (unsigned i = 0; i < count; ++i) {
                     const unsigned index = *src++;
                     if (index >= paletteCount) return false;
                     out[i] = palette[index];
@@ -225,10 +186,8 @@ struct EncodedStream
     bool exhausted() const { return !unread && next == end; }
 };
 
-bool rejectDataFrame(BundleReader &bundleReader,
-                     const AssetData::AssetFrameAddress &address,
-                     AssetData::OpenFrame &frame)
-{
+bool rejectDataFrame(BundleReader &bundleReader, const AssetData::AssetFrameAddress &address,
+                     AssetData::OpenFrame &frame) {
     frame.file.close();
     bundleReader.rejectDecodedFrame(address, frame.volumeIndex);
     return false;
@@ -238,9 +197,7 @@ bool rejectDataFrame(BundleReader &bundleReader,
 
 
 
-bool showDataFrame(BundleReader &bundleReader,
-                   const AssetData::AssetFrameAddress &address,
-                   Panel *tft,
+bool showDataFrame(BundleReader &bundleReader, const AssetData::AssetFrameAddress &address, Panel *tft,
                    uint8_t *readBuffer,
                    size_t readBufferSize,
                    uint16_t *lineBuffer,
@@ -248,8 +205,7 @@ bool showDataFrame(BundleReader &bundleReader,
                    int xmin,
                    int ymin,
                    int batchLines, uint16_t expectedWidth, uint16_t expectedHeight, SPIClass *pixelSpi,
-                   const DisplayRect *crop, AssetData::SectorTail *tail, bool *transferFailed)
-{
+                   const DisplayRect *crop, AssetData::SectorTail *tail, bool *transferFailed) {
     if (transferFailed) *transferFailed = false;
     // Only panel and DMA errors are replayable. Never retry an asset or SD failure.
     const auto failTransfer = [&]() {
@@ -260,15 +216,13 @@ bool showDataFrame(BundleReader &bundleReader,
     const uint32_t frameStarted = micros();
 #endif
     if (tft == nullptr || readBuffer == nullptr ||
-        readBufferSize < kDataReadBufferBytes || lineBuffer == nullptr)
-    {
+        readBufferSize < kDataReadBufferBytes || lineBuffer == nullptr) {
         bundleReader.rejectDecodedFrame(address);
         return false;
     }
 
     AssetData::OpenFrame frame;
-    if (!bundleReader.openFrame(address, frame))
-        return false;
+    if (!bundleReader.openFrame(address, frame)) return false;
 
     const AssetData::FrameDescriptor &descriptor = frame.descriptor;
     if ((expectedWidth && descriptor.width != expectedWidth) ||
@@ -277,8 +231,7 @@ bool showDataFrame(BundleReader &bundleReader,
     const uint32_t pixelCount = static_cast<uint32_t>(descriptor.width) * descriptor.height;
     const int safeBatchLines = batchLines < 1 ? 1 : batchLines;
     const size_t lineCapacity = static_cast<size_t>(descriptor.width) * safeBatchLines;
-    if (lineCapacity > lineBufferPixels)
-        return rejectDataFrame(bundleReader, address, frame);
+    if (lineCapacity > lineBufferPixels) return rejectDataFrame(bundleReader, address, frame);
 
     bool fullWidthDma = false;
 #if defined(STM32F103xB)
@@ -298,8 +251,7 @@ bool showDataFrame(BundleReader &bundleReader,
         : kSdSectorBytes - descriptor.payloadOffset % kSdSectorBytes;
     EncodedStream reader{frame.file, readBuffer, descriptor.encodedSize, readCapacity, firstReadLimit};
     bool readFromFile = true;
-    if (tail)
-    {
+    if (tail) {
         if (fullWidthDma && !reader.useSectorTail(frame, *tail))
             return rejectDataFrame(bundleReader, address, frame);
         readFromFile = reader.unread != 0;
@@ -311,38 +263,31 @@ bool showDataFrame(BundleReader &bundleReader,
                                       ? bundleReader.storage() : nullptr);
 #endif
     uint16_t paletteCount = 0;
-    if (indexed)
-    {
+    if (indexed) {
         uint8_t paletteCountMinusOne = 0;
-        if (!reader.readByte(paletteCountMinusOne))
-            return rejectDataFrame(bundleReader, address, frame);
+        if (!reader.readByte(paletteCountMinusOne)) return rejectDataFrame(bundleReader, address, frame);
         paletteCount = static_cast<uint16_t>(paletteCountMinusOne) + 1;
-        if (!reader.readRgb565(palette, paletteCount))
-            return rejectDataFrame(bundleReader, address, frame);
+        if (!reader.readRgb565(palette, paletteCount)) return rejectDataFrame(bundleReader, address, frame);
     }
 
     const auto readRunPixel = [&](uint16_t &pixel) {
-        if (!indexed)
-            return reader.readU16LE(pixel);
+        if (!indexed) return reader.readU16LE(pixel);
         uint8_t paletteIndex = 0;
-        if (!reader.readByte(paletteIndex) || paletteIndex >= paletteCount)
-            return false;
+        if (!reader.readByte(paletteIndex) || paletteIndex >= paletteCount) return false;
         pixel = palette[paletteIndex];
         return true;
     };
 
     const uint16_t outputWidth = crop ? crop->w : descriptor.width;
     const uint16_t outputHeight = crop ? crop->h : descriptor.height;
-    if (crop)
-    {
+    if (crop) {
         xmin += crop->x;
         ymin += crop->y;
     }
     const bool frameFullyVisible = xmin >= 0 && ymin >= 0 &&
                                    xmin + outputWidth <= tft->width() && ymin + outputHeight <= tft->height();
     TftFrameWriteSession writeSession(tft, frameFullyVisible, xmin, ymin, outputWidth, outputHeight);
-    if (frameFullyVisible && !panelTransferOk(*tft))
-    {
+    if (frameFullyVisible && !panelTransferOk(*tft)) {
         frame.file.close();
         return failTransfer();
     }
@@ -351,10 +296,8 @@ bool showDataFrame(BundleReader &bundleReader,
 #if defined(STM32F103xB)
     const size_t dmaRows = lineBufferPixels / (2 * descriptor.width);
     TftDmaTransfer dma(frameFullyVisible && dmaRows != 0 ? pixelSpi : nullptr);
-    if (frameFullyVisible)
-    {
-        if (!dma.active())
-        {
+    if (frameFullyVisible) {
+        if (!dma.active()) {
             frame.file.close();
             return false;
         }
@@ -378,19 +321,15 @@ bool showDataFrame(BundleReader &bundleReader,
     uint32_t producedPixels = 0;
     const int endRow = crop ? crop->bottom() : descriptor.height;
     for (uint16_t batchStartRow = 0; batchStartRow < endRow;
-         batchStartRow = static_cast<uint16_t>(batchStartRow + rowsPerBatch))
-    {
+         batchStartRow = static_cast<uint16_t>(batchStartRow + rowsPerBatch)) {
         int actualLines = batchStartRow + rowsPerBatch > endRow
                                     ? endRow - batchStartRow
                                     : rowsPerBatch;
         uint16_t *out = batchBuffer;
         uint16_t *end = out + actualLines * descriptor.width;
-        while (out != end)
-        {
-            if (!packetRemaining)
-            {
-                if (indexed && paletteCount < 256)
-                {
+        while (out != end) {
+            if (!packetRemaining) {
+                if (indexed && paletteCount < 256) {
                     uint16_t *start = out;
                     if (!reader.decodeIndexedPackets(out, end, palette, paletteCount))
                         return rejectDataFrame(bundleReader, address, frame);
@@ -405,11 +344,9 @@ bool showDataFrame(BundleReader &bundleReader,
                     return rejectDataFrame(bundleReader, address, frame);
             }
             const uint16_t count = std::min<uint16_t>(packetRemaining, end - out);
-            if (packetIsRun)
-            {
+            if (packetIsRun) {
                 fillRun(out, count, runPixel);
-            }
-            else if (!(indexed ? reader.readIndexed(out, count, palette, paletteCount)
+            } else if (!(indexed ? reader.readIndexed(out, count, palette, paletteCount)
                                : reader.readRgb565(out, count)))
                 return rejectDataFrame(bundleReader, address, frame);
             out += count;
@@ -418,22 +355,18 @@ bool showDataFrame(BundleReader &bundleReader,
         }
 
         int outputRow = batchStartRow;
-        if (crop)
-        {
+        if (crop) {
             const int skip = crop->y > batchStartRow ? crop->y - batchStartRow : 0;
             if (skip >= actualLines) continue;
             actualLines -= skip;
             outputRow += skip - crop->y;
             for (int row = 0; row < actualLines; ++row)
-                memmove(batchBuffer + row * outputWidth,
-                        batchBuffer + (row + skip) * descriptor.width + crop->x,
+                memmove(batchBuffer + row * outputWidth, batchBuffer + (row + skip) * descriptor.width + crop->x,
                         outputWidth * sizeof(uint16_t));
         }
-        if (!frameFullyVisible)
-        {
+        if (!frameFullyVisible) {
             tft->drawRGBBitmap(xmin, ymin + outputRow, batchBuffer, outputWidth, actualLines);
-            if (!panelTransferOk(*tft))
-            {
+            if (!panelTransferOk(*tft)) {
                 frame.file.close();
                 return failTransfer();
             }
@@ -462,13 +395,11 @@ bool showDataFrame(BundleReader &bundleReader,
     if (complete && fullWidthDma && tail && readFromFile)
         reader.keepSectorTail(frame, *tail);
 #if defined(STM32F103xB) && defined(ENABLE_DEDICATED_SPI) && ENABLE_DEDICATED_SPI
-    if (!readSession.finish())
-        return rejectDataFrame(bundleReader, address, frame);
+    if (!readSession.finish()) return rejectDataFrame(bundleReader, address, frame);
 #endif
     frame.file.close();
 #if defined(STM32F103xB)
-    if (!dma.finish())
-        return failTransfer();
+    if (!dma.finish()) return failTransfer();
 #endif
     writeSession.finish();
 #if TFT_FRAME_TIMING_ENABLED
