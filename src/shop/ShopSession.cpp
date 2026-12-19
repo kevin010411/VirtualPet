@@ -25,22 +25,16 @@ ShopSession::ShopSession(Pet &pet, PetSaveController &saves, PetSession &appeara
 #if ENABLE_COLLECTION_GAME_EVENTS
       collectionSource(collectionSource),
 #endif
-      config(config), data(resources), renderer(renderer)
-{
+      config(config), data(resources), renderer(renderer) {
 }
 
-bool ShopSession::configure(bool enabled, const AssetData::BundleId &bundleId)
-{
+bool ShopSession::configure(bool enabled, const AssetData::BundleId &bundleId) {
     return data.configure(enabled, bundleId);
 }
 
-bool ShopSession::redraw()
-{
-    return view().paint(true);
-}
+bool ShopSession::redraw() { return view().paint(true); }
 
-bool ShopSession::arrive(bool &changed)
-{
+bool ShopSession::arrive(bool &changed) {
     changed = false;
     if (!data.art) return true;
     const uint8_t species = pet.speciesSlot();
@@ -52,8 +46,7 @@ bool ShopSession::arrive(bool &changed)
     ShopData::File file;
     uint16_t quantities[64] = {};
     if (!data.open(file)) return false;
-    for (uint8_t index = 0; index < data.itemCount; ++index)
-    {
+    for (uint8_t index = 0; index < data.itemCount; ++index) {
         uint8_t row[9];
         if (!data.arrival(file, index, row)) return false;
         const uint16_t capacity = readU16(row + 2);
@@ -69,21 +62,18 @@ bool ShopSession::arrive(bool &changed)
     return true;
 }
 
-static ShopConfirmationNotice shopUnlockNotice(const Pet &pet, const uint8_t *row)
-{
+static ShopConfirmationNotice shopUnlockNotice(const Pet &pet, const uint8_t *row) {
     const uint8_t species = row[7];
     if (species && !(pet.persistentState().shopVisited[species / 8] & (1U << (species & 7U))))
         return ShopConfirmationNotice::Species;
     const uint8_t *condition = row + 10;
     for (uint8_t index = 0; index < row[9]; ++index, condition += 5)
-        if (pet.customStat(condition[0]) < readU32(condition + 1))
-            return ShopConfirmationNotice::Condition;
+        if (pet.customStat(condition[0]) < readU32(condition + 1)) return ShopConfirmationNotice::Condition;
     return ShopConfirmationNotice::None;
 }
 
 bool readShopPurchase(const ShopData &data, SdBaseFile &file, uint8_t product,
-                      const Pet &pet, uint32_t minimumBalance, ShopPurchase &purchase)
-{
+                      const Pet &pet, uint32_t minimumBalance, ShopPurchase &purchase) {
     uint8_t offer[ShopData::productSize], row[ShopData::itemSize];
     if (!data.product(file, product, offer) || !data.item(file, offer[6], row)) return false;
     purchase.item = offer[6];
@@ -99,20 +89,15 @@ bool readShopPurchase(const ShopData &data, SdBaseFile &file, uint8_t product,
     return true;
 }
 
-bool ShopSession::buildEntries()
-{
+bool ShopSession::buildEntries() {
     selection.count = 0;
-    if (selection.inventory)
-    {
+    if (selection.inventory) {
         for (uint8_t index = 0; index < data.itemCount; ++index)
             if (pet.st.shopQuantities[index]) selection.entries[selection.count++] = index;
-    }
-    else if (data.productCount)
-    {
+    } else if (data.productCount) {
         ShopData::File file;
         if (!data.open(file)) return false;
-        for (uint8_t index = 0; index < data.productCount; ++index)
-        {
+        for (uint8_t index = 0; index < data.productCount; ++index) {
             uint8_t row[ShopData::productSize];
             if (!data.product(file, index, row)) return false;
             if (!row[8] || shopUnlockNotice(pet, row) == ShopConfirmationNotice::None) selection.entries[selection.count++] = index;
@@ -124,8 +109,7 @@ bool ShopSession::buildEntries()
     return true;
 }
 
-bool ShopSession::start(bool showInventory)
-{
+bool ShopSession::start(bool showInventory) {
     if (!data.art) return false;
     selection.inventory = showInventory;
     selection.cursor = 0;
@@ -133,10 +117,8 @@ bool ShopSession::start(bool showInventory)
     return buildEntries() && redraw();
 }
 
-bool ShopSession::move(bool next)
-{
-    if (selection.view == View::Confirm)
-    {
+bool ShopSession::move(bool next) {
+    if (selection.view == View::Confirm) {
         if (selection.cancel == next) return true;
         selection.cancel = next;
         return view().paintConfirmation(true);
@@ -146,21 +128,18 @@ bool ShopSession::move(bool next)
     return view().paint();
 }
 
-bool ShopSession::confirm(AssetData::AnimationRef &animation)
-{
-    if (selection.view == View::Confirm)
-    {
+// Keep transaction scratch space off the common key handler's stack frame.
+__attribute__((noinline)) bool ShopSession::confirm(AssetData::AnimationRef &animation) {
+    if (selection.view == View::Confirm) {
         if (selection.cancel) selection.view = View::Browse;
         else if (!transact(animation)) return false;
         return animation.valid() || view().paint();
     }
-    if (selection.view == View::Receipt)
-    {
+    if (selection.view == View::Receipt) {
         selection.view = View::Browse;
         return buildEntries() && view().paint();
     }
-    switch (selection.selected())
-    {
+    switch (selection.selected()) {
     case ShopSelection::exitEntry:
         close();
         return true;
@@ -175,15 +154,13 @@ bool ShopSession::confirm(AssetData::AnimationRef &animation)
     }
 }
 
-bool ShopSession::transact(AssetData::AnimationRef &animation)
-{
+bool ShopSession::transact(AssetData::AnimationRef &animation) {
     ShopData::File file;
     if (!data.open(file)) return false;
     uint8_t slot = selection.selected();
     PetStatSnapshot values = pet.statSnapshot();
     uint16_t nextQuantity;
-    if (selection.inventory)
-    {
+    if (selection.inventory) {
         uint8_t row[ShopData::itemSize];
         if (!data.item(file, slot, row)) return false;
         selection.view = View::Receipt;
@@ -193,8 +170,7 @@ bool ShopSession::transact(AssetData::AnimationRef &animation)
         if (owned < consumed) { selection.receipt = Receipt::Quantity; return true; }
         nextQuantity = owned - consumed;
         const uint8_t *effect = row + 9;
-        for (uint8_t index = 0; index < row[8]; ++index, effect += 10)
-        {
+        for (uint8_t index = 0; index < row[8]; ++index, effect += 10) {
             const uint8_t stat = effect[0];
             const auto operation = effect[1] ? PetBehaviorEffectOperation::Set : PetBehaviorEffectOperation::Change;
             applyPetBehaviorEffect(config, values,
@@ -204,15 +180,12 @@ bool ShopSession::transact(AssetData::AnimationRef &animation)
         if (!data.useAnimation(file, slot, pet.speciesSlot(), animationId)) return false;
         animation = {pet.speciesSlot(), pet.outfitSlot(), animationId};
         selection.receipt = Receipt::Used;
-    }
-    else
-    {
+    } else {
         ShopPurchase purchase;
         if (!readShopPurchase(data, file, slot, pet, config.stats[data.wallet].minValue, purchase)) return false;
         selection.view = View::Receipt;
         slot = purchase.item;
-        if (purchase.notice != ShopConfirmationNotice::None)
-        {
+        if (purchase.notice != ShopConfirmationNotice::None) {
             constexpr Receipt notices[]{Receipt::Locked, Receipt::Locked, Receipt::Owned, Receipt::Full, Receipt::Funds};
             selection.receipt = notices[static_cast<uint8_t>(purchase.notice) - 1];
             return true;
@@ -233,8 +206,7 @@ bool ShopSession::transact(AssetData::AnimationRef &animation)
                                   CollectionGameEvent::StatTransition, selection.inventory ? slot : 255) ||
 #endif
         (!pet.isDead() && !appearance.refreshUnlockState(false, false)) ||
-        saves.saveCollectionProgress(true, true) != PetSaveResult::Persisted)
-    {
+        saves.saveCollectionProgress(true, true) != PetSaveResult::Persisted) {
         pet.restoreState(previous);
         animation = {};
         selection.receipt = Receipt::SaveFailed;
