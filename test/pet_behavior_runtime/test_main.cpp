@@ -110,6 +110,42 @@ void testBatchDailyChangesAndBoundaries()
     assert(petBehaviorRangeChangeDays(config, state, pauses, {0, 864000, INT32_MAX}, 100) == 100);
 }
 
+void testWideStatBinsAndCrossings()
+{
+    // Independent host formula covers both the native divide and the wide product.
+    for (uint64_t span : {17ULL, 65537ULL, 2147483649ULL, 4294967295ULL, 4294967296ULL})
+    for (unsigned levels = 1; levels <= 256 && levels <= span; ++levels)
+    for (unsigned bin = 0; bin <= levels; ++bin)
+    {
+        const int64_t minimum = 100;
+        const int64_t boundary = (span * bin + levels - 1) / levels;
+        for (int64_t offset : {boundary - 1, boundary, boundary + 1})
+        {
+            const unsigned expected = offset <= 0 ? 0 : uint64_t(offset) >= span ? levels - 1 :
+                uint64_t(offset) * levels / span;
+            assert(quantizeRuntimeValue(minimum + offset, minimum, minimum + span - 1, levels) == expected);
+        }
+    }
+
+    auto config = behaviorConfig();
+    PetStatSnapshot snapshot = {};
+    PetBehaviorDailyChangePauses pauses = {};
+    for (int sign : {-1, 1})
+    for (uint32_t step : {1U, 2U, 7U, 2147483648U, UINT32_MAX})
+    {
+        config.stats[0] = {true, 0, 0, UINT32_MAX, int64_t(sign) * step};
+        const uint32_t target = sign > 0 ? UINT32_MAX : 0;
+        snapshot.customStats[0] = ~target;
+        const uint32_t days = (uint64_t(UINT32_MAX) + step - 1) / step;
+        assert(petBehaviorRangeChangeDays(config, snapshot, pauses,
+            {runtimeValueIdForPetStat(0), target, target}, UINT32_MAX) == days);
+        applyPetBehaviorDailyChanges(config, snapshot, pauses, days - 1);
+        assert(snapshot.customStats[0] != target);
+        applyPetBehaviorDailyChanges(config, snapshot, pauses, 1);
+        assert(snapshot.customStats[0] == target);
+    }
+}
+
 void testAnimationOnlyAndOwnedEffects()
 {
     auto config = behaviorConfig();
@@ -378,6 +414,7 @@ int main()
     assert(values.customStats[0] == 0);
     testDailyChangesAndSparseStats();
     testBatchDailyChangesAndBoundaries();
+    testWideStatBinsAndCrossings();
     testAnimationOnlyAndOwnedEffects();
     testRejectedEffectsAreAtomic();
     testConditionalUsesOwnedRangePriorityAndPreEffectValues();
