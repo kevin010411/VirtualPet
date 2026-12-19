@@ -26,6 +26,7 @@ CONTRACT = (
     "instruction-response",
     "collection",
     "collection-cards",
+    "event-links",
     "capture",
     "guess",
     "project-menus",
@@ -157,6 +158,11 @@ class Verification:
                     bundle.extractall(card)
                 cards.append({"FixtureRoot": card})
             return cards
+        if case == "event-links":
+            cases = ("choice", "startup-links")
+            for name in cases:
+                self.web_command("scripts.generate_firmware_integration_fixtures", name, target / name)
+            return [{"FixtureRoot": target / name} for name in cases]
         if case in ("capture", "project-menus"):
             self.web_command("scripts.generate_firmware_integration_fixtures", case, target)
         elif case in ("collection-cards", "guess"):

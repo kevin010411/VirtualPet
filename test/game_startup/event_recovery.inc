@@ -1,4 +1,4 @@
-// Small v46 event tables mounted on the host SD stub. The normal session,
+// Small v47 event tables mounted on the host SD stub. The normal session,
 // controller, event interpreter and clock run unchanged.
 struct EventFixture
 {
@@ -34,6 +34,27 @@ struct EventFixture
     }
 };
 
+void testOnlyFinalEventSelectsEvolution()
+{
+    EventFixture f;
+    f.data.events.linkCount = 2;
+    auto &b = f.bytes;
+    b[12] = 3;   // Action 0 enters node 0.
+    b[66] = 5;   // Intermediate node would select route 4.
+    b[68] = 1;
+    b[160] = 1;  // Unconditional edge to node 1.
+    PetBehaviorConfig config = {};
+    for (uint8_t encoded : {0, 1, 255})
+    {
+        b[78] = encoded;
+        PetStatEventResult result = {};
+        result.values.requestedRoute = 2;
+        const auto before = result.values;
+        assert(settleEventLinks(&f.sd, f.data.events, config, before, result, 0, false, 0));
+        assert(result.values.requestedRoute == (encoded ? encoded - 1 : 2));
+    }
+}
+
 void testPendingChoiceDuringCatchUp()
 {
     EventFixture f;
@@ -45,9 +66,9 @@ void testPendingChoiceDuringCatchUp()
     b[18] = b[19] = 255;
     b[20] = 1;
     b[24] = 9;
-    b[25] = 2;
+    b[79] = b[25] = 2;
     b[26] = 1;
-    b[28] = 3; // Options are nodes 3 and 4, with no prelude.
+    b[78] = b[28] = 3; // Options are nodes 3 and 4, with no prelude.
     b[68] = 2;
     b[160] = 1;
     b[164] = 1;

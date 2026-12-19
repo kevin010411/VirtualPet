@@ -35,6 +35,7 @@ $cases = [ordered]@{
     'storage-sd' = 'pet_storage_sd_instance'
 }
 $integrationModes = [ordered]@{
+    'event-links' = 'EventLinks'
     'capture' = 'CaptureGame'
     'collection-cards' = 'Cards'
     'guess' = 'GuessGame'

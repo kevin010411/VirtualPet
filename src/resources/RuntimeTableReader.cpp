@@ -3,10 +3,8 @@
 #include <string.h>
 #include "common/AppProfile.h"
 
-namespace RuntimeTableInternal
-{
-namespace
-{
+namespace RuntimeTableInternal {
+namespace {
 constexpr uint8_t kMagic[4] = {'V', 'P', 'R', 'T'};
 constexpr uint16_t kDeviceVersion = 44;
 constexpr uint16_t kStartupSpeciesVersion = 45;
@@ -14,10 +12,8 @@ constexpr uint16_t kHeaderSize = 64;
 constexpr uint16_t kSectionEntrySize = 16;
 constexpr uint32_t kMaxFileSize = 16777216UL;
 
-uint16_t recordSizeFor(uint16_t type)
-{
-    switch (type)
-    {
+uint16_t recordSizeFor(uint16_t type) {
+    switch (type) {
 #define RUNTIME_SECTION(name, id, size) case name: return size;
 #include "resources/detail/RuntimeTableSections.def"
 #undef RUNTIME_SECTION
@@ -26,8 +22,7 @@ uint16_t recordSizeFor(uint16_t type)
 }
 
 bool readEnvelope(const Source &source, AssetData::RuntimeManifest &manifest,
-                  uint16_t &sectionCount, uint32_t &featureFlags)
-{
+                  uint16_t &sectionCount, uint32_t &featureFlags) {
     uint8_t header[kHeaderSize] = {};
     if (source.size < kHeaderSize || source.size > kMaxFileSize ||
         !source.read(0, header, sizeof(header)) ||
@@ -37,22 +32,18 @@ bool readEnvelope(const Source &source, AssetData::RuntimeManifest &manifest,
         readU16(header + 26) != kSectionEntrySize)
         return false;
     const uint16_t version = readU16(header + 4);
-    if (version != kDeviceVersion && !(ENABLE_EVENT_LINKS && version == 46) && (version != kStartupSpeciesVersion || !ENABLE_APPEARANCE_SELECTION))
+    if (version != kDeviceVersion && !(ENABLE_EVENT_LINKS && version == 47) && (version != kStartupSpeciesVersion || !ENABLE_APPEARANCE_SELECTION))
         return false;
 
     featureFlags = readU32(header + 12);
     if ((featureFlags & kPetBehaviorFeature) == 0 ||
         (featureFlags & ~kKnownFeatures) != 0)
         return false;
-#if !ENABLE_STAT_EVENTS
-    if ((featureFlags & (kStatEventsFeature | kPersistentStatEventsFeature)) != 0) return false;
-#endif
-#if !ENABLE_COLLECTION_GAME_EVENTS
-    if ((featureFlags & kCollectionGameEventsFeature) != 0) return false;
-#endif
-#if !ENABLE_CAPTURE_GAME
-    if ((featureFlags & kCaptureGameV2Feature) != 0) return false;
-#endif
+    constexpr uint32_t unsupported =
+        (ENABLE_STAT_EVENTS ? 0U : kStatEventsFeature | kPersistentStatEventsFeature) |
+        (ENABLE_COLLECTION_GAME_EVENTS ? 0U : kCollectionGameEventsFeature) |
+        (ENABLE_CAPTURE_GAME ? 0U : kCaptureGameV2Feature);
+    if (featureFlags & unsupported) return false;
 
     const AssetData::BundleId empty = {};
     memcpy(manifest.bundleId.bytes, header + 28, sizeof(manifest.bundleId.bytes));
@@ -61,16 +52,13 @@ bool readEnvelope(const Source &source, AssetData::RuntimeManifest &manifest,
     manifest.fileCrc32 = readU32(header + 48);
     manifest.fileSize = source.size;
     sectionCount = readU16(header + 24);
-    if (sectionCount == 0 || sectionCount > kMaxSections)
-        return false;
+    if (sectionCount == 0 || sectionCount > kMaxSections) return false;
     return kHeaderSize + static_cast<uint32_t>(sectionCount) * kSectionEntrySize <= source.size;
 }
 
-bool readDirectory(const Source &source, Section *sections, uint16_t sectionCount)
-{
+bool readDirectory(const Source &source, Section *sections, uint16_t sectionCount) {
     const uint32_t directoryEnd = kHeaderSize + static_cast<uint32_t>(sectionCount) * kSectionEntrySize;
-    for (uint16_t index = 0; index < sectionCount; ++index)
-    {
+    for (uint16_t index = 0; index < sectionCount; ++index) {
         uint8_t entry[kSectionEntrySize] = {};
         if (!source.read(
                            kHeaderSize + static_cast<uint32_t>(index) * kSectionEntrySize,
@@ -98,37 +86,29 @@ bool readDirectory(const Source &source, Section *sections, uint16_t sectionCoun
 
 } // namespace
 
-const Section *RuntimeTableDirectory::find(SectionType type) const
-{
+const Section *RuntimeTableDirectory::find(SectionType type) const {
     for (uint16_t index = 0; index < sectionCount; ++index)
         if (sections[index].type == type) return sections + index;
     return nullptr;
 }
 
-bool readRecord(const Source &source, const Section &section,
-                uint16_t index, uint8_t *record)
-{
-    if (index >= section.count)
-        return false;
+bool readRecord(const Source &source, const Section &section, uint16_t index, uint8_t *record) {
+    if (index >= section.count) return false;
     const uint32_t offset = section.offset +
                             static_cast<uint32_t>(index) * section.recordSize;
     return source.read(offset, record, section.recordSize);
 }
 
-bool readRuntimeTable(const Source &source,
-                      const AssetData::RuntimeManifest &expectedManifest,
+bool readRuntimeTable(const Source &source, const AssetData::RuntimeManifest &expectedManifest,
                       RuntimeTable &table,
-                      const RuntimeTableDirectory *cached)
-{
-    if (expectedManifest.fileSize == 0)
-        return false;
+                      const RuntimeTableDirectory *cached) {
+    if (expectedManifest.fileSize == 0) return false;
     table.source = source;
     AssetData::RuntimeManifest actual = {};
     if (!readEnvelope(source, actual, table.sectionCount, table.featureFlags) || !actual.matches(expectedManifest))
         return false;
     if (cached != nullptr && cached->sectionCount == table.sectionCount &&
-        cached->featureFlags == table.featureFlags)
-    {
+        cached->featureFlags == table.featureFlags) {
         const uint16_t count = table.sectionCount;
         memcpy(table.sections, cached->sections, count * sizeof(Section));
         return true;
@@ -136,8 +116,7 @@ bool readRuntimeTable(const Source &source,
     return readDirectory(source, table.sections, table.sectionCount);
 }
 
-bool readRuntimeManifest(const Source &source, AssetData::RuntimeManifest &manifest)
-{
+bool readRuntimeManifest(const Source &source, AssetData::RuntimeManifest &manifest) {
     uint16_t sectionCount;
     uint32_t featureFlags;
     if (readEnvelope(source, manifest, sectionCount, featureFlags)) return true;
@@ -145,33 +124,26 @@ bool readRuntimeManifest(const Source &source, AssetData::RuntimeManifest &manif
     return false;
 }
 
-AnimationResolution resolveAnimation(const Source &source,
-                                     const Section &assets,
-                                     const Section &animations,
+AnimationResolution resolveAnimation(const Source &source, const Section &assets, const Section &animations,
                                      uint16_t animationRef,
                                      const ActiveAssetScope &scope,
-                                     AssetData::AnimationRef &resolved)
-{
+                                     AssetData::AnimationRef &resolved) {
     resolved = {};
-    if (animationRef == kNone16 || animationRef >= animations.count)
-        return AnimationResolution::Failed;
+    if (animationRef == kNone16 || animationRef >= animations.count) return AnimationResolution::Failed;
     uint8_t animation[8] = {};
-    if (!readRecord(source, animations, animationRef, animation))
-        return AnimationResolution::Failed;
+    if (!readRecord(source, animations, animationRef, animation)) return AnimationResolution::Failed;
     const uint16_t runtimeId = readU16(animation + 2);
     const uint16_t firstAsset = readU16(animation + 4);
     const uint16_t assetCount = readU16(animation + 6);
     if (runtimeId == 0 || runtimeId > AssetData::kMaxRuntimeAnimationId || assetCount == 0 ||
         static_cast<uint32_t>(firstAsset) + assetCount > assets.count)
         return AnimationResolution::Failed;
-    for (uint16_t offset = 0; offset < assetCount; ++offset)
-    {
+    for (uint16_t offset = 0; offset < assetCount; ++offset) {
         uint8_t asset[12] = {};
         if (!readRecord(source, assets, static_cast<uint16_t>(firstAsset + offset), asset))
             return AnimationResolution::Failed;
         if (asset[2] == 2 ||
-            (asset[2] == 1 && asset[3] == scope.speciesSlot && asset[4] == scope.outfitSlot))
-        {
+            (asset[2] == 1 && asset[3] == scope.speciesSlot && asset[4] == scope.outfitSlot)) {
             resolved.speciesSlot = asset[2] == 2 ? 0 : asset[3];
             resolved.outfitSlot = asset[2] == 2 ? 0 : asset[4];
             resolved.animationId = runtimeId;
@@ -182,17 +154,13 @@ AnimationResolution resolveAnimation(const Source &source,
 }
 
 bool resolveAssetReference(const Source &source, const Section &assets,
-                           uint16_t reference, AssetData::AnimationRef &resolved)
-{
+                           uint16_t reference, AssetData::AnimationRef &resolved) {
     resolved = {};
-    if (reference >= assets.count)
-        return false;
+    if (reference >= assets.count) return false;
     uint8_t asset[12] = {};
-    if (!readRecord(source, assets, reference, asset))
-        return false;
+    if (!readRecord(source, assets, reference, asset)) return false;
     const uint8_t scope = asset[2];
-    if (scope != 1 && scope != 2)
-        return false;
+    if (scope != 1 && scope != 2) return false;
     resolved.speciesSlot = scope == 2 ? 0 : asset[3];
     resolved.outfitSlot = scope == 2 ? 0 : asset[4];
     resolved.animationId = readU16(asset + 6);

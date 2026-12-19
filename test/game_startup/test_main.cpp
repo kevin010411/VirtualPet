@@ -3846,6 +3846,7 @@ int main(int argc, char **argv)
 {
 #if ENABLE_EVENT_LINKS
     if (argc == 2 && strcmp(argv[1], "--faults") == 0) return runFaultScenarios();
+    testOnlyFinalEventSelectsEvolution();
     testPendingChoiceDuringCatchUp();
     testStartupWriteFailure(false);
     testStartupWriteFailure(true);

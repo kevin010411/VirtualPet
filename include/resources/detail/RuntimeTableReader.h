@@ -8,8 +8,7 @@
 // Internal wire interface. Application code uses the behavior/appearance loaders.
 // Source and its context must outlive the table; Sections come from a successful
 // readRuntimeTable, which validates their byte ranges and record sizes.
-namespace RuntimeTableInternal
-{
+namespace RuntimeTableInternal {
 using LittleEndian::readI16;
 using LittleEndian::readI32;
 using LittleEndian::readI64;
@@ -24,44 +23,27 @@ constexpr uint32_t kGuessGameFeature = 1UL << 4;
 constexpr uint32_t kPredictFeature = 1UL << 5;
 constexpr uint32_t kStartupAnimationFeature = 1UL << 6;
 constexpr uint32_t kFirstStartAnimationFeature = 1UL << 7;
-constexpr uint32_t kSequentialStatusFeature = 1UL << 9;
 constexpr uint32_t kOutfitChooseAnimationFeature = 1UL << 11;
 constexpr uint32_t kEvolutionPlaybackCountsFeature = 1UL << 12;
 constexpr uint32_t kCollectionFeature = 1UL << 13;
 constexpr uint32_t kSequenceAudioFeature = 1UL << 14;
 constexpr uint32_t kInstructionResponseFeature = 1UL << 15;
 constexpr uint32_t kShopFeature = 1UL << 16;
-constexpr uint32_t kScreenStatSumFeature = 1UL << 17;
-constexpr uint32_t kScreenStatDimensionsFeature = 1UL << 18;
-constexpr uint32_t kScreenStatSumSegmentsFeature = 1UL << 19;
 constexpr uint32_t kStatEventsFeature = 1UL << 20;
-constexpr uint32_t kStageDaysEffectsFeature = 1UL << 22;
-constexpr uint32_t kShopStageDaysFeature = 1UL << 21;
 constexpr uint32_t kPersistentStatEventsFeature = 1UL << 23;
 constexpr uint32_t kCollectionGameEventsFeature = 1UL << 24;
 constexpr uint32_t kCaptureGameV2Feature = 1UL << 25;
-constexpr uint32_t kActionOutcomeEvolutionFeature = 1UL << 26;
-constexpr uint32_t kSpeciesButtonBindingsFeature = 1UL << 27;
-constexpr uint32_t kCollectionReplayFeature = 1UL << 28;
-constexpr uint32_t kActionEffectsAfterPlaybackFeature = 1UL << 29;
-constexpr uint32_t kActionSpeciesConditionsFeature = 1UL << 30;
 constexpr uint32_t kTrainingCoursesFeature = 1UL << 31;
-constexpr uint32_t kKnownFeatures = (((1UL << 17) - 1UL) & ~(1UL << 8)) |
-    kScreenStatSumFeature | kScreenStatDimensionsFeature | kScreenStatSumSegmentsFeature |
-    kStatEventsFeature | kShopStageDaysFeature | kStageDaysEffectsFeature | kPersistentStatEventsFeature |
-    kCollectionGameEventsFeature | kCaptureGameV2Feature | kActionOutcomeEvolutionFeature |
-    kSpeciesButtonBindingsFeature | kCollectionReplayFeature | kActionEffectsAfterPlaybackFeature |
-    kActionSpeciesConditionsFeature | kTrainingCoursesFeature;
+// Runtime v44, v45 and v47 allocate every feature bit except reserved bit 8.
+constexpr uint32_t kKnownFeatures = UINT32_MAX ^ (1U << 8);
 
-enum SectionType : uint16_t
-{
+enum SectionType : uint16_t {
 #define RUNTIME_SECTION(name, id, size) name = id,
 #include "resources/detail/RuntimeTableSections.def"
 #undef RUNTIME_SECTION
 };
 
-struct Section
-{
+struct Section {
     uint32_t offset;
     uint16_t count;
     uint8_t recordSize;
@@ -69,21 +51,18 @@ struct Section
 };
 static_assert(sizeof(Section) == 8, "Keep the runtime directory compact");
 
-struct ActiveAssetScope
-{
+struct ActiveAssetScope {
     uint8_t speciesSlot;
     uint8_t outfitSlot;
 };
 
-struct Source
-{
+struct Source {
     SdBaseFile *file;
     bool read(uint32_t offset, uint8_t *destination, size_t count) const;
     uint32_t size;
 };
 
-struct RuntimeTableDirectory
-{
+struct RuntimeTableDirectory {
     Section sections[kMaxSections];
     uint16_t sectionCount;
     uint32_t featureFlags;
@@ -91,20 +70,17 @@ struct RuntimeTableDirectory
     const Section *find(SectionType type) const;
 };
 
-struct RuntimeTable : RuntimeTableDirectory
-{
+struct RuntimeTable : RuntimeTableDirectory {
     Source source;
 };
 
 bool readRuntimeManifest(const Source &source, AssetData::RuntimeManifest &manifest);
-bool readRuntimeTable(const Source &source,
-                      const AssetData::RuntimeManifest &expectedManifest,
+bool readRuntimeTable(const Source &source, const AssetData::RuntimeManifest &expectedManifest,
                       RuntimeTable &table,
                       const RuntimeTableDirectory *cached = nullptr);
 
 // record must hold the validated section's recordSize bytes.
-bool readRecord(const Source &source, const Section &section,
-                uint16_t index, uint8_t *record);
+bool readRecord(const Source &source, const Section &section, uint16_t index, uint8_t *record);
 enum class AnimationResolution : uint8_t { Resolved, OutOfScope, Failed };
 
 AnimationResolution resolveAnimation(const Source &source, const Section &assets,

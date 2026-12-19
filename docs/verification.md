@@ -8,7 +8,7 @@
 | `./tools/verify.ps1 -Changed` | 按韌體檔名與路徑選測，未知程式碼回退 Core 與 Contract。純 Markdown 改動請人工檢查連結。Web 變更需另選 Contract 或 Matrix。 |
 | `./tools/verify.ps1 -Feature shop` | 單一案例。可重複指定 -Feature。商店會跑單品和列表。需手動指定套件的 manual-day、stat-events 請走原有 [host 索引](../test/README.md)。 |
 | `./tools/verify.ps1 -Core -Drivers -Tooling` | 核心行為、硬體組態與驗證工具自測。無參數只跑 Core。 |
-| `./tools/verify.ps1 -Contract` | Web 與韌體整合。動畫用已追蹤資料，Runtime Table v8 與版面由 Web 產生至原有的 Git 忽略目錄。其餘案例在本次目錄產生。音訊涵蓋動畫配樂、靜音與停用功能。 |
+| `./tools/verify.ps1 -Contract` | Web 與韌體整合。動畫用已追蹤資料，Runtime Table v8 與版面由 Web 產生至原有的 Git 忽略目錄。其餘案例在本次目錄產生。event-links 會匯出 v47 選項與開機互動，驗證選項分支、時段推進及重啟後的存檔。音訊涵蓋動畫配樂、靜音與停用功能。 |
 | `./tools/verify.ps1 -Size` | C8 Core 及基準中最大的配對。搭配 -Feature 或 -Changed 時，依 extra_profiles_for 加測相應功能的配對。只供快速回饋，新版最大者須跑 Matrix 才知道。 |
 | `./tools/verify.ps1 -Matrix` | Web Resolver 重新產生整份雙擴充清單，依 INI 去重後逐一建置，另驗 Core。 |
 | `./tools/verify.ps1 -Performance` | 建立 C8 模擬用韌體，執行下列兩個 Renode 場景。 |

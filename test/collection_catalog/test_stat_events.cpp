@@ -163,6 +163,14 @@ void verifyEventLinks(const std::filesystem::path &root)
         tick(game, 1000);
         RuntimeContract config = {};
         assert(loadRuntimeContract(&sd, pet.speciesSlot(), pet.outfitSlot(), config));
+        const auto &events = config.statEvents;
+        auto linkReads = [&]() {
+            size_t reads = 0;
+            for (uint16_t i = 0; i < events.linkCount + events.startupFollowing; ++i)
+                reads += sd.readsAt("/runtime.bin", events.linksOffset + i * 12);
+            return reads;
+        };
+        const auto initial = linkReads();
         if (!resume)
         {
             assert(pet.customStat(0) == 0);
@@ -191,6 +199,7 @@ void verifyEventLinks(const std::filesystem::path &root)
         assert(pet.customStat(0) == (config.behavior.manualDays ? 67 : 37));
         assert(pet.progress().phase == (config.behavior.manualDays ? 1 : 0));
         assert(pet.progress().history[0] & 1);
+        if (!resume) printf("Event link reads during interaction: %zu\n", linkReads() - initial);
     }
 }
 #endif
