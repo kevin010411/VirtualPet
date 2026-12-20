@@ -32,6 +32,15 @@ def protected_driver(build, node):
         header = (path.parent / "SdSpiCard.h").as_posix()
         source = replace_once(source, '#include "SdSpiCard.h"', f'#include "{header}"')
         source = '#include <stm32f1xx_ll_spi.h>\nextern "C" void petSpiFault(void);\n' + source
+        # Bound only a completely silent CMD0. Once the card responds,
+        # keep SdFat's full initialization budget for slow media.
+        source = replace_once(source, "  timeout.set(SD_INIT_TIMEOUT);", """  timeout.set(SD_INIT_TIMEOUT);
+  Timeout silence(250);
+  bool answered = false;""")
+        source = replace_once(source, """    if (timeout.timedOut()) {
+      sdError(SD_CARD_ERROR_CMD0);""", """    answered |= m_status != 0xff;
+    if ((!answered && silence.timedOut()) || timeout.timedOut()) {
+      sdError(SD_CARD_ERROR_CMD0);""")
         # Once two ticks have elapsed, yield between token polls. SD I/O
         # runs in the foreground, SysTick continues to sample keys and time.
         source = replace_once(source, """  Timeout timeout(SD_READ_TIMEOUT);

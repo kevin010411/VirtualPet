@@ -23,6 +23,8 @@ public:
 #endif
     void clearFlags();
     void sampleDuringWork() { sampled |= readMask(); }
+    // Ignore the key held across reset and ambiguous sampled chords.
+    bool mountRetryPending() const { return !waitForRelease && sampled == 4; }
     bool pendingPress() const { return sampled != 0; }
     bool takeDeathPress();
     uint8_t recoveryKeys() const { return readMask(); }

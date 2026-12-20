@@ -570,6 +570,7 @@ void setup() {
   McuPower::beginVoltageDetector();
 
   buttons.begin();
+  buttons.clearFlags();
 
 #if ENABLE_SD_BENCHMARK
   g_sdBenchmarkMode = digitalRead(BoardConfig::PreviousCommandButtonPin) == LOW &&

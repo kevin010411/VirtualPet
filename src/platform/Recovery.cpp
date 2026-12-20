@@ -75,7 +75,11 @@ bool mount() {
     if (SD.begin(BoardConfig::SdCsPin, SD_SCK_MHZ(BoardConfig::SdSpiMhz))) return true;
     SD.end();
     delay(100);
-    return SD.begin(BoardConfig::SdCsPin, SD_SCK_MHZ(8));
+    if (SD.begin(BoardConfig::SdCsPin, SD_SCK_MHZ(8))) return true;
+    // Both transactions have unwound. A successful fallback consumes the
+    // startup tap without dispatching it into gameplay.
+    if (buttons.mountRetryPending()) restart(0);
+    return false;
 }
 
 void service(bool mounted, bool redraw) {
