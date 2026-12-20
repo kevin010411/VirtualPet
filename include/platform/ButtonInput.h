@@ -22,7 +22,10 @@ public:
     uint8_t instructionRawMask() const { return instructionObserved; }
 #endif
     void clearFlags();
+    void sampleDuringWork() { sampled |= readMask(); }
+    bool pendingPress() const { return sampled != 0; }
     bool takeDeathPress();
+    uint8_t recoveryKeys() const { return readMask(); }
     bool isHeld() const { return readMask() != 0; }
     bool isDebouncedHeld() const { return stableMask != 0; }
     bool confirmHoldPending() const { return confirmPending; }
@@ -52,6 +55,7 @@ private:
     unsigned long holdStartedAt = 0;
     unsigned long gestureStartedAt = 0;
     unsigned long modeActivityAt = 0;
+    volatile uint8_t sampled = 0;
     uint8_t stableMask = 0;
     uint8_t gestureMask = 0;
     bool waitForRelease = false;

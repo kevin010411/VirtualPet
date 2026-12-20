@@ -55,6 +55,7 @@ void ButtonInput::begin() {
 }
 
 void ButtonInput::clearFlags() {
+    sampled = 0;
     confirmPending = false;
 #if ENABLE_INSTRUCTION_RESPONSE
     instructionObserved = 255;
@@ -108,7 +109,20 @@ CheatButtonEvent ButtonInput::update(ButtonCallback onPrevious, ButtonCallback o
                                      ButtonCallback onConfirmHold,
                                      bool allowShortPress) {
     const unsigned long now = millis();
-    const uint8_t observed = readMask();
+    // A complete tap may fit inside one SD read or redraw. Collapse multiple
+    // samples, ignore ambiguous chords and never synthesize a long hold.
+#if defined(STM32F103xB)
+    const auto mask = __get_PRIMASK();
+    __disable_irq();
+#endif
+    const uint8_t tap = sampled;
+    sampled = 0;
+    uint8_t observed = readMask();
+#if defined(STM32F103xB)
+    __set_PRIMASK(mask);
+#endif
+    // A sampled and released key has no outstanding hold or release edge.
+    const uint8_t released = !observed && !stableMask && allowShortPress ? tap : 0;
     const uint8_t previousMask = stableMask;
     if (observed != stableMask) {
         stableMask = observed;
@@ -154,8 +168,8 @@ CheatButtonEvent ButtonInput::update(ButtonCallback onPrevious, ButtonCallback o
     };
     // Normal single buttons dispatch on the first observed down edge, without
     // debounce or release delay. Wake presses and cheat holds stay consumed.
-    if (previousMask == 0 && stableMask != 0 && !waitForRelease && !cheatMode) {
-        const bool shortAllowed = gestureAllowsShortPress &&
+    if (previousMask == 0 && (stableMask || released) && !waitForRelease && !cheatMode) {
+        const bool shortAllowed = (released || gestureAllowsShortPress) &&
             (lastShortPressAt == 0 || now - lastShortPressAt >= cooldownMs);
         if (stableMask == kConfirm && onConfirmHold != nullptr) {
             confirmPending = true;
@@ -163,7 +177,7 @@ CheatButtonEvent ButtonInput::update(ButtonCallback onPrevious, ButtonCallback o
             if (shortAllowed && onAnyPress != nullptr) onAnyPress();
             return CheatButtonEvent::None;
         }
-        const ButtonCallback callback = shortAllowed ? singleKey(stableMask) : nullptr;
+        const ButtonCallback callback = shortAllowed ? singleKey(stableMask | released) : nullptr;
         if (callback != nullptr) {
             lastShortPressAt = now;
             if (onAnyPress != nullptr) onAnyPress();

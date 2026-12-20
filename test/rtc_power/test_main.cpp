@@ -74,8 +74,8 @@ static void testVoltagePolicy()
 
     // The final PVD resample may fall again after a successful confirmation.
     assert(voltage.observeWake(State::Critical) == Wake::Retry);
-    voltage.completeWakeRecovery(State::Critical, 46000);
-    assert(voltage.state() == State::Dimmed);
+    assert(!voltage.completeWakeRecovery(State::Critical, 46000));
+    assert(voltage.isCritical());
     assert(!voltage.shouldStop(60000));
     voltage.observe(46100, State::Critical);
     assert(voltage.isCritical());

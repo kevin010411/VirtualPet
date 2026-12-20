@@ -47,6 +47,40 @@ int main()
     wakeInterrupt();
     input.clearFlags();
     assert(input.wakeGeneration() == 1);
+    pins[1] = LOW;
+    input.sampleDuringWork();
+    input.sampleDuringWork();
+    pins[1] = HIGH;
+    tick(input);
+    tick(input, 300);
+    assert(shorts[1] == 1 && !input.pendingPress());
+    pins[1] = LOW;
+    input.sampleDuringWork();
+    pins[1] = HIGH;
+    input.clearFlags();
+    tick(input, 300);
+    assert(shorts[1] == 1);
+    pins[1] = LOW;
+    input.sampleDuringWork();
+    pins[1] = HIGH;
+    input.update(previous, next, confirm, beep, nullptr, false);
+    tick(input, 300);
+    assert(shorts[1] == 1);
+
+    tick(input, 300);
+    pins[2] = LOW;
+    input.sampleDuringWork();
+    pins[2] = HIGH;
+    input.update(previous, next, confirm, beep, back);
+    assert(shorts[2] == 1 && !input.confirmHoldPending() && !input.isDebouncedHeld());
+    clockMs += 2100;
+    input.update(previous, next, confirm, beep, back);
+    assert(backs == 0 && shorts[2] == 1);
+    pins[1] = pins[2] = LOW;
+    input.sampleDuringWork();
+    pins[1] = pins[2] = HIGH;
+    input.update(previous, next, confirm, beep, back);
+    assert(shorts[1] == 1 && shorts[2] == 1);
 
     for (int pin = 0; pin < 3; ++pin)
     {

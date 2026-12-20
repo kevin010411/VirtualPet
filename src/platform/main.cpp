@@ -48,6 +48,7 @@ ButtonInput buttons(
 // Low battery / PVD 設定
 // =========================
 static bool g_sdReady = false;
+static bool recoveryShown = false;
 // Renode's boot probe reads this symbol once. Runtime input and sleep use Game::isReady().
 static volatile bool g_gameReady = false;
 static bool g_rtcReady = false;
@@ -239,7 +240,7 @@ static void showSdInitError() {
   tft.setTextColor(ST77XX_RED);
   tft.setTextSize(1);
   tft.setCursor(0, 0);
-  tft.print("SD init error");
+  tft.print(voltageMonitor.isCritical() ? "Low battery" : "SD init error");
   setBacklightTarget(desiredBacklight(millis()));
 }
 
@@ -249,13 +250,15 @@ static void updateButtonBeep(unsigned long) {}
 static void playButtonBeep() {}
 static void playCheatStageDaysBeep() {}
 #else
-static bool g_buttonBeepActive = false;
+static bool g_buttonBeepActive = false, repeatBeep = false;
+void playButtonBeep();
 static unsigned long g_buttonBeepStartedAt = 0;
 
 static void updateButtonBeep(unsigned long now) {
 #if ENABLE_SEQUENCE_AUDIO
-  if (game.audioActive()) { g_buttonBeepActive = false; return; }
+  if (game.audioActive()) { repeatBeep = g_buttonBeepActive = false; return; }
 #endif
+  if (repeatBeep && now - g_buttonBeepStartedAt >= 100) { playButtonBeep(); return; }
   if (g_buttonBeepActive && now - g_buttonBeepStartedAt >= 35) {
     digitalWrite(BoardConfig::buzzerPin, LOW);
     g_buttonBeepActive = false;
@@ -263,6 +266,7 @@ static void updateButtonBeep(unsigned long now) {
 }
 
 void playButtonBeep() {
+  repeatBeep = false;
 #if ENABLE_SEQUENCE_AUDIO
   if (game.audioActive()) return;
 #endif
@@ -273,10 +277,7 @@ void playButtonBeep() {
 
 void playCheatStageDaysBeep() {
   playButtonBeep();
-  delay(35);
-  updateButtonBeep(millis());
-  delay(65);
-  playButtonBeep();
+  repeatBeep = g_buttonBeepActive;
 }
 #endif
 
@@ -333,7 +334,7 @@ void enterSleep() {
   setBacklightImmediate(0);
   digitalWrite(BoardConfig::buzzerPin, LOW);
 #if !FIRMWARE_MUTE
-  g_buttonBeepActive = false;
+  repeatBeep = g_buttonBeepActive = false;
 #endif
 
   tft.enableDisplay(false);
@@ -376,8 +377,8 @@ void enterSleep() {
       if (!confirmVoltageRecoveredFromCritical()) continue;
 
       const VoltageState recoveredSample = McuPower::sampleVoltage();
+      if (!voltageMonitor.completeWakeRecovery(recoveredSample, millis())) continue;
       game.endBatteryAnimation();
-      voltageMonitor.completeWakeRecovery(recoveredSample, millis());
     }
     break;
   }
@@ -393,7 +394,7 @@ void enterSleep() {
 
   // ST7735 GRAM is not guaranteed to remain intact while sleeping, especially
   // near the low-voltage threshold. Rebuild all pixels before display-on.
-  if (!game.isReady()) clearPanelPixels();
+  if (!game.isReady()) { clearPanelPixels(); recoveryShown = false; }
   if (!g_sdReady)
     showSdInitError();
   else if (!game.isReady())
@@ -487,7 +488,7 @@ static void resetPetFromCheatMode() {
   noteInteraction();
   setBacklightImmediate(0);
   game.resetPet();
-  delay(1000);
+  buttons.clearFlags();
   synchronizeGameTime();
   setBacklightTarget(desiredBacklight(millis()));
 }
@@ -596,7 +597,8 @@ void setup() {
 #if ENABLE_SD_BENCHMARK
   const uint32_t sdBeginStartedUs = micros();
 #endif
-  const bool sdStarted = recovery != Recovery::Request::Safe && Recovery::mount();
+  const bool lowAtBoot = McuPower::sampleVoltage() == VoltageState::Critical;
+  const bool sdStarted = !lowAtBoot && recovery != Recovery::Request::Safe && Recovery::mount();
 #if ENABLE_SD_BENCHMARK
   const uint32_t sdBeginUs = micros() - sdBeginStartedUs;
 #endif
@@ -622,7 +624,9 @@ void setup() {
   tft.setDisplayOffset(BoardConfig::TftColOffset, BoardConfig::TftRowOffset);
   tft.setTextColor(ST77XX_RED);
   if (!sdStarted) {
+    if (lowAtBoot) voltageMonitor.begin(millis(), VoltageState::Critical);
     showSdInitError();
+    if (lowAtBoot) setBacklightImmediate(kBacklightCritical);
     noteInteraction();
     return;
   }
@@ -743,8 +747,14 @@ void loop() {
   } else {
     g_gameReady = false;
     buttons.clearFlags();
-    Recovery::service();
-    updateBacklightAfterRender(millis());
+    Recovery::service(g_sdReady, !recoveryShown);
+    recoveryShown = true;
+    if (buttons.isHeld()) noteInteraction();
+    // Keep recovery available without spinning the display or SD.
+    if (powerController.shouldSleep(millis(), false)) {
+      if (g_backlightBrightness) setBacklightImmediate(0);
+    }
+    else updateBacklightAfterRender(millis());
     __WFI();
     return;
   }
@@ -772,25 +782,21 @@ void loop() {
 
   // Complete elapsed progress before input; this second observation includes
   // time consumed by input handling without giving expired care a late rescue.
-  if (g_sdReady && game.isReady()) synchronizeGameTime();
+  if (g_sdReady && game.isReady() && millis() != now) synchronizeGameTime();
 
   const unsigned long sleepCheckNow = millis();
-  const bool busy = !g_rtcReady || buttons.isHeld() ||
-      (g_sdReady && SD.card()->isBusy()) ||
+  // Card busy status is only relevant at the STOP boundary. Avoid an
+  // otherwise unnecessary SPI transaction on every foreground iteration.
+  const bool busy = !g_rtcReady || buttons.pendingPress() || buttons.isHeld() ||
       (game.isReady() && (game.preventsIdleSleep() || game.hasPendingTime()));
-  if (powerController.shouldSleep(sleepCheckNow, busy)) {
+  if (powerController.shouldSleep(sleepCheckNow, busy) && !SD.card()->isBusy() &&
+      !buttons.pendingPress() && !buttons.isHeld()) {
     enterSleep();
     return;
   }
 
   const bool deadBeforeLoop = game.isDead();
-  if (game.isReady()) {
-#if ENABLE_CAPTURE_GAME
-    game.loop_game(buttons.confirmHoldPending());
-#else
-    game.loop_game();
-#endif
-  }
+  if (game.isReady()) game.loop_game(buttons.confirmHoldPending());
   if (!deadBeforeLoop && game.isDead()) buttons.clearFlags();
   updateButtonBeep(millis());
 

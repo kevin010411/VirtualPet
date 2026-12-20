@@ -59,11 +59,13 @@ public:
         return WakeResult::Ready;
     }
 
-    void completeWakeRecovery(VoltageState sample, uint32_t now) {
+    bool completeWakeRecovery(VoltageState sample, uint32_t now) {
+        if (sample == VoltageState::Critical) return false;
         current = VoltageState::Dimmed;
         measured = sample;
         criticalBelowSince = 0;
         recoverySince = now;
+        return true;
     }
 
 private:
