@@ -105,18 +105,18 @@ def monitor_output(log):
     return re.sub(r"^\[[\d:.]+\] \[INFO\] test: Machine paused\.\s*$", "", log, flags=re.MULTILINE)
 
 
-def simulate(elf, output, web, *, sleep, fault=None):
+def simulate(elf, output, web, *, sleep, fault=None, bundle=None):
     sys.path.insert(0, str(SCRIPTS))
     import render
 
     renode = Path(os.environ.get("RENODE_EXE", ROOT / ".pio/renode-1.17.1/renode.exe"))
-    bundle = SCRIPTS.parent / "examples/project-38/sd-card.zip"
+    bundle = bundle or SCRIPTS.parent / "examples/project-38/sd-card.zip"
     folder = Path(tempfile.mkdtemp(dir=output))
     print(folder, flush=True)
     card = folder / "sd.img"
     capacity, entries = render.make_bundle_card(bundle, card)
     _, matches, _ = render.expected_frames(web, dict(render.flatten_files(entries)))
-    board = render.platform_for_render(renode, folder, card, capacity, 100, 64000000, 830)
+    board = render.platform_for_render(renode, folder, card, capacity, 100, 64000000, 10000 if fault == "slow" else 830)
     # Count delayed SD responses in a temporary simulator copy only.
     source = (SCRIPTS / "Phase1Peripherals.cs").read_text(encoding="utf8")
     probe = folder / "SdProbe.cs"
@@ -155,6 +155,16 @@ def simulate(elf, output, web, *, sleep, fault=None):
             if panel_source.count(old) != 1:
                 raise ValueError("DMA width probe incompatible with simulator")
             panel_source = panel_source.replace(old, new)
+    if fault == "dma":
+        old = "if((ccr & 2) != 0) IRQ.Set();"
+        if panel_source.count(old) != 1:
+            raise ValueError("DMA injection point missing")
+        panel_source = panel_source.replace(old, """
+            if(CompletedBatches == 100) {
+                this.Log(Antmicro.Renode.Logging.LogLevel.Warning, "DMA_INJECTED");
+                isr = 9u << 16;
+            }
+            if((ccr & 2) != 0) IRQ.Set();""")
     panel.write_text(panel_source, encoding="utf8")
     path = render.monitor_path
     symbols, events = hooks(elf)
@@ -185,7 +195,7 @@ def simulate(elf, output, web, *, sleep, fault=None):
         rtc = symbols["RtcClock::pollSeconds(unsigned long&, unsigned long&)"]
         for offset, word in enumerate((0x2200, 0x6002, 0x600A, 0x2001, 0x4770)):
             commands.append(f"sysbus WriteWord {hex(rtc + 2 * offset)} {hex(word)}")
-    commands.append('emulation RunFor "2.4"')
+    commands.append('emulation RunFor "8.0"' if fault == "slow" else 'emulation RunFor "2.4"')
     if sleep:
         # Advance the idle deadline in simulated RAM. PowerController has one uint32_t field.
         wake = next(pc for name, pc in symbols.items() if name.endswith("::wakeCount"))
@@ -218,15 +228,17 @@ def simulate(elf, output, web, *, sleep, fault=None):
             ]
         )
     else:
-        for _, pin in BUTTONS:
+        for _, pin in (BUTTONS[:2] if fault in ("remove", "absent", "burst") else BUTTONS):
             commands.extend(
                 [
                     f"sysbus.gpioPortA OnGPIO {pin} false",
-                    'emulation RunFor "0.12"',
+                    'emulation RunFor "0.045"' if fault == "slow" else 'emulation RunFor "0.12"',
                     f"sysbus.gpioPortA OnGPIO {pin} true",
-                    'emulation RunFor "0.25"',
+                    'emulation RunFor "1.2"' if fault == "slow" else 'emulation RunFor "0.25"',
                 ]
             )
+        if fault in ("remove", "absent", "burst"):
+            commands.append('emulation RunFor "1.2"')
         counters = {
             "instructions": "cpu ExecutedInstructions",
             "polls": "sysbus.spi1 Polls",
@@ -237,6 +249,25 @@ def simulate(elf, output, web, *, sleep, fault=None):
             commands.extend([f'echo "PHASE1_RESULT {field}"', command])
     if fault:
         commands.extend(['echo "PHASE1_RESULT ready"', f"sysbus ReadByte {hex(symbols['g_gameReady'])}"])
+    if fault in ("remove", "absent"):
+        def retry():
+            commands.extend(['sysbus.gpioPortA OnGPIO 11 false', 'emulation RunFor "0.08"'])
+            commands.extend(f"sysbus.gpioPortA OnGPIO {pin} true" for _, pin in BUTTONS)
+
+        if fault == "absent":
+            retry()
+            # Both SdFat initialization attempts can consume SD_INIT_TIMEOUT
+            # (2 s each), in addition to power settle, reset and fallback.
+            commands.extend(['emulation RunFor "5.5"', 'echo "PHASE1_RESULT missing"',
+                             f"sysbus ReadByte {hex(symbols['g_gameReady'])}"])
+        commands.append("sysbus.spi1 Reinsert")
+        retry()
+        commands.extend(['emulation RunFor "2.4"', 'echo "PHASE1_RESULT remounted"',
+                         f"sysbus ReadByte {hex(symbols['g_gameReady'])}",
+                         'echo "PHASE1_RESULT freshBlocks"', 'sysbus.spi1 DelayedReadBlocks',
+                         'sysbus.gpioPortA OnGPIO 10 false', 'emulation RunFor "0.12"',
+                         'sysbus.gpioPortA OnGPIO 10 true', 'emulation RunFor "0.25"',
+                         'echo "PHASE1_RESULT playing"', f"sysbus ReadByte {hex(symbols['g_gameReady'])}"])
     if fault == "stack":
         heap = next(pc for name, pc in symbols.items() if name.startswith("heap_end"))
         commands.extend(['echo "PHASE1_RESULT heap"', f"sysbus ReadDoubleWord {hex(heap)}"])
@@ -320,6 +351,7 @@ def simulate(elf, output, web, *, sleep, fault=None):
 
 def run(elf, output, web):
     actual = simulate(elf, output, web, sleep=False)
+    (output / "interaction.json").write_text(json.dumps(actual, indent=2) + "\n")
     actual["metrics"].update(simulate(elf, output, web, sleep=True))
     (output / "render.json").write_text(json.dumps(actual, indent=2) + "\n")
     compare(actual, json.loads(GOLDEN.read_text()))

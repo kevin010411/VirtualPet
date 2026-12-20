@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+import recovery_probe
 import verify
 import verify_render
 import verify_size
@@ -24,6 +25,10 @@ class Selection(unittest.TestCase):
         self.assertIn("performance", verify.select(["test/verification/render.json"]))
         self.assertIn("matrix", verify.select(["docs/c8-pair-sizes.csv"]))
         self.assertIn("sequence-audio", verify.select(["src/audio/AudioSampleTimer.h"]))
+
+    def test_shared_drivers(self):
+        for name in ("sd_build.py", "sd_sector_crc.inc", "recovery_probe.py"):
+            self.assertTrue({"drivers", "size", "performance", "tooling"} <= set(verify.select(["tools/" + name])))
 
     def test_shared_or_unknown(self):
         for path in ["include/common/AppProfile.h", "src/new_feature.cpp", "platformio.ini"]:
@@ -98,3 +103,31 @@ class Performance(unittest.TestCase):
         for trace in ("", "cpu: EVENT fault 12 14", "cpu: EVENT start 1 2"):
             with self.assertRaises(ValueError):
                 verify_render.metrics(trace)
+
+class CardRecovery(unittest.TestCase):
+    def test_reboot_without_card_reads_or_redraw_fails(self):
+        log = ("RECOVERY fatal\nResetting platform with SYSRESETREQ\n"
+               "PHASE1_RESULT remounted\nEVENT Previous 10 20\nEVENT end 30 40")
+        counters = dict(ready=0, remounted=1, freshBlocks=12, playing=1)
+
+        def check(trace):
+            return recovery_probe.check("remove", trace, counters.__getitem__, [], ".")
+
+        self.assertTrue(check(log)["playable"])
+        with self.assertRaises(ValueError):
+            check(log.split("EVENT end")[0])
+        counters["freshBlocks"] = 0
+        with self.assertRaises(ValueError):
+            check(log)
+
+    def test_slow_callback_deadline(self):
+        log = ("cpu: EVENT Previous 8000000000 1\ncpu: EVENT Next 9245000000 2\n"
+               "cpu: EVENT Confirm 10790000000 3")
+        counters = dict(ready=1, incomplete=0)
+
+        def check(trace):
+            return recovery_probe.check("slow", trace, counters.__getitem__, [1], ".")
+
+        self.assertEqual(check(log)["callback_ms"]["Confirm"], 300)
+        with self.assertRaises(ValueError):
+            check(log.replace("10790000000", "10790000001"))

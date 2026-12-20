@@ -6,9 +6,39 @@ import verify_render as render
 
 
 def inject(source, fault):
-    if fault == "stack":
+    if fault in ("remove", "absent"):
+        # Present until the middle of playback. Further data transfers
+        # receive no token. A user retry must remount on a clean boot.
+        old = "SelectedBytes++;"
+        if source.count(old) != 1:
+            raise ValueError("Unexpected SPI model")
+        # MCU reset does not insert a card. Keep it absent until the
+        # monitor explicitly reconnects the same persistent image.
+        marker = "public CardSlot CardSlot { get; }"
+        if source.count(marker) != 1:
+            raise ValueError("SPI slot hook missing")
+        source = source.replace(marker, marker + """
+        public void Reinsert()
+        {
+            CardSlot.Reinsert();
+        }""")
+        source = source.replace("private readonly SDCard card;", """private readonly SDCard card;
+        private bool reinserted, absent;
+        public void Reinsert()
+        {
+            if(!absent) throw new System.InvalidOperationException("Card was not removed");
+            card.FinishTransmission();
+            Reset();
+            reinserted = true;
+            absent = false;
+        }""")
+        return source.replace(old, old + """
+            if(!reinserted && DelayedReadBlocks >= 440) absent = true;
+            if(absent) return 0xFF;""")
+    if fault in ("stack", "slow", "dma"):
         return source
     old, new = {
+        "burst": ("return 0xFE;", "return DelayedReadBlocks >= 440 && DelayedReadBlocks <= 444 ? (byte)13 : (byte)254;"),
         "token": ("return 0xFE;", "return DelayedReadBlocks == 440 ? (byte)13 : (byte)254;"),
         "boot": ("return 0xFE;", "return DelayedReadBlocks == 1 ? (byte)13 : (byte)254;"),
         "flip": ("blockBytes--;", """blockBytes--;
@@ -28,8 +58,50 @@ def add_hooks(symbols, events):
 
 
 def check(fault, log, counter, frames, folder):
+    if fault in ("burst", "remove", "absent"):
+        if "RECOVERY fatal" not in log or counter("ready") or "RECOVERY reset" in log:
+            raise ValueError(f"Repeated failure did not reach safe screen: {folder}")
+        result = {"fault": fault, "safe": True}
+        if fault == "burst":
+            return result
+        resets = "Resetting platform with SYSRESETREQ"
+        if fault == "absent" and (counter("missing") or log.split("PHASE1_RESULT missing")[0].count(resets) != 1):
+            raise ValueError(f"Missing card did not stay in recovery: {folder}")
+        after = log.split("PHASE1_RESULT remounted")[-1]
+        if (log.count(resets) != (2 if fault == "absent" else 1) or counter("remounted") != 1
+                or counter("freshBlocks") <= 0 or counter("playing") != 1
+                or after.count("EVENT Previous ") != 1 or "EVENT end " not in after.split("EVENT Previous ")[-1]):
+            raise ValueError(f"Unable to remount after retry: {folder}")
+        return dict(result, fresh_blocks=counter("freshBlocks"), playable=True)
     if "RECOVERY fatal" in log:
         raise ValueError(f"Fatal during {fault}: {folder}")
+    if fault in ("slow", "dma"):
+        if not counter("ready") or "RECOVERY reset" in log or any(
+                log.count("cpu: EVENT " + key + " ") != 1 for key, _ in render.BUTTONS):
+            raise ValueError(f"Lost input after {fault}: {folder}")
+        if fault == "dma" and "DMA_INJECTED" not in log:
+            raise ValueError("DMA failure not injected")
+        # The panel counts every aborted CS window, including the injected
+        # transfer. Require exactly that one abort and every recovered pixel.
+        if fault == "dma":
+            golden = json.loads(render.GOLDEN.read_text())["frames"]
+            actual = [[f[k] for k in ("x", "y", "width", "height", "sha256", "screen_sha256")] for f in frames]
+            if actual != golden:
+                raise ValueError(f"Wrong pixels after DMA replay: {folder}")
+        if not frames or counter("incomplete") != int(fault == "dma"):
+            raise ValueError(f"Incomplete final draw: {folder}")
+        result = {"fault": fault, "frames": len(frames), "buttons": 3}
+        if fault == "slow":
+            import re
+            times = re.findall(r"cpu: EVENT (Previous|Next|Confirm) (\d+)", log)
+            if [key for key, _ in times] != [key for key, _ in render.BUTTONS]:
+                raise ValueError("Unexpected key order")
+            delays = {key: (int(ns) - 8_000_000_000 - i * 1_245_000_000) / 1e6
+                      for i, (key, ns) in enumerate(times)}
+            result["callback_ms"] = delays
+            if min(delays.values()) < 0 or max(delays.values()) > 300:
+                raise ValueError(f"Slow key dispatch {delays}: {folder}")
+        return result
     if fault == "stuck":
         if log.count("RECOVERY reset") != 1 or "Resetting platform" not in log:
             raise ValueError(f"No bounded SPI fault exit: {folder}")
@@ -46,7 +118,9 @@ def check(fault, log, counter, frames, folder):
 if __name__ == "__main__":
     import sys
     import tempfile
-    folder = Path(tempfile.mkdtemp(dir=render.ROOT / ".pio/verify"))
-    for case in sys.argv[1:] or ["boot", "token", "flip", "stuck", "stack"]:
+    root = render.ROOT / ".pio/verify"
+    root.mkdir(parents=True, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(dir=root))
+    for case in sys.argv[1:] or ["stack", "burst", "dma", "slow", "boot", "token", "flip", "stuck"]:
         print(render.simulate(render.ROOT / ".pio/build/project_38/firmware.elf", folder,
                               render.ROOT.parent.parent / "web", sleep=False, fault=case), flush=True)

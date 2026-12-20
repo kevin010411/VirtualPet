@@ -90,6 +90,12 @@ def select(paths):
         if path.startswith(("tools/verify", "test/verification", "docs/c8-pair")):
             plan.add("tooling")
             continue
+        if path in ("tools/sd_build.py", "tools/sd_sector_crc.inc", "tools/recovery_probe.py"):
+            plan.update(("drivers", "size", "performance", "tooling"))
+            continue
+        if path == "tools/product_sizes.py":
+            plan.update(("size", "tooling"))
+            continue
         if path.startswith(("tools/c8_build", "test/c8_build")):
             plan.update(("drivers", "size"))
             continue
