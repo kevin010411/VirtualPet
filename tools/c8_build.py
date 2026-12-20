@@ -1,5 +1,6 @@
 """Select optional library drivers before PlatformIO builds the C8 framework."""
 from pathlib import Path
+import runpy
 
 Import("env")
 
@@ -47,55 +48,6 @@ def hardware_flags(build, requested):
     return flags
 
 
-def replace_once(source, before, after):
-    if source.count(before) != 1:
-        raise ValueError("Unsupported C8 driver source, review " + before)
-    return source.replace(before, after)
-
-
-def protected_driver(build, node):
-    # Generate private translation units. Do not edit the installed framework
-    # or shared PlatformIO library cache. Fail closed on upstream changes.
-    path = Path(node.srcnode().get_abspath())
-    source = path.read_text(encoding="utf8")
-    if path.name == "spi_com.c":
-        for flag, invert in (("TXE", "!"), ("RXNE", "!"), ("BSY", "")):
-            wait = f"while ({invert}LL_SPI_IsActiveFlag_{flag}(_SPI))"
-            source = replace_once(source, wait + ";", wait + " { if (HAL_GetTick() - tickstart >= 10) petSpiFault(); }")
-        # Check the time only when the shifter is blocked. The transfer
-        # length is finite and normal sector traffic does not need 512 ticks.
-        source = replace_once(source, """      if ((SPI_TRANSFER_TIMEOUT != HAL_MAX_DELAY) &&
-          (HAL_GetTick() - tickstart >= SPI_TRANSFER_TIMEOUT)) {
-        ret = SPI_TIMEOUT;
-        break;
-      }""", "")
-        # An expired flag wait escapes before the framework can swallow the error.
-        source = 'extern void petSpiFault(void);\n' + source
-    else:
-        header = (path.parent / "SdSpiCard.h").as_posix()
-        source = replace_once(source, '#include "SdSpiCard.h"', f'#include "{header}"')
-        # SPI cards transmit the sector CRC even with command CRC checking off.
-        # Retain upstream handling for register reads and for USE_SD_CRC builds.
-        source = replace_once(source, "  // discard crc\n  spiReceive();\n  spiReceive();",
-                              Path(build.subst("$PROJECT_DIR/tools/sd_sector_crc.inc")).read_text())
-        source = replace_once(source, """    if (!readData(dst)) {
-      goto fail;
-    }""", """    if (!readData(dst)) {
-      if (!readStop() || !readStart(sector + i) || !readData(dst)) {
-        if (m_state == READ_STATE) readStop();
-        goto fail;
-      }
-      m_errorCode = savedError;
-    }""")
-        source = replace_once(source, "  if (sdState() != READ_STATE || sector != m_curSector) {",
-                              "  const uint8_t savedError = m_errorCode;\n  if (sdState() != READ_STATE || sector != m_curSector) {")
-    target = Path(build.subst("$BUILD_DIR")) / "protected" / path.name
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if not target.exists() or target.read_text(encoding="utf8") != source:
-        target.write_text(source, encoding="utf8")
-    return build.File(str(target))
-
-
 def configure(build):
     requested = set(build.GetProjectOption("custom_c8_drivers", "").replace(",", " ").split())
     unknown = requested.difference(COMPACT_FLAGS)
@@ -109,7 +61,7 @@ def configure(build):
         missing = remove.difference(flags)
         if missing:
             raise ValueError("Expected Web C8 build flags: " + ", ".join(sorted(missing)))
-        selected = [flag for flag in flags if flag not in remove]
+        selected = ["-Oz" if flag == "-Os" else flag for flag in flags if flag not in remove]
         if "adc" in requested:
             selected.append("-DC8_ARDUINO_ADC")
         build.Replace(BUILD_FLAGS=selected + extra)
@@ -119,5 +71,7 @@ def configure(build):
 
 
 configure(env)
-env.AddBuildMiddleware(protected_driver, "*spi_com.c")
-env.AddBuildMiddleware(protected_driver, "*SdSpiCard.cpp")
+# Keep the F103C8 image in one LTO partition to share cold paths across modules.
+if hasattr(env, "Append"):
+    env.Append(LINKFLAGS=["-Oz", "-flto-partition=one", "-fno-inline-functions-called-once"])
+runpy.run_path(str(Path(env.subst("$PROJECT_DIR")) / "tools/sd_build.py"), init_globals={"env": env})

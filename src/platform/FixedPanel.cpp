@@ -12,7 +12,7 @@ namespace {
 #define ROW(i) GLYPH(i),GLYPH(i+1),GLYPH(i+2),GLYPH(i+3),GLYPH(i+4),GLYPH(i+5),GLYPH(i+6),GLYPH(i+7)
 const uint8_t ascii[] = {
     ROW(32), ROW(40), ROW(48), ROW(56), ROW(64), ROW(72),
-    ROW(80), ROW(88), ROW(96), ROW(104), ROW(112), ROW(120)
+    ROW(80), ROW(88), GLYPH(96), GLYPH(123), GLYPH(124), GLYPH(125), GLYPH(126)
 };
 #undef ROW
 #undef GLYPH
@@ -164,7 +164,10 @@ size_t FixedPanel::write(uint8_t value) {
         if (value == '\n') return 1;
     }
 #if defined(ARDUINO_GENERIC_F103C8TX)
+    // Device diagnostics use capitals. Game art and text cards are SD bitmaps.
+    if (value >= 'a' && value <= 'z') value -= 'a' - 'A';
     value = (value < 32 || value > 126 ? '?' : value) - 32;
+    if (value > 64) value -= 26;
     const auto *glyphs = ascii;
 #else
     if (value >= 176) ++value; // Classic GFX CP437 compatibility.

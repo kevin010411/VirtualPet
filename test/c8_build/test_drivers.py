@@ -14,6 +14,10 @@ class Build(dict):
         self.GetProjectOption = options.get
         self.Replace = self.update
 
+    def subst(self, value):
+        assert value == "$PROJECT_DIR"
+        return str(Path(__file__).resolve().parents[2])
+
     def AddBuildMiddleware(self, middleware, pattern):
         self.excluded = pattern
 
