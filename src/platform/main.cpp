@@ -1,5 +1,6 @@
 #include "resources/AssetResources.h"
 #include "platform/BoardConfig.h"
+#include "platform/Recovery.h"
 #include "platform/ButtonInput.h"
 #include "platform/CalibratedST7735.h"
 #include "platform/McuPower.h"
@@ -343,6 +344,7 @@ void enterSleep() {
   digitalWrite(BoardConfig::SdCsPin, HIGH);
 
   while (true) {
+    Recovery::progress();
     McuPower::sleepIfIdle(
         [](uint32_t generation) { return !buttons.isHeld() && buttons.wakeGeneration() == generation; },
         lastWake);
@@ -535,6 +537,8 @@ static void revealStartupBackground() {
 }
 
 void setup() {
+  const auto recovery = Recovery::begin();
+  if (recovery == Recovery::Request::Separate) petStorage.requestSeparateStart();
 #if ENABLE_BOOT_WAKE_TIMING
   g_startupTiming = StartupTiming{};
   g_startupTiming.startedAt = millis();
@@ -592,7 +596,7 @@ void setup() {
 #if ENABLE_SD_BENCHMARK
   const uint32_t sdBeginStartedUs = micros();
 #endif
-  const bool sdStarted = SD.begin(BoardConfig::SdCsPin, SD_SCK_MHZ(BoardConfig::SdSpiMhz));
+  const bool sdStarted = recovery != Recovery::Request::Safe && Recovery::mount();
 #if ENABLE_SD_BENCHMARK
   const uint32_t sdBeginUs = micros() - sdBeginStartedUs;
 #endif
@@ -683,6 +687,7 @@ void setup() {
 }
 
 void loop() {
+  Recovery::progress();
 #if ENABLE_SD_BENCHMARK
   if (g_sdBenchmarkMode) return delay(25);
 #endif
@@ -735,8 +740,14 @@ void loop() {
       }
 #endif
     }
-  } else
-    buttons.clearFlags(); // Fatal screens discard gestures.
+  } else {
+    g_gameReady = false;
+    buttons.clearFlags();
+    Recovery::service();
+    updateBacklightAfterRender(millis());
+    __WFI();
+    return;
+  }
   if (buttons.isDebouncedHeld()) noteInteraction();
   switch (buttonEvent) {
   case CheatButtonEvent::Entered:

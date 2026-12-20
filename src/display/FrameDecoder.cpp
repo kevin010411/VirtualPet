@@ -207,7 +207,7 @@ bool showDataFrame(BundleReader &bundleReader, const AssetData::AssetFrameAddres
                    int batchLines, uint16_t expectedWidth, uint16_t expectedHeight, SPIClass *pixelSpi,
                    const DisplayRect *crop, AssetData::SectorTail *tail, bool *transferFailed) {
     if (transferFailed) *transferFailed = false;
-    // Only panel and DMA errors are replayable. Never retry an asset or SD failure.
+    // SD retries belong to the sector driver. Only replay panel/DMA failures here.
     const auto failTransfer = [&]() {
         if (transferFailed) *transferFailed = true;
         return false;

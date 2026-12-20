@@ -167,7 +167,8 @@ private:
     AssetData::BundleId bundleId_;
     AssetData::AssetFrameAddress resolvedAddress_ = {};
     AssetData::AnimationRecord resolvedAnimation_ = {};
-    uint8_t descriptors_[8 * AssetData::kFrameDescriptorBytes];
+    // Reserve SRAM for the watchdog and save recovery. This is only read-ahead.
+    uint8_t descriptors_[5 * AssetData::kFrameDescriptorBytes];
     uint32_t nextDescriptorOffset_ = 0;
     uint32_t rootCrc_ = 0;
     // Keep byte-sized state together so the address and descriptor cache

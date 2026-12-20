@@ -5,6 +5,18 @@
 #include <stm32f1xx_ll_spi.h>
 
 namespace {
+#if defined(ARDUINO_GENERIC_F103C8TX)
+// C8 device messages use printable ASCII. Game text comes from SD bitmaps.
+// Constant indices let GCC discard the unused CP437 glyphs at link time.
+#define GLYPH(i) font[5*(i)],font[5*(i)+1],font[5*(i)+2],font[5*(i)+3],font[5*(i)+4]
+#define ROW(i) GLYPH(i),GLYPH(i+1),GLYPH(i+2),GLYPH(i+3),GLYPH(i+4),GLYPH(i+5),GLYPH(i+6),GLYPH(i+7)
+const uint8_t ascii[] = {
+    ROW(32), ROW(40), ROW(48), ROW(56), ROW(64), ROW(72),
+    ROW(80), ROW(88), ROW(96), ROW(104), ROW(112), ROW(120)
+};
+#undef ROW
+#undef GLYPH
+#endif
 // STM32duino's blocking transfer has no bound inside its flag polling loops.
 // A byte at the configured panel clock takes far less than 4096 polls.
 bool waitForFlag(uint32_t mask, uint32_t expected) {
@@ -151,10 +163,16 @@ size_t FixedPanel::write(uint8_t value) {
         cursorY += 8 * scale;
         if (value == '\n') return 1;
     }
+#if defined(ARDUINO_GENERIC_F103C8TX)
+    value = (value < 32 || value > 126 ? '?' : value) - 32;
+    const auto *glyphs = ascii;
+#else
     if (value >= 176) ++value; // Classic GFX CP437 compatibility.
+    const auto *glyphs = font;
+#endif
     startWrite();
     for (int col = 0; col < 6; ++col) {
-        uint8_t bits = col < 5 ? font[5 * value + col] : 0;
+        uint8_t bits = col < 5 ? glyphs[5 * value + col] : 0;
         for (int row = 0; row < 8; ++row, bits >>= 1)
             if ((bits & 1) || ink != paper)
                 writeFillRect(cursorX + col * scale, cursorY + row * scale,
