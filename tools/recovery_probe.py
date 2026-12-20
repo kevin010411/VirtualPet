@@ -6,7 +6,7 @@ import verify_render as render
 
 
 def inject(source, fault):
-    if fault in ("remove", "absent"):
+    if fault in ("remove", "absent", "mount_tap"):
         # Present until the middle of playback. Further data transfers
         # receive no token. A user retry must remount on a clean boot.
         old = "SelectedBytes++;"
@@ -32,8 +32,9 @@ def inject(source, fault):
             reinserted = true;
             absent = false;
         }""")
-        return source.replace(old, old + """
-            if(!reinserted && DelayedReadBlocks >= 440) absent = true;
+        threshold = 0 if fault == "mount_tap" else 440
+        return source.replace(old, old + f"""
+            if(!reinserted && DelayedReadBlocks >= {threshold}) absent = true;
             if(absent) return 0xFF;""")
     if fault in ("stack", "slow", "dma"):
         return source
@@ -58,6 +59,14 @@ def add_hooks(symbols, events):
 
 
 def check(fault, log, counter, frames, folder):
+    if fault == "mount_tap":
+        before, _, after = log.partition("PHASE1_RESULT retryDeadline")
+        reset = "Resetting platform with SYSRESETREQ"
+        if (counter("polling") <= 0 or counter("ready") != 1 or counter("blocks") <= 0
+                or before.count(reset) != 1 or reset in after or "RECOVERY " in log
+                or "EVENT Confirm " in log or "EVENT end " not in after or counter("incomplete")):
+            raise ValueError(f"Tap during missing-card initialization failed: {folder}")
+        return dict(fault=fault, fresh_blocks=counter("blocks"), retry=True)
     if fault in ("burst", "remove", "absent"):
         if "RECOVERY fatal" not in log or counter("ready") or "RECOVERY reset" in log:
             raise ValueError(f"Repeated failure did not reach safe screen: {folder}")

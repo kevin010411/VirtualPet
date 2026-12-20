@@ -195,7 +195,16 @@ def simulate(elf, output, web, *, sleep, fault=None, bundle=None):
         rtc = symbols["RtcClock::pollSeconds(unsigned long&, unsigned long&)"]
         for offset, word in enumerate((0x2200, 0x6002, 0x600A, 0x2001, 0x4770)):
             commands.append(f"sysbus WriteWord {hex(rtc + 2 * offset)} {hex(word)}")
-    commands.append('emulation RunFor "8.0"' if fault == "slow" else 'emulation RunFor "2.4"')
+    if fault == "mount_tap":
+        # Start without a card. Tap during the first CMD0 poll and release
+        # well before the fallback. Insert only after the single reset.
+        commands.extend(['emulation RunFor "0.70"', 'echo "PHASE1_RESULT polling"',
+                         'sysbus.spi1 SelectedBytes', 'sysbus.gpioPortA OnGPIO 11 false',
+                         'emulation RunFor "0.045"', 'sysbus.gpioPortA OnGPIO 11 true',
+                         'emulation RunFor "0.70"', 'echo "PHASE1_RESULT retryDeadline"',
+                         'sysbus.spi1 Reinsert', 'emulation RunFor "1.8"'])
+    else:
+        commands.append('emulation RunFor "8.0"' if fault == "slow" else 'emulation RunFor "2.4"')
     if sleep:
         # Advance the idle deadline in simulated RAM. PowerController has one uint32_t field.
         wake = next(pc for name, pc in symbols.items() if name.endswith("::wakeCount"))
@@ -228,7 +237,8 @@ def simulate(elf, output, web, *, sleep, fault=None, bundle=None):
             ]
         )
     else:
-        for _, pin in (BUTTONS[:2] if fault in ("remove", "absent", "burst") else BUTTONS):
+        keys = BUTTONS[:2] if fault in ("remove", "absent", "burst") else BUTTONS
+        for _, pin in ([] if fault == "mount_tap" else keys):
             commands.extend(
                 [
                     f"sysbus.gpioPortA OnGPIO {pin} false",
@@ -256,9 +266,9 @@ def simulate(elf, output, web, *, sleep, fault=None, bundle=None):
 
         if fault == "absent":
             retry()
-            # Both SdFat initialization attempts can consume SD_INIT_TIMEOUT
-            # (2 s each), in addition to power settle, reset and fallback.
-            commands.extend(['emulation RunFor "5.5"', 'echo "PHASE1_RESULT missing"',
+            # Silent card: both attempts and panel startup must leave
+            # recovery ready for another press within this window.
+            commands.extend(['emulation RunFor "1.6"', 'echo "PHASE1_RESULT missing"',
                              f"sysbus ReadByte {hex(symbols['g_gameReady'])}"])
         commands.append("sysbus.spi1 Reinsert")
         retry()

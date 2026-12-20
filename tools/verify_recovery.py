@@ -56,7 +56,7 @@ def main():
         check("host", *PY, "tools/verify.py", "-Core", "-Drivers", "-Tooling")
 
     def probes():
-        for case in ("slow", "remove", "absent", "stack", "dma", "burst", "stuck", "flip", "token", "boot"):
+        for case in ("mount_tap", "remove", "absent", "slow", "stack", "dma", "burst", "stuck", "flip", "token", "boot"):
             check(case, *PY, "tools/recovery_probe.py", case)
 
     with ThreadPoolExecutor(max_workers=3) as pool:
@@ -65,7 +65,7 @@ def main():
         if card:
             if ready:
                 jobs = [pool.submit(check, case, *PY, "tools/recovery_probe.py", case)
-                        for case in ("slow", "remove", "absent")]
+                        for case in ("mount_tap", "remove", "absent", "slow")]
                 for job in jobs:
                     job.result()
         else:

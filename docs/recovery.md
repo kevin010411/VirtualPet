@@ -44,7 +44,7 @@ GD32 同樣以 SysTick 採樣，請配合新版匯出的 INI。玩法的按鍵�
 
 ## 十分鐘內驗收
 
-只驗收拔卡和慢卡時，執行 `../../web/backend/.venv/Scripts/python.exe -B tools/verify_recovery.py --card`。此模式共用相同時限，包含 C8 project_38、按鍵、口令、工具及 slow、remove、absent 三個 Renode 情境。
+只驗收拔卡和慢卡時，執行 `../../web/backend/.venv/Scripts/python.exe -B tools/verify_recovery.py --card`。此模式共用相同時限，包含 C8 project_38、按鍵、口令、工具及 mount_tap、remove、absent、slow 四個 Renode 情境。
 
 在韌體根目錄執行 `../../web/backend/.venv/Scripts/python.exe -B tools/verify_recovery.py`。限 Windows。計時包含建置與測試，主機測試、Renode 與編譯共用計時器，580 秒停止啟動新工作，逾時停止該次子程序樹，回傳失敗。避免與其他驗證共用同一 checkout。
 
@@ -54,10 +54,18 @@ GD32 同樣以 SysTick 採樣，請配合新版匯出的 INI。玩法的按鍵�
 
 這組快速驗收不涵蓋完整 Matrix、24 小時燒機、實體斷電、真實 WWDG 和 RTC。故障模擬與實機驗證分開記錄。性能門檻沿用 test/verification/render.json，修改後若退步，需保留原始數據。
 
+## 缺卡時按確認
+
+缺卡開機時，CMD0 持續收到 0xFF 的等待上限為每次約 250 ms。首次掛載失敗後等 100 ms，再以 8 MHz 設定重試。卡片若已有回應，保留 SdFat 原有 2 秒初始化期限。兩次掛載都失敗時才執行等待期間記下的確認短按，成功則不把這次短按帶進遊戲。開機時已按住的按鍵與多鍵組合不會排入重試。
+
+固定接線的 C8 精簡建置只使用預設 SPI1、SPI2 腳位，選用 custom_c8_drivers 時保留框架的完整腳位對應。功能配對的 Size 和 Matrix 驗收預留至少 256 bytes 供維護使用。這個門檻不改變晶片容量或匯出功能。
+
 ## 個別量測
+
+- `tools/recovery_probe.py mount_tap` 從缺卡開機，於 700 ms 確認已有 SD 流量後短按 45 ms。在 1.445 秒前須恰好重啟一次，之後插卡，檢查新讀取、遊戲就緒、繪圖完成且無誤觸。
 
 - `tools/stack_capture.py` 使用 `-Size` 產生的 capture_game+story_editor ELF 與臨時 Web 捕捉專案。需先確認同一份原始碼的 `-Size` 成功。這只量到固定操作的堆疊下界。
 - `tools/recovery_probe.py slow` 保留 10 ms 磁區延遲與 45 ms 短按。等待資料 token 跨過兩個毫秒刻度後會在輪詢間等待中斷，原先的 SD 逾時仍生效。三鍵各須按順序觸發一次，固定場景從按下至回呼的上限為 300 ms，並檢查沒有未完成的 DMA 視窗。這個門檻不包含回呼後整幅畫面的完成時間。
-- `tools/recovery_probe.py remove` 在資料傳輸中讓卡片停止回應，檢查救援畫面、確認重啟與重新掛載。卡片維持離線，直到測試在按確認前明確插回同一張卡。重啟後必須讀到新區塊、回到遊戲並回應方向鍵及完成繪圖。`absent` 先在缺卡時重試一次，等 5.5 秒讓兩次各 2 秒的初始化逾時及開機流程結束，確認沒有自動重啟，再插回並重試。測試不能證明真實熱插拔或寫入中斷後的 FAT 狀態。
+- `tools/recovery_probe.py remove` 在資料傳輸中讓卡片停止回應，檢查救援畫面、確認重啟與重新掛載。卡片維持離線，直到測試在按確認前明確插回同一張卡。重啟後必須讀到新區塊、回到遊戲並回應方向鍵及完成繪圖。`absent` 先在缺卡時重試一次，在首次重試後放開按鍵 1.6 秒，確認沒有自動重啟，再插回並重試。測試不能證明真實熱插拔或寫入中斷後的 FAT 狀態。
 - `tools/verify.py -Performance` 的 `interaction.json` 只記錄互動場景，完整比較另含休眠喚醒。原始門檻在 `test/verification/render.json`。
 - `GameStartup.cpp` 的 `resumeLinkedEvent` 每次處理一個已保存的選項、開機步驟或換日事件。`Game::synchronizeTime` 保留分段結算。休眠前才查卡片忙碌狀態，查完再次檢查按鍵。
