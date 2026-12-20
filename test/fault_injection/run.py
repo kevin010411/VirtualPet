@@ -7,7 +7,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / ".pio" / "fault_injection"
 STORAGE = [
-    "-Itest/pet_storage_sd_instance", "test/fault_injection/storage.cpp",
+    "-DSTORAGE_VOLTAGE_TEST", "-Itest/pet_storage_sd_instance", "test/fault_injection/storage.cpp",
     "src/pet/Pet.cpp", "src/pet/PetStorage.cpp", "src/common/Crc32.cpp",
 ]
 CASES = {

@@ -1,5 +1,9 @@
 #include "pet/PetStorage.h"
 #include "common/Crc32.h"
+#if defined(ARDUINO) || defined(STORAGE_VOLTAGE_TEST)
+#include "platform/McuPower.h"
+#include "platform/VoltageMonitor.h"
+#endif
 
 #include <stddef.h>
 #include <stdint.h>
@@ -155,6 +159,10 @@ bool writeStateSlot(SdFat *sd, const char *path, PersistedPetState &state, bool 
     const size_t written = f.write(bytes, sizeof(state));
     bool committed = false;
     if (written == sizeof(state) && f.sync() && f.seekSet(0)) {
+#if defined(ARDUINO) || defined(STORAGE_VOLTAGE_TEST)
+        // Leave the synchronized candidate invalid. No marker or directory cleanup.
+        if (McuPower::sampleVoltage() == VoltageState::Critical) { f.close(); return false; }
+#endif
         state.magic = Pet::kPetStateMagic;
         committed = f.write(bytes, sizeof(state.magic)) == sizeof(state.magic) && f.sync();
         if (!committed && f.seekSet(0)) {
@@ -184,6 +192,10 @@ bool PetStorage::save(const Pet &pet) {
     state.sequence = nextSequence;
     state.crc32 = Integrity::crc32(reinterpret_cast<const uint8_t *>(&state), currentFormat.crcOffset);
 
+#if defined(ARDUINO) || defined(STORAGE_VOLTAGE_TEST)
+    // Boot and long renders may precede the next periodic voltage sample.
+    if (McuPower::sampleVoltage() == VoltageState::Critical) return false;
+#endif
     bool opened = false;
     if (!writeStateSlot(sd, paths[target], state, opened)) {
         // Never try another write in the same transaction. After a failed open
@@ -241,6 +253,7 @@ PetStorage::LoadResult PetStorage::restore(Pet &pet, uint32_t schemaFingerprint)
     }
     target = backup != none ? backup : empty;
     if (backup != none) spare = empty;
+    exhausted = !unreadable && (target == none || (active == none && spare == none));
     preview = active != none && (unreadable || target == none);
     if (unreadable || target == none) return LoadResult::Failed;
     if (active == none && damaged && !separate) {

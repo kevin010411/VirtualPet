@@ -16,6 +16,7 @@ public:
     char lastSaveSlot() const;
     uint32_t lastSaveSequence() const;
 
+    bool full() const { return exhausted; }
     bool hasReadOnlyPreview() const { return preview; }
     bool canStartSeparately() const { return canStart; }
     void requestSeparateStart() { freshRequested = true; }
@@ -29,6 +30,7 @@ private:
     bool locked = false;
     bool freshRequested = false;
     bool canStart = false;
+    bool exhausted = false;
     bool preview = false;
     char attemptedSaveSlot = 'A';
     uint32_t attemptedSaveSequence = 0;

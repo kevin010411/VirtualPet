@@ -4,6 +4,13 @@
 #include <cstdio>
 #include <cstring>
 
+#include "platform/VoltageMonitor.h"
+#include "platform/McuPower.h"
+static int failSample = 0;
+VoltageState McuPower::sampleVoltage() {
+    return failSample && --failSample == 0 ? VoltageState::Critical : VoltageState::Normal;
+}
+
 using Result = PetStorage::LoadResult;
 using Bytes = std::vector<uint8_t>;
 constexpr const char *A = "/state_a.bin", *B = "/state_b.bin";
@@ -43,6 +50,30 @@ int main()
 {
     const Bytes old = snapshot(36, 1), latest = snapshot(37, 2), next = snapshot(38, 3);
     const size_t covered = offsetof(PersistedPetState, crc32) + sizeof(uint32_t);
+    {
+        SdFat sd;
+        seed(sd, A, latest);
+        for (auto p : {B, "/state_c.bin", "/state_d.bin"}) seed(sd, p, Bytes(16));
+        Pet pet;
+        PetStorage storage(&sd);
+        assert(storage.restore(pet, schema) == Result::Failed && storage.full());
+        assert(storage.hasReadOnlyPreview() && pet.stageDays() == 37 && !storage.save(pet));
+    }
+    for (int phase : {1, 2}) {
+        SdFat sd;
+        seed(sd, A, old);
+        seed(sd, B, latest);
+        Pet pet, reboot;
+        PetStorage writer(&sd);
+        assert(writer.load(pet, schema));
+        pet.setStageDays(38);
+        failSample = phase;
+        assert(!writer.save(pet) && !failSample);
+        assert(PetStorage(&sd).load(reboot, schema) && reboot.stageDays() == 37);
+        assert(writer.save(pet) && writer.lastSaveSlot() == 'A');
+        assert(PetStorage(&sd).load(reboot, schema) && reboot.stageDays() == 38);
+    }
+    puts("[PASS] low voltage before open and before marker, then retry same slot");
     for (bool swap : {false, true}) {
         SdFat sd;
         auto foreign = latest;
