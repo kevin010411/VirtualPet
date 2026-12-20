@@ -105,7 +105,7 @@ def monitor_output(log):
     return re.sub(r"^\[[\d:.]+\] \[INFO\] test: Machine paused\.\s*$", "", log, flags=re.MULTILINE)
 
 
-def simulate(elf, output, web, *, sleep):
+def simulate(elf, output, web, *, sleep, fault=None):
     sys.path.insert(0, str(SCRIPTS))
     import render
 
@@ -128,6 +128,9 @@ def simulate(elf, output, web, *, sleep):
         if source.count(old) != 1:
             raise ValueError("SD probe incompatible with simulator")
         source = source.replace(old, new)
+    if fault:
+        from recovery_probe import inject
+        source = inject(source, fault)
     probe.write_text(source, encoding="utf8")
     # Capture small DMA windows (including button icons) as well as animation frames.
     panel = folder / "TimedDmaProbe.cs"
@@ -155,6 +158,9 @@ def simulate(elf, output, web, *, sleep):
     panel.write_text(panel_source, encoding="utf8")
     path = render.monitor_path
     symbols, events = hooks(elf)
+    if fault:
+        from recovery_probe import add_hooks
+        add_hooks(symbols, events)
     commands = [
         'mach create "test"',
         f"include {path(probe)}",
@@ -165,6 +171,13 @@ def simulate(elf, output, web, *, sleep):
         "cpu PerformanceInMips 72",
         *events,
     ]
+    if fault == "stack":
+        # Sparse high-water sample, not a proof of maximum stack usage.
+        floor = symbols["_end"] + symbols["_Min_Heap_Size"]
+        top = symbols["_estack"]
+        markers = list(range(top - 128, floor, -128))
+        for address in markers:
+            commands.append(f"sysbus WriteDoubleWord {hex(address)} 0x51acbeef")
     commands.extend(f"sysbus.gpioPortA OnGPIO {pin} true" for _, pin in BUTTONS)
     if sleep:
         # Renode lacks the board RTC. Stub only in this second VM, leaving the ELF intact.
@@ -222,6 +235,13 @@ def simulate(elf, output, web, *, sleep):
         }
         for field, command in counters.items():
             commands.extend([f'echo "PHASE1_RESULT {field}"', command])
+    if fault:
+        commands.extend(['echo "PHASE1_RESULT ready"', f"sysbus ReadByte {hex(symbols['g_gameReady'])}"])
+    if fault == "stack":
+        heap = next(pc for name, pc in symbols.items() if name.startswith("heap_end"))
+        commands.extend(['echo "PHASE1_RESULT heap"', f"sysbus ReadDoubleWord {hex(heap)}"])
+        for i, address in enumerate(markers):
+            commands.extend([f'echo "PHASE1_RESULT mark{i}"', f"sysbus ReadDoubleWord {hex(address)}"])
     script = folder / "run.resc"
     script.write_text("\n".join(commands + ['echo "DONE"', ""]), encoding="utf8")
     config = folder / "config"
@@ -266,6 +286,18 @@ def simulate(elf, output, web, *, sleep):
         report["sleep_instructions"] = counter("idleEnd") - counter("idleStart")
         return report
 
+    if fault == "stack":
+        # Renderer allocates its DMA buffers on the heap. Do not classify
+        # their writes as stack growth.
+        floor = max(floor, counter("heap"))
+        changed = [top - address for i, address in enumerate(markers)
+                   if address >= floor and counter(f"mark{i}") != 0x51acbeef]
+        if not changed or max(changed) + 1024 >= top - floor or counter("ready") != 1:
+            raise ValueError(f"Stack guard or startup failure: {folder}")
+        return {"sampled_depth": max(changed), "available": top - floor}
+    if fault:
+        from recovery_probe import check
+        return check(fault, log, counter, render.capture_report(folder, matches), folder)
     report = metrics(log)
     report.update({key: counter(key) for key in counters})
     captures = render.capture_report(folder, matches)
