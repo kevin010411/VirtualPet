@@ -4,15 +4,15 @@
 
 從韌體 repo 根目錄操作。安裝 PlatformIO Core 6.2.0，確認 `pio` 在 PATH 上。
 首次建置需要下載平台、工具鏈及函式庫。
-[`platformio.ini`](../platformio.ini) 固定基準的平台、編譯工具鏈和函式庫版本，
-並沿用已簽入的 `project_59` 功能及容量組合。
+[`platformio.ini`](../platformio.ini) 指定平台和函式庫需求，部分版本可浮動，
+並沿用已簽入的 `project_38` 功能及容量組合。
 
 ```powershell
 pio --version
 pio run
 ```
 
-成功後可在 `.pio/build/project_59/` 找到 `firmware.elf` 與 `firmware.bin`。
+成功後可在 `.pio/build/project_38/` 找到 `firmware.elf` 與 `firmware.bin`。
 此組態供 checkout 建置和比較使用。交付裝置時使用下方的 Web 專案產物。
 
 ## 匯出與建置 Web 專案

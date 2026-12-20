@@ -28,3 +28,5 @@ duplicating that validation in firmware.
 
 Firmware handles actual SD read/write and hardware execution failures. This
 documentation change does not authorize removing existing validation code.
+
+For C8 SPI, watchdog, safe mode or persistence changes see [recovery and bounded acceptance](docs/recovery.md). Preserve all four state files when copying cards. Use the actual exported profile for capacity decisions.
