@@ -48,6 +48,25 @@ def hardware_flags(build, requested):
     return flags
 
 
+def fixed_pinmap(build, node):
+    # The compact board uses SPI1 on PA5/6/7 and SPI2 on PB13/14/15.
+    # Its GPIO, ADC and timer drivers do not remap any peripherals.
+    path = Path(node.srcnode().get_abspath())
+    source = path.read_text(encoding="utf8")
+    call = "pin_SetAFPin(gpio, pin, afnum);"
+    if source.count(call) != 2:
+        raise ValueError("Review STM32F1 pinmap before specializing fixed C8 wiring")
+    source = source.replace(call, """if (afnum == AFIO_SPI1_DISABLE)
+          pin_SetAFPin(gpio, pin, AFIO_SPI1_DISABLE);
+        else
+          pin_SetAFPin(gpio, pin, AFIO_NONE);""")
+    target = Path(build.subst("$BUILD_DIR")) / "protected" / path.name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.exists() or target.read_text(encoding="utf8") != source:
+        target.write_text(source, encoding="utf8")
+    return build.File(str(target))
+
+
 def configure(build):
     requested = set(build.GetProjectOption("custom_c8_drivers", "").replace(",", " ").split())
     unknown = requested.difference(COMPACT_FLAGS)
@@ -65,6 +84,9 @@ def configure(build):
         if "adc" in requested:
             selected.append("-DC8_ARDUINO_ADC")
         build.Replace(BUILD_FLAGS=selected + extra)
+
+    if not requested and "-DC8_FIXED_PANEL" in build["BUILD_FLAGS"]:
+        build.AddBuildMiddleware(fixed_pinmap, "*pinmap.c")
 
     # This unrelated controller unconditionally references Serial.
     build.AddBuildMiddleware(lambda node: None, "*Adafruit_ST7796S.cpp")

@@ -56,6 +56,14 @@ class Capacity(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify_size.budget(flash, static, reserved, refs)
 
+    def test_pair_maintenance_margin(self):
+        refs = [dict(feature_a="capture_game", feature_b="story_editor",
+                     flash_bytes=64920, static_ram_bytes=10712)]
+        verify_size.budget(65280, 10664, 1536, refs)
+        for size in (65281, 65520):
+            with self.assertRaisesRegex(ValueError, "bytes free"):
+                verify_size.budget(size, 10664, 1536, refs)
+
     def test_inventory(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "pairs.csv"

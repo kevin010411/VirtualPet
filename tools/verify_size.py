@@ -17,6 +17,9 @@ from profile_size_report import (
 
 ROOT = repo_root()
 RAM = 20 * 1024
+# Leave a small maintenance margin on shipped feature pairs. A raw
+# measurement without release references still reports the physical limit.
+PAIR_HEADROOM = 256
 BASE = ROOT / "docs/c8-pair-sizes.csv"
 CORE = ROOT / "test/verification/core.ini.example"
 
@@ -50,6 +53,8 @@ def budget(flash, static, reserved, references):
     if static <= 0 or reserved <= 0 or static + reserved > RAM:
         raise ValueError(f"RAM {static} + linker reservation {reserved} exceeds {RAM} or missing")
     for row in references:
+        if "feature_a" in row and STM32_FLASH_BYTES - flash < PAIR_HEADROOM:
+            raise ValueError(f"C8 pair has only {STM32_FLASH_BYTES - flash} bytes free, need {PAIR_HEADROOM}: {row}")
         if flash * 100 > int(row["flash_bytes"]) * 108:
             raise ValueError(f"Flash {flash} exceeds 8% growth vs {row}")
         if static > int(row["static_ram_bytes"]):

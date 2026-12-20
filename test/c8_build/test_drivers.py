@@ -11,6 +11,7 @@ class Build(dict):
             "-DPIO_FRAMEWORK_ARDUINO_SERIAL_DISABLED", "-DNO_GLOBAL_SERIAL",
             "-DENABLE_ARDUINO_SERIAL=0", "-DENABLE_SHOP=1", "-DAPP_MAX_ACTIONS=8",
         ])
+        self.middleware = []
         self.GetProjectOption = options.get
         self.Replace = self.update
 
@@ -19,7 +20,7 @@ class Build(dict):
         return str(Path(__file__).resolve().parents[2])
 
     def AddBuildMiddleware(self, middleware, pattern):
-        self.excluded = pattern
+        self.middleware.append(pattern)
 
 
 def resolve(**options):
@@ -45,6 +46,13 @@ class C8Drivers(unittest.TestCase):
                      "-DC8_BUTTON_CONFIRM=PB11", "-DC8_NEXT_LINE=1", "-DENABLE_SHOP=1",
                      "-DAPP_MAX_ACTIONS=8"):
             self.assertIn(flag, flags)
+
+    def test_fixed_wiring_only_for_compact_drivers(self):
+        for drivers in ("", "buttons", "timer", "serial", "adc"):
+            build = Build(custom_c8_drivers=drivers)
+            runpy.run_path(str(Path(__file__).resolve().parents[2] / "tools/c8_build.py"),
+                           init_globals={"env": build, "Import": lambda _: None})
+            self.assertEqual("*pinmap.c" in build.middleware, not drivers)
 
     def test_framework_options(self):
         flags = resolve(custom_c8_drivers="buttons, timer, serial, adc")
