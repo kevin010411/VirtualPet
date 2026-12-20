@@ -16,10 +16,20 @@ public:
     char lastSaveSlot() const;
     uint32_t lastSaveSequence() const;
 
+    bool hasReadOnlyPreview() const { return preview; }
+    bool canStartSeparately() const { return canStart; }
+    void requestSeparateStart() { freshRequested = true; }
+
 private:
     SdFat *sd;
     uint32_t nextSequence = 1;
-    bool writeSlotA = true;
+    uint8_t active = 0xff;
+    uint8_t target = 0;
+    uint8_t spare = 1;
+    bool locked = false;
+    bool freshRequested = false;
+    bool canStart = false;
+    bool preview = false;
     char attemptedSaveSlot = 'A';
     uint32_t attemptedSaveSequence = 0;
 };

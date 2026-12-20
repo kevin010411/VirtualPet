@@ -30,7 +30,7 @@ public:
         return saveNow();
     }
     PetSaveResult saveLifeState() { return saveSnapshot(true); }
-    void resetTransientState() { saveCounter = 0; batching = batchDirty = retryOnRecovery = warned = false; }
+    void resetTransientState() { saveCounter = 0; batching = batchDirty = retryOnRecovery = false; warned = 0; }
     const char *takeWriteWarning(PetSaveResult result);
 #if ENABLE_EVENT_LINKS
     void setStartupStep(bool active) { startupStep = active; }
@@ -58,7 +58,7 @@ private:
     bool batching = false;
     bool batchDirty = false;
     bool retryOnRecovery = false;
-    bool warned = false;
+    uint8_t warned = 0;
 #if ENABLE_EVENT_LINKS
     bool startupStep = false;
 #endif

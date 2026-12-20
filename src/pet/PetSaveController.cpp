@@ -80,9 +80,10 @@ PetSaveResult PetSaveController::saveSnapshot(bool immediate) {
 }
 
 const char *PetSaveController::takeWriteWarning(PetSaveResult result) {
-    if (result != PetSaveResult::Failed || warned) return nullptr;
-    warned = true;
-    return petStorage.lastSaveSlot() == 'A' ? "NOT SAVED A" : "NOT SAVED B";
+    if (result != PetSaveResult::Failed) return nullptr;
+    if (warned) { --warned; return nullptr; }
+    warned = 2;
+    return "NOT SAVED - CHECK SD";
 }
 
 PetSaveResult PetSaveController::saveDailyProgress(bool forceSave) {

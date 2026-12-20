@@ -53,8 +53,15 @@ int main()
         sd.seedReadOnly("/state_a.bin", {0x01, 0x02, 0x03});
         PetStorage storage(&sd);
         Pet ignored;
-        assert(!storage.load(ignored, pet.persistentState().schemaFingerprint));
-        assert(storage.save(pet));
+        const auto fingerprint = pet.persistentState().schemaFingerprint;
+        assert(!storage.load(ignored, fingerprint));
+        assert(!storage.save(pet) && storage.canStartSeparately());
+        storage.requestSeparateStart();
+        assert(storage.restore(ignored, fingerprint) == PetStorage::LoadResult::Missing);
+        assert(storage.save(pet) && storage.lastSaveSlot() == 'B');
+        assert(storage.save(pet) && storage.lastSaveSlot() == 'C');
+        assert(sd.open("/state_a.bin", FILE_READ).fileSize() == 3);
+        assert(PetStorage(&sd).load(ignored, fingerprint));
     }
     {
         SdFat sd;

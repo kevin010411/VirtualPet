@@ -18,8 +18,8 @@ PetSession::PetSession(Pet &pet, PetSaveController &saves, PetStorage &storage,
 
 bool PetSession::prepare(RuntimeContract &config, PetBehaviorRuntime &runtime) {
     SdFat *sd = resources.sdCard();
-    // Runtime preparation failure is terminal until reboot. Pet-state failure
-    // remains retryable, as in the existing two-stage startup flow.
+    // Pet-state preparation is retryable in isolation. The device retries
+    // through a controlled reboot so no old file handles survive remount.
     if (preparationState != State::NotPrepared && preparationState != State::Ready &&
         preparationState != State::PetStateFailed)
         return false;

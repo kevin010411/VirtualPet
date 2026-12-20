@@ -43,6 +43,26 @@ int main()
 {
     const Bytes old = snapshot(36, 1), latest = snapshot(37, 2), next = snapshot(38, 3);
     const size_t covered = offsetof(PersistedPetState, crc32) + sizeof(uint32_t);
+    for (bool swap : {false, true}) {
+        SdFat sd;
+        auto foreign = latest;
+        foreign[offsetof(PersistedPetState, schemaFingerprint)] ^= 1;
+        sequence(foreign, 2);
+        seed(sd, swap ? B : A, old);
+        seed(sd, swap ? A : B, foreign);
+        Pet pet;
+        PetStorage storage(&sd);
+        assert(storage.load(pet, schema) && pet.stageDays() == 36);
+        pet.setStageDays(77);
+        assert(storage.save(pet) && storage.lastSaveSlot() == 'C');
+        assert(PetStorage(&sd).load(pet, schema ^ 1) && pet.stageDays() == 37);
+        assert(PetStorage(&sd).load(pet, schema) && pet.stageDays() == 77);
+        sd.failReads("/state_c.bin", 2);
+        assert(storage.restore(pet, schema) == Result::Failed);
+        assert(storage.hasReadOnlyPreview() && pet.stageDays() == 36);
+        assert(!storage.save(pet) && !storage.canStartSeparately());
+    }
+    puts("[PASS] foreign newest in either slot, reserve commit, read-only fallback");
     int failures = 0, unsafe = 0;
     size_t firstBad = covered, lastBad = 0;
     // Abrupt power loss cannot run the failed-write cleanup. Test both an empty
@@ -186,6 +206,26 @@ int main()
             assert(sd.exists(A) && sd.exists(B));
         }
     puts("[PASS] 9 paired read failure combinations");
+    // Seeded corruption and real two-phase write interruption at varying offsets.
+    uint32_t rng = 0x53445341;
+    for (int i = 0; i < 1000; ++i) {
+        rng = rng * 1664525u + 1013904223u;
+        SdFat sd;
+        auto bad = latest;
+        bad[(rng >> 8) % covered] ^= 1u << (rng & 7);
+        seed(sd, A, old);
+        seed(sd, B, bad);
+        Pet pet;
+        PetStorage writer(&sd);
+        assert(writer.load(pet, schema) && pet.stageDays() == 36);
+        pet.setStageDays(38);
+        const size_t cut = rng % (total + 1);
+        sd.cutAfter(int(cut));
+        try { writer.save(pet); assert(false); } catch (const PowerCut &) {}
+        assert(PetStorage(&sd).load(pet, schema));
+        assert(pet.stageDays() == (cut == total ? 38u : 36u));
+    }
+    puts("[PASS] 1000 seeded corruptions plus 1000 writer interruptions");
     {
         SdFat sd;
         seed(sd, A, old);

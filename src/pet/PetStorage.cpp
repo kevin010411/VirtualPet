@@ -6,8 +6,9 @@
 #include <string.h>
 
 namespace {
-constexpr const char *kStateSlotAPath = "/state_a.bin";
-constexpr const char *kStateSlotBPath = "/state_b.bin";
+// C/D are reserve slots. Never recycle a different schema or an unknown file.
+constexpr const char *paths[] = {"/state_a.bin", "/state_b.bin", "/state_c.bin", "/state_d.bin"};
+constexpr uint8_t none = 0xff;
 constexpr size_t kLegacyStateSize = ENABLE_SHOP ? 304 : 136;
 #if ENABLE_COLLECTION_GAME_EVENTS
 constexpr size_t kLegacyCrcOffset = offsetof(PersistedPetState, collectionProgressFingerprint);
@@ -130,7 +131,7 @@ bool clearReadOnly(SdFat *sd, const char *path) {
 }
 #endif
 
-bool writeStateSlot(SdFat *sd, const char *path, PersistedPetState &state) {
+bool writeStateSlot(SdFat *sd, const char *path, PersistedPetState &state, bool &opened) {
     SdBaseFile f;
     if (!f.open(sd, path, O_WRONLY | O_CREAT)) {
 #if ENABLE_READ_ONLY_SAVE_RECOVERY
@@ -140,6 +141,7 @@ bool writeStateSlot(SdFat *sd, const char *path, PersistedPetState &state) {
 #endif
     }
 
+    opened = true;
     // Reuse the inactive slot's allocated clusters. Only an oversized file
     // needs truncation for the exact-size check on the next load.
     if (f.fileSize() > sizeof(state)) {
@@ -172,7 +174,8 @@ bool writeStateSlot(SdFat *sd, const char *path, PersistedPetState &state) {
 PetStorage::PetStorage(SdFat *ref_sd) : sd(ref_sd) {}
 
 bool PetStorage::save(const Pet &pet) {
-    attemptedSaveSlot = writeSlotA ? 'A' : 'B';
+    if (locked || target == none) return false;
+    attemptedSaveSlot = 'A' + target;
     attemptedSaveSequence = nextSequence;
 
     if (sd == nullptr) return false;
@@ -181,11 +184,22 @@ bool PetStorage::save(const Pet &pet) {
     state.sequence = nextSequence;
     state.crc32 = Integrity::crc32(reinterpret_cast<const uint8_t *>(&state), currentFormat.crcOffset);
 
-    const char *path = writeSlotA ? kStateSlotAPath : kStateSlotBPath;
-    if (!writeStateSlot(sd, path, state)) return false;
+    bool opened = false;
+    if (!writeStateSlot(sd, paths[target], state, opened)) {
+        // Never try another write in the same transaction. After a failed open
+        // the next explicit save may use a verified-empty spare.
+        if (!opened && active != none && spare != none) {
+            target = spare;
+            spare = none;
+        }
+        return false;
+    }
 
     ++nextSequence;
-    writeSlotA = !writeSlotA;
+    const uint8_t previous = active;
+    active = target;
+    target = previous == none ? spare : previous;
+    if (target == spare) spare = none;
     return true;
 }
 
@@ -195,23 +209,46 @@ uint32_t PetStorage::lastSaveSequence() const { return attemptedSaveSequence; }
 
 PetStorage::LoadResult PetStorage::restore(Pet &pet, uint32_t schemaFingerprint) {
     if (!sd) return LoadResult::Failed;
-    PersistedPetState stateA = {}, stateB = {};
-    const Slot a = readStateSlot(sd, kStateSlotAPath, stateA);
-    const Slot b = readStateSlot(sd, kStateSlotBPath, stateB);
-    // An unreadable slot might be the newest. Never roll back and overwrite it.
-    if (a == Slot::IoError || b == Slot::IoError) return LoadResult::Failed;
-    if (a != Slot::Valid && b != Slot::Valid) {
-        if (a == Slot::Corrupt || b == Slot::Corrupt) return LoadResult::Failed;
-        nextSequence = 1;
-        writeSlotA = a == Slot::Missing || b != Slot::Missing;
-        return a == Slot::Missing && b == Slot::Missing ? LoadResult::Missing : LoadResult::Incompatible;
+    const bool separate = freshRequested;
+    freshRequested = preview = canStart = false;
+    locked = true;
+    active = target = spare = none;
+    nextSequence = 1;
+    bool unreadable = false, damaged = false, foreign = false;
+    uint8_t empty = none, backup = none;
+    PersistedPetState candidate;
+    for (uint8_t i = 0; i < 4; ++i) {
+        const Slot status = readStateSlot(sd, paths[i], candidate);
+        if (status == Slot::IoError) { unreadable = true; continue; }
+        if (status == Slot::Corrupt) { damaged = true; continue; }
+        if (status == Slot::Missing) {
+            if (empty == none) empty = i;
+            else if (spare == none) spare = i;
+            continue;
+        }
+        if (status != Slot::Valid || candidate.schemaFingerprint != schemaFingerprint) {
+            foreign = true;
+            continue;
+        }
+        if (active != none && !isSequenceNewer(candidate.sequence, nextSequence - 1)) {
+            backup = i;
+            continue;
+        }
+        if (!pet.restoreState(candidate)) { damaged = true; continue; }
+        backup = active;
+        active = i;
+        nextSequence = candidate.sequence + 1;
     }
-
-    const bool useA = b != Slot::Valid || (a == Slot::Valid && isSequenceNewer(stateA.sequence, stateB.sequence));
-    const auto &selected = useA ? stateA : stateB;
-    // Even a new project writes the inactive slot first. Loading never deletes files.
-    nextSequence = selected.sequence + 1;
-    writeSlotA = !useA;
-    if (selected.schemaFingerprint != schemaFingerprint) return LoadResult::Incompatible;
-    return pet.restoreState(selected) ? LoadResult::Restored : LoadResult::Failed;
+    target = backup != none ? backup : empty;
+    if (backup != none) spare = empty;
+    preview = active != none && (unreadable || target == none);
+    if (unreadable || target == none) return LoadResult::Failed;
+    if (active == none && damaged && !separate) {
+        canStart = spare != none;
+        return LoadResult::Failed;
+    }
+    if (active == none && spare == none) return LoadResult::Failed;
+    locked = false;
+    if (active != none) return LoadResult::Restored;
+    return foreign ? LoadResult::Incompatible : LoadResult::Missing;
 }
