@@ -242,6 +242,11 @@ private:
     void redrawForeground(RedrawMode mode);
     void renderActiveFrame(unsigned long now, bool wake, void (*clearPanel)() = nullptr);
     bool updateExclusiveForeground();
+#if HAS_MINIGAMES
+    bool updateMinigame(bool confirmPending);
+#else
+    static constexpr bool updateMinigame(bool) { return false; }
+#endif
     bool foregroundHoldsPetClock() const;
 #if ENABLE_PROJECT_MENUS || ENABLE_SHOP || ENABLE_COLLECTION_CATALOG
     void prepareStaticForeground();
@@ -275,7 +280,10 @@ private:
     void enterCommand();
     bool finishStartup();
 #if ENABLE_EVENT_LINKS
+    bool resumeLinkedEvent();
     void runStartupStep(uint8_t action, bool first);
+#else
+    static constexpr bool resumeLinkedEvent() { return false; }
 #endif
 #if ENABLE_APPEARANCE_SELECTION
     void confirmStartupSpecies();

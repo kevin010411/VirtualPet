@@ -19,9 +19,6 @@ Game::Game(Pet &petRef, PetStorage &petStorageRef, Renderer &rendererRef,
       petSession(pet, petSaves, petStorageRef, resources, appearanceLoader, *this) {}
 
 void Game::loop_game(bool confirmPending) {
-#if !HAS_MINIGAMES
-    (void)confirmPending;
-#endif
     if (!initialized) return;
 
 #if PLAY_BACKGROUND_MUSIC
@@ -46,29 +43,7 @@ void Game::loop_game(bool confirmPending) {
     }
     if (flow.is(AppStage::Command) && continuePendingAction()) return;
     if (updateExclusiveForeground()) return;
-#if ENABLE_EVENT_LINKS
-    if (runtime.statEvents.linkCount && flow.is(AppStage::Command) && !isRoundComplete()
-        && !animations.hasFinitePlayback() && !playingCommittedEvolution) {
-        if (pet.progress().options) {
-            if (!showOption()) enterRuntimeFatal();
-            return;
-        }
-        if (pet.startupActionStarted() && pet.startupCursor() < runtime.statEvents.startupFollowing &&
-            !pet.progress().dayDue) {
-            uint8_t action;
-            if (!readStartupAction(resources.sdCard(), runtime.statEvents, pet.startupCursor(), action))
-                enterRuntimeFatal();
-            else
-                runStartupStep(action, false);
-            return;
-        }
-        if (pet.progress().dayDue || !pet.progress().entered) {
-            if (!(pet.progress().dayDue ? petBehaviorRuntime.advancePetDay() :
-                  settleStatMutation({pet.statSnapshot(), kEnterPhase, false}))) enterRuntimeFatal();
-            return;
-        }
-    }
-#endif
+    if (resumeLinkedEvent()) return;
 
     if (cheatEvolutionPending && !animations.isBusy() && flow.is(AppStage::Command)) {
         cheatEvolutionPending = false;
@@ -82,59 +57,7 @@ void Game::loop_game(bool confirmPending) {
         if (!initialized) return;
     }
 
-#if HAS_MINIGAMES
-    if (flow.isMinigame()) {
-        const uint32_t previousDays = pet.stageDays();
-        bool active = false;
-#if ENABLE_GUESS_GAME
-        if (flow.is(AppStage::Guess)) {
-            updateGuess();
-            active = games.guess.phase != GuessPhase::Finished;
-        }
-#endif
-#if ENABLE_COMMAND_PREDICT
-        if (flow.is(AppStage::Predict)) active = animations.isBusy();
-#endif
-#if ENABLE_CAPTURE_GAME
-        if (flow.is(AppStage::Capture)) games.capture.update(confirmPending);
-#endif
-#if ENABLE_INSTRUCTION_RESPONSE
-        if (flow.is(AppStage::Instruction)) games.instruction.updateScreen(renderer, resources, runtime);
-#endif
-        cheatEvolutionPending |= pet.stageDays() != previousDays;
-        if (isCaptureActive()) return;
-#if ENABLE_INSTRUCTION_RESPONSE
-        uint32_t instructionMask = 0;
-        uint8_t instructionCount = 0;
-        if (flow.is(AppStage::Instruction) && games.instruction.consumeCompletion(instructionMask, instructionCount)) {
-            const uint32_t previousDays = pet.stageDays();
-            // Consume before commit/save: a failed disk write must never replay arithmetic.
-            if (!petBehaviorRuntime.applyInstructionResults(runtime.instruction, instructionMask, instructionCount, games.instruction.trainingMode()))
-                renderer.showResourceError("pet state");
-            else {
-                cheatEvolutionPending |= pet.stageDays() != previousDays;
-                settleMutation(Settlement::InstructionCompletion);
-                if (pet.isDead()) return;
-#if ENABLE_STAT_EVENTS
-                if (presentStatEvents(millis())) return;
-#endif
-            }
-        }
-        if (capturesInstructionInput()) return;
-#endif
-        if (enterDeathIfNeeded()) return;
-        if (!active) {
-            if (!petSession.refreshUnlockState(false))
-                renderer.showResourceError();
-            enterCommand();
-            layout.begin();
-            animations.requestFullRedraw();
-            dirtySelect = true;
-            synchronizePlaybackClock();
-        }
-    }
-#endif
-
+    if (updateMinigame(confirmPending)) return;
     renderActiveFrame(now, false);
 }
 

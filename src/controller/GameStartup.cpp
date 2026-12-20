@@ -251,6 +251,32 @@ bool Game::finishStartup() {
 }
 
 #if ENABLE_EVENT_LINKS
+// Resolve one persisted checkpoint per tick, before advancing playback.
+bool Game::resumeLinkedEvent() {
+    if (runtime.statEvents.linkCount && flow.is(AppStage::Command) && !isRoundComplete()
+        && !animations.hasFinitePlayback() && !playingCommittedEvolution) {
+        if (pet.progress().options) {
+            if (!showOption()) enterRuntimeFatal();
+            return true;
+        }
+        if (pet.startupActionStarted() && pet.startupCursor() < runtime.statEvents.startupFollowing &&
+            !pet.progress().dayDue) {
+            uint8_t action;
+            if (!readStartupAction(resources.sdCard(), runtime.statEvents, pet.startupCursor(), action))
+                enterRuntimeFatal();
+            else
+                runStartupStep(action, false);
+            return true;
+        }
+        if (pet.progress().dayDue || !pet.progress().entered) {
+            if (!(pet.progress().dayDue ? petBehaviorRuntime.advancePetDay() :
+                  settleStatMutation({pet.statSnapshot(), kEnterPhase, false}))) enterRuntimeFatal();
+            return true;
+        }
+    }
+    return false;
+}
+
 void Game::runStartupStep(uint8_t action, bool first) {
     // executeAction persists effects (or the pending playback) together with this cursor.
     if (first) pet.markStartupActionStarted();

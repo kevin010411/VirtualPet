@@ -311,6 +311,13 @@ PlaybackTickResult AnimationController::tick(unsigned long now) {
     if (synchronizedMode != SynchronizedMode::None) return tickSynchronizedPlayback();
 #endif
     const PlaybackTickResult result = renderPrepared();
+#if defined(STM32F103xB)
+    // A slow home frame must leave a polling/prefetch interval before
+    // another one. Preserve the timeline of authored sequences and audio.
+    if (!hasActiveAnimation && preparedFrame == PreparedFrame::Advance &&
+        millis() - now >= 150)
+        lastFrameTime = millis();
+#endif
     if (hasActiveAnimation && activeAnimation.playOnce &&
         !activeAnimation.isFixedFrame() && animateDone)
         completeActiveAnimation();

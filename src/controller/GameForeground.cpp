@@ -2,6 +2,10 @@
 #include "controller/Game.h"
 #include "pet/Pet.h"
 #include "display/Renderer.h"
+#if defined(STM32F103xB)
+#include "platform/ButtonInput.h"
+extern ButtonInput buttons;
+#endif
 
 #if ENABLE_SHOP
 void Game::finishShopPlayback(bool restoreDisplay) {
@@ -155,6 +159,11 @@ void Game::renderActiveFrame(unsigned long now, bool wake, void (*clearPanel)())
             animations.resumeBackground();
 #endif
     }
+#if defined(STM32F103xB)
+    // Finish the current DMA window, but service newly sampled navigation
+    // before fetching both icons for an already stale selection.
+    if (!wake && dirtySelect && buttons.pendingPress() && !buttons.isDebouncedHeld()) return;
+#endif
     if (!wake && dirtySelect && !layout.drawSelection())
         animations.requestFullRedraw();
     dirtySelect = false;
@@ -661,5 +670,61 @@ void Game::instructionInput(uint8_t held, uint8_t pressed, uint32_t timestamp) {
 }
 void Game::instructionPending(bool pending, uint32_t at, uint8_t raw) {
     if (capturesInstructionInput()) games.instruction.pendingInput(pending, at, raw);
+}
+#endif
+
+#if HAS_MINIGAMES
+bool Game::updateMinigame(bool confirmPending) {
+    if (flow.isMinigame()) {
+        const uint32_t previousDays = pet.stageDays();
+        bool active = false;
+#if ENABLE_GUESS_GAME
+        if (flow.is(AppStage::Guess)) {
+            updateGuess();
+            active = games.guess.phase != GuessPhase::Finished;
+        }
+#endif
+#if ENABLE_COMMAND_PREDICT
+        if (flow.is(AppStage::Predict)) active = animations.isBusy();
+#endif
+#if ENABLE_CAPTURE_GAME
+        if (flow.is(AppStage::Capture)) games.capture.update(confirmPending);
+#endif
+#if ENABLE_INSTRUCTION_RESPONSE
+        if (flow.is(AppStage::Instruction)) games.instruction.updateScreen(renderer, resources, runtime);
+#endif
+        cheatEvolutionPending |= pet.stageDays() != previousDays;
+        if (isCaptureActive()) return true;
+#if ENABLE_INSTRUCTION_RESPONSE
+        uint32_t instructionMask = 0;
+        uint8_t instructionCount = 0;
+        if (flow.is(AppStage::Instruction) && games.instruction.consumeCompletion(instructionMask, instructionCount)) {
+            const uint32_t previousDays = pet.stageDays();
+            // Consume before commit/save: a failed disk write must never replay arithmetic.
+            if (!petBehaviorRuntime.applyInstructionResults(runtime.instruction, instructionMask, instructionCount, games.instruction.trainingMode()))
+                renderer.showResourceError("pet state");
+            else {
+                cheatEvolutionPending |= pet.stageDays() != previousDays;
+                settleMutation(Settlement::InstructionCompletion);
+                if (pet.isDead()) return true;
+#if ENABLE_STAT_EVENTS
+                if (presentStatEvents(millis())) return true;
+#endif
+            }
+        }
+        if (capturesInstructionInput()) return true;
+#endif
+        if (enterDeathIfNeeded()) return true;
+        if (!active) {
+            if (!petSession.refreshUnlockState(false))
+                renderer.showResourceError();
+            enterCommand();
+            layout.begin();
+            animations.requestFullRedraw();
+            dirtySelect = true;
+            synchronizePlaybackClock();
+        }
+    }
+    return false;
 }
 #endif
