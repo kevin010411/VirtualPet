@@ -149,9 +149,8 @@ int main(int argc,char **argv)
         assert(applyPetBehaviorInstructionResults(config.behavior, config.instruction, 1, 2, TrainingMode::None, values));
         assert(values.customStats[correct.statSlot]==5);
     } else assert(config.instruction.instructionEffectCount==0);
-    const auto expectedCommand = strcmp(argv[2], "standalone") == 0
-        ? RuntimeSystemCommandId::InstructionResponseGame : RuntimeSystemCommandId::InstructionResponse;
-    assert(config.buttons.buttons[0].systemCommandId() == expectedCommand);
+    // All standalone Web variants bind the game directly, including the difficulty cases.
+    assert(config.buttons.buttons[0].systemCommandId() == RuntimeSystemCommandId::InstructionResponseGame);
     for (uint8_t i=0;i<3;++i) {
         assert(config.instruction.instructionOptions[i].valid() && config.instruction.instructionOptions[i].shared());
         assert(config.playback.systemAnimations[35+i].valid());
